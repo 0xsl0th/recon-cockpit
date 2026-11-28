@@ -1,4 +1,4 @@
-"""One hundred ninety-six codec unit nodes; these do not satisfy any formal S4.3 acceptance node."""
+"""Two hundred codec unit nodes; these do not satisfy any formal S4.3 acceptance node."""
 
 import json
 
@@ -10198,3 +10198,287 @@ def test_public_physical_jsonl_delegation_and_precedence():
     finally:
         codec.hashlib.sha256 = original_hash
         (codec.decode_custody_receipt_record, codec.decode_descriptor_receipt_record, codec.decode_process_receipt_record, codec.decode_termination_receipt_record, codec.decode_graph_closure_receipt_record, codec.decode_recovery_closure_binding_record, codec.decode_recovery_lifecycle_record, codec.decode_recovery_prepared_receipt_record, codec.decode_recovery_activate_receipt_record, codec.decode_recovery_challenge_receipt_record, codec.decode_recovery_response_receipt_record, codec.decode_recovery_refused_receipt_record, codec.decode_recovery_fixed_failure_receipt_record) = originals
+
+
+def test_public_jsonl_member_canonical_examples():
+    cases = (
+        ('authority.jsonl', 0, 524288, 128, [_roe(), _lease('reserved'), _event('roe_adopted')],
+         (('roe', SUBJECT), ('lease', SUBJECT, OTHER, LEASE_ID), ('event', SUBJECT, None, None, EVENT_ID))),
+        ('bindings.jsonl', 1, 131072, 64, [_public_binding(), dict(_public_binding(), subject_id=OTHER)],
+         (_public_binding_args(), (OTHER, OTHER))),
+        ('observations.jsonl', 3, 131072, 32, [_observation(), _observation('pre_write_reached')],
+         (_observation_args(), _observation_args('pre_write_reached'))),
+        ('physical.jsonl', 4, 3145728, 1075, [_custody(), _graph_closure(None)],
+         (('custody_receipt', *_custody_args()), ('graph_closure_receipt', *_graph_closure_args(None)))),
+        ('progress.jsonl', 5, 65536, 64,
+         [_progress('connector'), dict(_progress('owned_service'), issuer_instance_id=OTHER)],
+         (_progress_args(), _progress_args())),
+        ('transactions.jsonl', 7, 131072, 64, [_lookup_observed(), _txnw()],
+         (('lookup_observed', *_lookup_observed_args()), ('transaction_witness', *_txnw_args()))),
+    )
+    decode = codec.decode_public_jsonl_member
+    sha256 = codec.hashlib.sha256
+    def manifest(index, frame, count, digest=None):
+        value = _pm_record()
+        value['bundle_id'] = OTHER
+        value['members'][index].update(bytes=len(frame), records=count,
+                                      sha256=sha256(frame).hexdigest() if digest is None else digest)
+        value['total_bytes'] = len(frame)
+        return value
+    literal = PUBB_CANONICAL_BYTES + b'\n'
+    assert len(literal) == 349
+    literal_digest = 'c8f1ff2d08cdc7232c8e8564c1977cefacac65d157b5a2f5f02c4a912fc6670a'
+    assert sha256(literal).hexdigest() == literal_digest
+    assert decode(_wire(manifest(1, literal, 1, literal_digest)), literal, OTHER,
+                  'bindings.jsonl', (_public_binding_args(),)) == [_public_binding()]
+    for name, index, _, _, records, plan in cases:
+        full = b''.join(_wire(record) + b'\n' for record in records)
+        for frame, expected, wanted in ((full, plan, records), (b'', (), [])):
+            value = manifest(index, frame, len(wanted))
+            if not frame:
+                assert value['members'][index]['sha256'] == 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
+            for j, entry in enumerate(value['members']):
+                if j != index:
+                    entry.update(bytes=1, records=0)  # Other actual files are deliberately unchecked.
+            value['total_bytes'] = sum(entry['bytes'] for entry in value['members'])
+            wire = _wire(value); before = frame, wire, repr(expected), repr(records)
+            first = decode(wire, frame, OTHER, name, expected)
+            second = decode(wire, frame, OTHER, name, expected)
+            assert first == second == wanted and first is not second
+            for a, b, source in zip(first, second, wanted):
+                assert a is not b and a is not source
+                for key, item in source.items():
+                    if type(item) in (dict, list):
+                        assert a[key] is not b[key] and a[key] is not item
+            if first:
+                first[0].clear()
+                assert second == wanted
+            assert before == (frame, _wire(value), repr(expected), repr(records))
+
+
+def test_public_jsonl_member_count_and_length():
+    cases = (
+        ('authority.jsonl', 0, 524288, 128, [_roe(), _lease('reserved'), _event('roe_adopted')],
+         (('roe', SUBJECT), ('lease', SUBJECT, OTHER, LEASE_ID), ('event', SUBJECT, None, None, EVENT_ID))),
+        ('bindings.jsonl', 1, 131072, 64, [_public_binding(), dict(_public_binding(), subject_id=OTHER)],
+         (_public_binding_args(), (OTHER, OTHER))),
+        ('observations.jsonl', 3, 131072, 32, [_observation(), _observation('pre_write_reached')],
+         (_observation_args(), _observation_args('pre_write_reached'))),
+        ('physical.jsonl', 4, 3145728, 1075, [_custody(), _graph_closure(None)],
+         (('custody_receipt', *_custody_args()), ('graph_closure_receipt', *_graph_closure_args(None)))),
+        ('progress.jsonl', 5, 65536, 64,
+         [_progress('connector'), dict(_progress('owned_service'), issuer_instance_id=OTHER)],
+         (_progress_args(), _progress_args())),
+        ('transactions.jsonl', 7, 131072, 64, [_lookup_observed(), _txnw()],
+         (('lookup_observed', *_lookup_observed_args()), ('transaction_witness', *_txnw_args()))),
+    )
+    decode = codec.decode_public_jsonl_member
+    sha256 = codec.hashlib.sha256
+    def manifest(index, frame, count, digest=None):
+        value = _pm_record()
+        value['bundle_id'] = OTHER
+        value['members'][index].update(bytes=len(frame), records=count,
+                                      sha256=sha256(frame).hexdigest() if digest is None else digest)
+        value['total_bytes'] = len(frame)
+        return value
+    hashes = []
+    def no_hash(frame):
+        hashes.append(frame)
+        raise AssertionError('hash before record count and length checks')
+    try:
+        codec.hashlib.sha256 = no_hash
+        for name, index, byte_cap, record_cap, records, plan in cases:
+            frame = b''.join(_wire(record) + b'\n' for record in records)
+            for claimed_count, claimed_bytes in ((0, len(frame)), (len(records) + 1, len(frame)),
+                                                 (len(records), 0), (len(records), len(frame) - 1),
+                                                 (len(records), len(frame) + 1),
+                                                 (len(records) + 1, len(frame) + 1)):
+                value = manifest(index, frame, claimed_count)
+                value['members'][index]['bytes'] = claimed_bytes; value['total_bytes'] = claimed_bytes
+                _reject(lambda: decode(_wire(value), frame, OTHER, name, plan), 'invalid_result')
+                assert hashes == []
+            value = manifest(index, b'', 1)
+            _reject(lambda: decode(_wire(value), b'', OTHER, name, ()), 'invalid_result')
+            for field, limit in (('bytes', byte_cap), ('records', record_cap)):
+                value = manifest(index, frame, len(records)); value['members'][index][field] = limit + 1
+                value['total_bytes'] = sum(entry['bytes'] for entry in value['members'])
+                _reject(lambda: decode(_wire(value), frame, OTHER, name, plan), 'invalid_value')
+            value = manifest(index, frame, len(records)); value['members'].reverse()
+            _reject(lambda: decode(_wire(value), frame, OTHER, name, plan), 'invalid_value')
+            value = manifest(index, frame, len(records)); value['members'][index]['name'] = 'unknown.jsonl'
+            _reject(lambda: decode(_wire(value), frame, OTHER, name, plan), 'invalid_value')
+            wire = _wire(manifest(index, frame, len(records)))
+            duplicate = wire.replace(b'"total_bytes":', b'"total_bytes":0,"total_bytes":', 1)
+            assert len(duplicate) <= 1251
+            _reject(lambda: decode(duplicate, frame, OTHER, name, plan), 'invalid_shape')
+            assert hashes == []
+    finally:
+        codec.hashlib.sha256 = sha256
+
+
+def test_public_jsonl_member_exact_digest():
+    cases = (
+        ('authority.jsonl', 0, 524288, 128, [_roe(), _lease('reserved'), _event('roe_adopted')],
+         (('roe', SUBJECT), ('lease', SUBJECT, OTHER, LEASE_ID), ('event', SUBJECT, None, None, EVENT_ID))),
+        ('bindings.jsonl', 1, 131072, 64, [_public_binding(), dict(_public_binding(), subject_id=OTHER)],
+         (_public_binding_args(), (OTHER, OTHER))),
+        ('observations.jsonl', 3, 131072, 32, [_observation(), _observation('pre_write_reached')],
+         (_observation_args(), _observation_args('pre_write_reached'))),
+        ('physical.jsonl', 4, 3145728, 1075, [_custody(), _graph_closure(None)],
+         (('custody_receipt', *_custody_args()), ('graph_closure_receipt', *_graph_closure_args(None)))),
+        ('progress.jsonl', 5, 65536, 64,
+         [_progress('connector'), dict(_progress('owned_service'), issuer_instance_id=OTHER)],
+         (_progress_args(), _progress_args())),
+        ('transactions.jsonl', 7, 131072, 64, [_lookup_observed(), _txnw()],
+         (('lookup_observed', *_lookup_observed_args()), ('transaction_witness', *_txnw_args()))),
+    )
+    decode = codec.decode_public_jsonl_member
+    sha256 = codec.hashlib.sha256
+    def manifest(index, frame, count, digest=None):
+        value = _pm_record()
+        value['bundle_id'] = OTHER
+        value['members'][index].update(bytes=len(frame), records=count,
+                                      sha256=sha256(frame).hexdigest() if digest is None else digest)
+        value['total_bytes'] = len(frame)
+        return value
+    hashes = []
+    def observed_hash(frame):
+        hashes.append(frame)
+        return sha256(frame)
+    class BytesSubclass(bytes): pass
+    try:
+        codec.hashlib.sha256 = observed_hash
+        for name, index, byte_cap, _, records, plan in cases:
+            frame = b''.join(_wire(record) + b'\n' for record in records)
+            good = manifest(index, frame, len(records)); good_wire = _wire(good)
+            hashes.clear(); assert decode(good_wire, frame, OTHER, name, plan) == records
+            assert len(hashes) == 1 and hashes[0] is frame
+            for wrong_digest in ('b' * 64, sha256(frame[:-1]).hexdigest(),
+                                 sha256(b'prefix' + frame).hexdigest(), sha256(frame + b'\n').hexdigest(),
+                                 sha256(frame * 2).hexdigest(), 'a' * 64):
+                value = manifest(index, frame, len(records), wrong_digest)
+                # The correct digest on a different, unchecked member cannot satisfy this member.
+                value['members'][6]['sha256'] = good['members'][index]['sha256']
+                hashes.clear(); _reject(lambda: decode(_wire(value), frame, OTHER, name, plan), 'invalid_result')
+                assert len(hashes) == 1 and hashes[0] is frame
+            reversed_frame = b''.join(_wire(record) + b'\n' for record in reversed(records))
+            assert reversed_frame != frame and len(reversed_frame) == len(frame)
+            hashes.clear(); _reject(lambda: decode(good_wire, reversed_frame, OTHER, name, tuple(reversed(plan))),
+                                   'invalid_result')
+            assert len(hashes) == 1 and hashes[0] is reversed_frame
+            lines = tuple(_wire(record) for record in records)
+            late_private = b''.join(line + b'\n' for line in lines[:-1]) + _wire(dict(records[-1], RAW_SENTINEL='RAW_SENTINEL')) + b'\n'
+            for bad, code in ((b'{\n', 'invalid_result'),
+                              (b'{\n' + b''.join(line + b'\n' for line in lines[1:]), 'invalid_encoding'),
+                              (b''.join(line + b'\n' for line in lines[:-1]) + b'{\n', 'invalid_encoding'),
+                              (b' ' + frame, 'invalid_encoding'), (late_private, 'invalid_shape'),
+                              (frame[:-1], 'invalid_encoding'), (b'x' * (byte_cap + 1), 'invalid_encoding'),
+                              (BytesSubclass(frame), 'invalid_shape')):
+                hashes.clear(); _reject(lambda: decode(good_wire, bad, OTHER, name, plan), code); assert hashes == []
+            for bad_plan, code in (([], 'invalid_shape'), (((),), 'invalid_shape'), ((), 'invalid_result')):
+                hashes.clear(); _reject(lambda: decode(good_wire, frame, OTHER, name, bad_plan), code); assert hashes == []
+            bad_row = list(plan[0]); bad_row[1 if index in (0, 4, 7) else 0] = ''
+            bad_plan = (tuple(bad_row),) + plan[1:]
+            hashes.clear(); _reject(lambda: decode(good_wire, frame, OTHER, name, bad_plan), 'invalid_value'); assert hashes == []
+            wrong_row = list(plan[0]); slot = 1 if index in (0, 4, 7) else 0
+            wrong_row[slot] = SUBJECT if wrong_row[slot] == OTHER else OTHER
+            wrong_plan = (tuple(wrong_row),) + plan[1:]
+            hashes.clear(); _reject(lambda: decode(good_wire, frame, OTHER, name, wrong_plan), 'wrong_subject'); assert hashes == []
+            if name == 'observations.jsonl':
+                bad_plan = ((OBS_ENGAGEMENT, None, OBS_LEASE, OBS_REFERENCE),) + plan[1:]
+                hashes.clear(); _reject(lambda: decode(good_wire, frame, OTHER, name, bad_plan), 'invalid_shape'); assert hashes == []
+    finally:
+        codec.hashlib.sha256 = sha256
+
+
+def test_public_jsonl_member_delegation_and_precedence():
+    cases = (
+        ('authority.jsonl', 0, 524288, 128, [_roe(), _lease('reserved'), _event('roe_adopted')],
+         (('roe', SUBJECT), ('lease', SUBJECT, OTHER, LEASE_ID), ('event', SUBJECT, None, None, EVENT_ID))),
+        ('bindings.jsonl', 1, 131072, 64, [_public_binding(), dict(_public_binding(), subject_id=OTHER)],
+         (_public_binding_args(), (OTHER, OTHER))),
+        ('observations.jsonl', 3, 131072, 32, [_observation(), _observation('pre_write_reached')],
+         (_observation_args(), _observation_args('pre_write_reached'))),
+        ('physical.jsonl', 4, 3145728, 1075, [_custody(), _graph_closure(None)],
+         (('custody_receipt', *_custody_args()), ('graph_closure_receipt', *_graph_closure_args(None)))),
+        ('progress.jsonl', 5, 65536, 64,
+         [_progress('connector'), dict(_progress('owned_service'), issuer_instance_id=OTHER)],
+         (_progress_args(), _progress_args())),
+        ('transactions.jsonl', 7, 131072, 64, [_lookup_observed(), _txnw()],
+         (('lookup_observed', *_lookup_observed_args()), ('transaction_witness', *_txnw_args()))),
+    )
+    decode = codec.decode_public_jsonl_member
+    sha256 = codec.hashlib.sha256
+    def manifest(index, frame, count, digest=None):
+        value = _pm_record()
+        value['bundle_id'] = OTHER
+        value['members'][index].update(bytes=len(frame), records=count,
+                                      sha256=sha256(frame).hexdigest() if digest is None else digest)
+        value['total_bytes'] = len(frame)
+        return value
+    original_manifest = codec.decode_public_manifest_claims
+    originals = (codec.decode_public_authority_jsonl, codec.decode_public_bindings_jsonl, codec.decode_public_observations_jsonl, codec.decode_public_physical_jsonl, codec.decode_progress_jsonl, codec.decode_public_transactions_jsonl)
+    calls, results = [], []
+    def manifest_spy(frame, bundle):
+        calls.append(('manifest', frame, bundle))
+        return original_manifest(frame, bundle)
+    def selected_spy(name, decoder):
+        def invoke(frame, plan):
+            calls.append((name, frame, plan))
+            result = decoder(frame, plan); results.append(result)
+            return result
+        return invoke
+    def hash_spy(frame):
+        calls.append(('hash', frame))
+        return sha256(frame)
+    class HostileStr(str):
+        def __hash__(self): raise AssertionError('name hash hook')
+        def __eq__(self, other): raise AssertionError('name comparison hook')
+    try:
+        codec.decode_public_manifest_claims = manifest_spy
+        (codec.decode_public_authority_jsonl, codec.decode_public_bindings_jsonl, codec.decode_public_observations_jsonl, codec.decode_public_physical_jsonl, codec.decode_progress_jsonl, codec.decode_public_transactions_jsonl) = tuple(selected_spy(case[0], decoder) for case, decoder in zip(cases, originals))
+        codec.hashlib.sha256 = hash_spy
+        for name, index, _, _, records, plan in cases:
+            frame = b''.join(_wire(record) + b'\n' for record in records)
+            value = manifest(index, frame, len(records)); wire = _wire(value)
+            calls.clear(); results.clear(); answer = decode(wire, frame, OTHER, name, plan)
+            assert answer is results[0] and answer == records
+            assert calls == [('manifest', wire, OTHER), (name, frame, plan), ('hash', frame)]
+            assert calls[0][1] is wire and calls[1][1] is frame and calls[1][2] is plan and calls[2][1] is frame
+            calls.clear(); error = _reject(lambda: decode(b'{', object(), OTHER, name, []), 'invalid_encoding')
+            assert calls == [('manifest', b'{', OTHER)] and error.__cause__ is None and error.__context__ is None
+            wrong_subject = dict(value, bundle_id=SUBJECT)
+            calls.clear(); _reject(lambda: decode(_wire(wrong_subject), object(), OTHER, name, []), 'wrong_subject')
+            assert len(calls) == 1 and calls[0][0] == 'manifest'
+            incoherent = dict(value, total_bytes=value['total_bytes'] + 1)
+            calls.clear(); _reject(lambda: decode(_wire(incoherent), object(), OTHER, name, []), 'invalid_result')
+            assert len(calls) == 1 and calls[0][0] == 'manifest'
+            calls.clear(); _reject(lambda: decode(wire, object(), OTHER, name, []), 'invalid_shape')
+            assert calls == [('manifest', wire, OTHER), (name, calls[1][1], [])]
+            value['members'][index]['records'] = len(records) + 1
+            calls.clear(); _reject(lambda: decode(_wire(value), frame, OTHER, name, plan), 'invalid_result')
+            assert len(calls) == 2 and calls[-1][0] == name
+        for bundle, name, code in ((None, 'unknown', 'invalid_shape'), ('', None, 'invalid_value')):
+            calls.clear(); _reject(lambda: decode(object(), object(), bundle, name, object()), code); assert calls == []
+        for name in (None, 1, [], {}, HostileStr('bindings.jsonl')):
+            calls.clear(); _reject(lambda: decode(object(), object(), OTHER, name, object()), 'invalid_shape'); assert calls == []
+        for name in ('context.json', 'result.json', 'manifest.json', '', 'Bindings.jsonl',
+                     './bindings.jsonl', '../bindings.jsonl', '/bindings.jsonl', 'unknown', '\u00e9', 'x' * 4096):
+            calls.clear(); _reject(lambda: decode(object(), object(), OTHER, name, object()), 'invalid_value'); assert calls == []
+        # Instrument only the wrapper's count-before-length boundary; fake delegates avoid parsing the sentinel.
+        order = []
+        class LengthObserved:
+            def __len__(self): order.append('length'); return 7
+        buffer = LengthObserved(); parsed = [{}]
+        value = manifest(1, b'', 2, 'a' * 64)
+        codec.decode_public_manifest_claims = lambda *args: value
+        codec.decode_public_bindings_jsonl = lambda *args: parsed
+        calls.clear(); _reject(lambda: decode(b'', buffer, OTHER, 'bindings.jsonl', ()), 'invalid_result')
+        assert order == [] and calls == []
+        value['members'][1]['records'] = 1
+        _reject(lambda: decode(b'', buffer, OTHER, 'bindings.jsonl', ()), 'invalid_result')
+        assert order == ['length'] and calls == []
+    finally:
+        codec.decode_public_manifest_claims = original_manifest
+        (codec.decode_public_authority_jsonl, codec.decode_public_bindings_jsonl, codec.decode_public_observations_jsonl, codec.decode_public_physical_jsonl, codec.decode_progress_jsonl, codec.decode_public_transactions_jsonl) = originals
+        codec.hashlib.sha256 = sha256
