@@ -2793,3 +2793,41 @@ def decode_public_physical_jsonl(frame: bytes, expected_records: tuple) -> list[
         raise ResultCodecError('invalid_result')
     return [decoders[expected[0]](line, *expected[1:])
             for line, expected in zip(lines, expected_records)]
+
+
+def decode_public_jsonl_member(manifest_frame: bytes, member_frame: bytes,
+                               expected_bundle_id: str, member_name: str,
+                               expected_records: tuple) -> list[dict]:
+    """Link one validated JSONL buffer to unauthenticated manifest claims.
+
+    No trusted bundle/member association, actual files, source/runtime/graph/
+    public-input provenance, receipt-set/event-chain identity, cross-record
+    rules, physical custody, recovery profile, actual total/all-nine accounting,
+    reader/exporter or accepted bundle/witness is proved. Embedded digests keep
+    their existing meanings. Empty linkage proves no complete history. No
+    context hashing, live authority, signal, deadline reset or acceptance.
+    """
+    _expected_subject(expected_bundle_id)
+    if type(member_name) is not str:
+        raise ResultCodecError('invalid_shape')
+    members = {
+        'authority.jsonl': (0, decode_public_authority_jsonl),
+        'bindings.jsonl': (1, decode_public_bindings_jsonl),
+        'observations.jsonl': (3, decode_public_observations_jsonl),
+        'physical.jsonl': (4, decode_public_physical_jsonl),
+        'progress.jsonl': (5, decode_progress_jsonl),
+        'transactions.jsonl': (7, decode_public_transactions_jsonl),
+    }
+    if member_name not in members:
+        raise ResultCodecError('invalid_value')
+    index, decoder = members[member_name]
+    manifest = decode_public_manifest_claims(manifest_frame, expected_bundle_id)
+    records = decoder(member_frame, expected_records)
+    entry = manifest['members'][index]
+    if entry['records'] != len(records):
+        raise ResultCodecError('invalid_result')
+    if entry['bytes'] != len(member_frame):
+        raise ResultCodecError('invalid_result')
+    if entry['sha256'] != hashlib.sha256(member_frame).hexdigest():
+        raise ResultCodecError('invalid_result')
+    return records
