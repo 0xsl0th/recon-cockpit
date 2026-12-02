@@ -14,7 +14,7 @@
         "S4-G4"
       ],
       "id": "S43-AUTH01",
-      "implementation_binding": "Pending exact transaction API, deterministic owned race/crash/fault barrier and public evidence fields before implementation; actual fixture/runtime/fault-injection identities before native execution.",
+      "implementation_binding": "auth01_owner_continuity_contract plus exact authority APIs and original required progress; implementation/native gates remain pending.",
       "outcome_status": "unexecuted",
       "physical_required": true,
       "planned_native_node": "tests/test_secure_synthetic_custody_linux.py::test_s43_authority[distinct_actions_final_allowance]",
@@ -4005,7 +4005,7 @@
         }
       ],
       "planned_portable_node": "tests/test_secure_synthetic_custody_contract.py::test_s43_k06",
-      "required_actual_progress": "Actual worker death at named stage with PID/start/reap/FD closure. Reservation is retained; before-release zero-read proof differs from post-release possibly-sent or missing-completion uncertainty.",
+      "required_actual_progress": "Actual worker death at the named before_release/after_release_before_write/during_write/during_read stage with PID/start/reap/FD closure. For lost_completion_ack, first observe the original exchange/result, actual worker death and whole-operation closure; only then completed close_lease COMMIT, followed by actual loss of that original caller acknowledgment. No second worker death after completion; use k06_lost_completion_ack_contract. Reservation remains consumed, missing acknowledgment/possibly-sent uncertainty is preserved, and read-only reconciliation never repeats work or grants authority.",
       "semantic_status": "pending"
     },
     {
@@ -4598,7 +4598,7 @@
     }
   ],
   "contract": "docs/stage4-synthetic-custody.md",
-  "contract_sha256": "9e6478a86c7213d4f5e8e3da24e919a5c30efcc8ca66153256457104412a079c",
+  "contract_sha256": "de384adac602a11a6f7d897727f65e0d3caf3c2089c109052143d0e4f179f961",
   "counting_rules": [
     "Canonical19 obligations remain unchanged; planned variants/node IDs are not executions.",
     "K01 terminal and A01 reference one physical outcome; do not execute or count it twice.",
@@ -5801,7 +5801,7 @@
         "semantic_predicate_source": "cases[S4-K05].required_actual_progress plus original_obligation; every existing variant mandatory"
       },
       "S4-K06": {
-        "barrier": "before_release/after_release_before_write/during_write/during_read/after completion commit before ACK",
+        "barrier": "before_release/after_release_before_write/during_write/during_read; lost_completion_ack = original result observed -> actual worker death/operation closure -> completed close_lease COMMIT -> actual original caller ACK loss",
         "modules": [
           "recon_cockpit_synthetic/linux.py",
           "recon_cockpit_synthetic/authority.py",
@@ -5823,7 +5823,8 @@
           "observations.jsonl",
           "result.json"
         ],
-        "semantic_predicate_source": "cases[S4-K06].required_actual_progress plus original_obligation; every existing variant mandatory"
+        "semantic_predicate_source": "cases[S4-K06].required_actual_progress plus original_obligation; every existing variant mandatory",
+        "lost_completion_ack_contract": "k06_lost_completion_ack_contract"
       },
       "S4-K07": {
         "barrier": "before unauthorized source open/read",
@@ -5946,7 +5947,8 @@
           "progress.jsonl",
           "result.json"
         ],
-        "semantic_predicate_source": "affected_authority_cases[S43-AUTH01].required_actual_progress; no startup refusal credit"
+        "semantic_predicate_source": "affected_authority_cases[S43-AUTH01].required_actual_progress; no startup refusal credit",
+        "profile_contract": "auth01_owner_continuity_contract"
       },
       "S43-AUTH02": {
         "barrier": "after reservation commit before setup/release; broker death and fresh owner",
@@ -7308,7 +7310,8 @@
         "rule": "Closed union, shared existing64-record/131072byte cap; lookup is read-only and not an audit mutation.",
         "schemas": [
           "transaction_witness",
-          "lookup_observed"
+          "lookup_observed",
+          "allowance_observed"
         ]
       }
     },
@@ -7485,6 +7488,10 @@
       "transaction_witness": [
         "transactions.jsonl",
         "transaction_witness"
+      ],
+      "allowance_observed": [
+        "transactions.jsonl",
+        "allowance_observed"
       ]
     },
     "registry_limits": "Authority observation max32 unchanged. Physical records max1075 per case; ordinary cases at most5 snapshots total, AUTH02/03/04 at most10 across old/new graphs, with each graph phase used once and existing per-snapshot11process/204FD caps. No duplicate republishing or unbounded history. Aggregate bytes/records still refuse overflow. Recovery profile uses the tighter closed allocation and ten-slot schedule in recovery_bootstrap_contract, without changing any global/member cap.",
@@ -7655,7 +7662,8 @@
           "transaction_witness",
           "observation",
           "binding",
-          "lookup_observed"
+          "lookup_observed",
+          "allowance_observed"
         ]
       },
       "reader_kind": {
@@ -7855,6 +7863,100 @@
       "native_execution_authorized": false,
       "acceptance_credit": false,
       "remaining_gates": "Separate independently reviewed implementation scope plus unchanged member/record caps, bounded owned/stable reads, provenance, reader2000ms, profile reservations, all-nine4MiB and all existing acceptance gates. No new reason/status mapping or test-node reservation."
+    },
+    "allowance_observed": {
+      "required_fields": [
+        "budgets",
+        "clock_epoch_id",
+        "engagement_id",
+        "generation",
+        "last_event_sequence",
+        "last_event_sha256",
+        "next_reservation_fits",
+        "observed_monotonic_ns",
+        "owner_id",
+        "record_id",
+        "reservation_count",
+        "revision",
+        "runtime_lock_sha256",
+        "schema_version",
+        "session_id",
+        "store_id",
+        "writer_id"
+      ],
+      "additional_fields": false,
+      "fields": {
+        "record_id": "uuid4",
+        "writer_id": "uuid4",
+        "owner_id": "uuid4",
+        "session_id": "uuid4",
+        "engagement_id": "uuid4",
+        "store_id": "uuid4",
+        "clock_epoch_id": "uuid4",
+        "schema_version": {
+          "literal": "s43-allowance-observed-v1"
+        },
+        "runtime_lock_sha256": "sha256",
+        "last_event_sha256": "sha256",
+        "observed_monotonic_ns": {
+          "integer_min": 0,
+          "integer_max": 9223372036854775807
+        },
+        "revision": {
+          "integer_min": 1,
+          "integer_max": 2147483647
+        },
+        "generation": {
+          "integer_min": 0,
+          "integer_max": 2147483647
+        },
+        "last_event_sequence": {
+          "integer_min": 1,
+          "integer_max": 2147483647
+        },
+        "reservation_count": {
+          "integer_min": 0,
+          "integer_max": 64
+        },
+        "budgets": {
+          "required_fields": [
+            "actions",
+            "connections",
+            "inbound_tls_bytes",
+            "outbound_tls_bytes",
+            "runtime_ms"
+          ],
+          "additional_fields": false,
+          "fields": {
+            "actions": {
+              "integer_min": 0,
+              "integer_max": 64
+            },
+            "connections": {
+              "integer_min": 0,
+              "integer_max": 64
+            },
+            "inbound_tls_bytes": {
+              "integer_min": 0,
+              "integer_max": 1048576
+            },
+            "outbound_tls_bytes": {
+              "integer_min": 0,
+              "integer_max": 524288
+            },
+            "runtime_ms": {
+              "integer_min": 0,
+              "integer_max": 320000
+            }
+          }
+        },
+        "next_reservation_fits": "exact_boolean"
+      },
+      "max_container_depth": 2,
+      "max_encoded_bytes": 2048,
+      "rule": "Read-only actual coherent store snapshot after current-owner/session binding and original-deadline checks. Validate closed scalars before public projection/hashing. No mutation/event/grant, arbitrary query, raw database/error/private output or retry. Missing/failed read produces no synthetic zero observation.",
+      "predicate": "n=reservation_count; next_reservation_fits iff n+1<=budgets.actions and n+1<=budgets.connections and (n+1)*16384<=budgets.inbound_tls_bytes and (n+1)*8192<=budgets.outbound_tls_bytes and (n+1)*5000<=budgets.runtime_ms.",
+      "native_use": "AUTH01 only in this amendment: after recovery/reconciliation COMMIT, actual current owner differs, same store/engagement/revision/budgets and reservation_count1 remain. Compare original allowance_reserved usage_after and actual committed authority history; false next_reservation_fits alone is insufficient. Other use requires a reviewed scope."
     }
   },
   "public_result": {
@@ -9256,7 +9358,7 @@
       "driver_gid",
       "bootstrap_privilege_manifest_sha256"
     ],
-    "execution_lock_rules": "All required fields non-null, typed and measured for applicable variant; unavailable display is a terminal-only lock, never graphical acceptance. No proposed number/hash masquerades as an actual pin. Native launch checks exact lock applicability and relevant code changes invalidate affected gates.",
+    "execution_lock_rules": "All required fields non-null, typed and measured for applicable variant; unavailable display is a terminal-only lock, never graphical acceptance. No proposed number/hash masquerades as an actual pin. Native launch checks exact lock applicability and relevant code changes invalidate affected gates. The only proposed pre-finalization exception is the separately authorized bounded K04 staging phase in K04_bootstrap_phase_requirements. It is currently disabled. A reviewed data-dependency order alone grants no staging permission; all actual final lock fields and existing case admission gates remain mandatory.",
     "implementation_authorized": false,
     "mounts": {
       "broker": [
@@ -9544,6 +9646,46 @@
         "namespace_gid": 0,
         "namespace_uid": 0
       }
+    },
+    "K04_bootstrap_phase_requirements": {
+      "status": "requirements_only_no_staging_authorized",
+      "case_ids": [
+        "S4-K04"
+      ],
+      "existing_native_variants": 5,
+      "staging_authorized": false,
+      "implementation_authorized": false,
+      "native_case_authorized": false,
+      "reason": "Actual child PIDs/mapping addresses/installed policies may be inputs to the final lock; guessed values and templates are not measurements.",
+      "required_before_staging": [
+        "A separately concrete independently reviewed and explicitly authorized bootstrap plan/source scope with actual static source/image/ABI/initial-filter pins and trusted owner provenance.",
+        "Exact existing creator and role/instance allocations; every transient process/task/FD, privilege, namespace, inherited handle, and install/drop step counted from first case-owned setup within unchanged selected/global limits.",
+        "Closed authenticated setup inputs/control kinds/routes and direct measurement provenance; no new artifact, callback, packet, inherited FD or authority source by inference.",
+        "Exact finite construction/cleanup/failure/output/lifetime schedule, per-role passive startup limits and actual positive/negative installed-policy applicability.",
+        "One original case/session origin at first case-owned preparation; no second preparation timer, retry-to-clean, replacement graph or recycled lifetime slot."
+      ],
+      "staging_only_purpose": "Construct/confine one selected graph, measure its actual volatile identities and install exact reviewed policies. No application authority or acceptance.",
+      "forbidden_before_final_admission": [
+        "Application authority database open or approval/reservation/release/exchange.",
+        "Application credential construction/transfer or operation connect/TLS/request.",
+        "Missing/guessed/template runtime lock in existing case_proposal or start.",
+        "New observer/route/FD privilege, extra helper or arbitrary bootstrap callback inferred from this phase rule."
+      ],
+      "finalization": "After actual measurements/install bindings pass, finalize the existing RuntimeLock/graph/CasePlan/provenance in a reviewed acyclic order once. Existing case_proposal/start and native case admission require the final actual lock and all old gates. No second immutable artifact version.",
+      "failure": "Use a separately reviewed bounded owner/provenance/retention path for pre-finalization failure; preserve actual prefix, refuse admission and cleanup. No fabricated runtime-hash record, complete-bundle claim, raw sensitive error or replacement attempt.",
+      "unchanged": [
+        "Original obligations and29formal/89native/178reader counts",
+        "Selected/global resource caps and original deadlines",
+        "All other cases and AUTH02/03/04 recovery contract",
+        "Final lock actual-preimage/provenance predicates",
+        "Disabled production/native/acceptance status"
+      ],
+      "separate_unapplied_K04_proposals": [
+        "Transient configuration audit custody",
+        "FD10 scratch layout",
+        "Readonly pointer/anchor path guard"
+      ],
+      "complete_bootstrap_plan": false
     }
   },
   "runtime_role_graph": {
@@ -10091,7 +10233,7 @@
       "Supervisor is the sole owned PID-namespace init/reaper; all child roles are direct children. No shell, helper daemon or unlisted process.",
       "Base includes nine roles; display and probe are optional. Ceilings apply to simultaneous and lifetime allocations unless a separately reviewed fixture explicitly permits replacement. No automatic restart.",
       "limits.worker_tasks=1 applies to each secret-bearing worker; nonsecret reviewer/display use explicit role caps. No role borrows capacity.",
-      "No fork/clone/exec after READY. AUTH02/03/04 alone use the reviewed prestarted recovery instance and exact lifecycle/profile in recovery_bootstrap_contract; execution remains gated.",
+      "No fork/clone/exec after READY. AUTH02/03/04 use the reviewed prestarted recovery instance and exact lifecycle/profile in recovery_bootstrap_contract. AUTH01 alone has the separately bounded auth01_owner_continuity_contract exception; it does not change AUTH02/03/04. Execution remains gated.",
       "Only broker mounts private authority storage. Supervisor bootstrap privileges, distinct owned role UID/GIDs and per-role mount/syscall/device/FD tables require exact runtime lock.",
       "Service and connector use fresh disconnected owned network namespace; operation has no socket-creation permission and receives the connected FD directly.",
       "Source creates credential memfd internally with MFD_ALLOW_SEALING, bounds public fixture to64bytes, installs F_SEAL_WRITE/GROW/SHRINK/SEAL, obtains separate O_RDONLY FD and closes all writable aliases before transfer.",
@@ -10185,7 +10327,7 @@
         "secret_bearing": false,
         "task_policy": "One task normally; exactly two preallocated broker threads only in explicitly mapped concurrent authority fixtures, separate SQLite connections, no automatic thread pool or third task.",
         "tasks_max": 2,
-        "two_instance_exception": "Only recovery_bootstrap_contract terminal AUTH02/03/04 profile; original and one prestarted recovery broker, one task each, phase-exclusive store use. Other cases retain one broker process."
+        "two_instance_exception": "Only recovery_bootstrap_contract terminal AUTH02/03/04 profile; original and one prestarted recovery broker, one task each, phase-exclusive store use. Other cases retain one broker process. The separately bounded auth01_owner_continuity_contract adds only AUTH01: original2threads, recovery1task, no new-work authority; every other case still has one broker process."
       },
       "connector": {
         "fds_max": 12,
@@ -10268,7 +10410,8 @@
         "tasks_max": 1
       }
     },
-    "status": "proposed_review_pending"
+    "status": "proposed_review_pending",
+    "auth01_owner_continuity": "AUTH01 only: auth01_owner_continuity_contract. This is separate from the unchanged AUTH02/03/04 recovery_allocation profile; no generic replacement authority."
   },
   "schema_version": "1",
   "socket_transfer_contract": {
@@ -12419,5 +12562,110 @@
     "acceptance_credit": false,
     "remaining_gates": "Actual validated payload lengths/counts/digests, independent all-nine4MiB, trusted upstream identities, bounded owned stable files,2000ms reader, recovery reservations4096/2909552 and all physical/progress/recovery/acceptance gates.",
     "validation": "Collect exact164 IDs; run four new finite units plus affected preservation; independent review and complete PR/main CI."
+  },
+  "auth01_owner_continuity_contract": {
+    "schema_version": "s43-auth01-owner-continuity-design-v1",
+    "status": "reviewed_design_only_implementation_and_native_deferred",
+    "node": "tests/test_secure_synthetic_custody_linux.py::test_s43_authority[distinct_actions_final_allowance]",
+    "portable_node": "tests/test_secure_synthetic_custody_contract.py::test_s43_authority[distinct_actions_final_allowance]",
+    "profile": "auth01_owner_continuity",
+    "inherits": "recovery_bootstrap_contract except the explicit AUTH01-only allocation/producer deltas below",
+    "original_obligation_unchanged": true,
+    "implementation_authorized": false,
+    "execution_authorized": false,
+    "acceptance": false,
+    "sequence": [
+      "prestart confined original broker2threads/2connections and stopped recovery broker1task before original store open",
+      "two fresh distinct approved actions reach real reserve barrier; one COMMIT plus one budget_exhausted; one original useful request and closure",
+      "finish contender activity; observe actual complete old owner/thread-group/FD closure",
+      "ordered recovery continue/activate/challenge/continuous-monitor binding/response; fresh exclusive owner, recover and reconcile old leases without refund",
+      "one coherent read-only allowance snapshot on actual reopened store: same reservation_count1/budget, next reservation does not fit",
+      "one fixed post-snapshot in-process reserve(recovery_session_ctx, persisted_loser.lease_id, persisted_loser.generation) reaches actual first recovery-profile guard and returns refused/scope_refused; no BEGIN, mutation or setup",
+      "recover only original persisted result if available; one final complete authority export and original two inspections of the same bundle"
+    ],
+    "allocation": {
+      "processes": 10,
+      "lifetime_processes": 10,
+      "tasks": 12,
+      "fixed_fd_union": 95,
+      "original_broker_tasks": 2,
+      "recovery_broker_tasks": 1,
+      "physical_records": 1072,
+      "physical_reserved_bytes": 2196528,
+      "transaction_records": 51,
+      "transaction_reserved_bytes": 104499,
+      "total_public_records_including_manifest": 1398,
+      "total_public_reserved_bytes": 2915699,
+      "historical_cache_records": 1072,
+      "historical_cache_bytes": 2196528,
+      "seqpacket_attempts": 3968,
+      "serialized_wire_bytes": 16257040,
+      "mutating_call_attempts": 12,
+      "existing_lookup_attempts": 2,
+      "allowance_snapshot_attempts": 1
+    },
+    "changed_snapshot_slots": [
+      "execution_graph/ready",
+      "old_owner_graph/ready"
+    ],
+    "snapshot_rule": "Only these two existing snapshot slots can contain original broker contender FD9. Retain existing global ten-slot schedule, per-graph/phase limits and all actual-membership requirements. Operation graphs exclude brokers; recovery broker never gets contender FD9. At most two extra descriptor records; missing observations never become spare reusable slots.",
+    "mutation_schedule": {
+      "adopt_roe": 1,
+      "prepare_lease": 2,
+      "reserve_original": 2,
+      "release": 1,
+      "observe_exchange": 1,
+      "observe_result": 1,
+      "close_winner": 1,
+      "recover_owner": 1,
+      "close_loser": 1,
+      "old_grant_refusal": 1
+    },
+    "scope_limits": [
+      "No display/probe/additional reviewer/process or post-READY creation. Recovery remains restricted; observe_allowance is a new read-only projection, not new work authority.",
+      "Old recovery profiles retain1070physical/50transaction/2909552bytes/11tasks/94FDunion. Global1075physical/64transaction/4MiB/20tasks/204FD caps unchanged.",
+      "Reserve fixed failure/context/result/manifest space before emitting; attempted/unknown sends debit once; no retry, omission, replacement or truncation.",
+      "Original broker does not publish authority member in this profile; recovery validates/exports final history once. Original witnesses remain immutable. Result export follows original persisted lookup, never a second useful request.",
+      "All current native isolation/quota/identity/runtime/protocol/first-control and independent review/publication gates remain."
+    ],
+    "projection": "public_evidence_contract.allowance_observed",
+    "negative_replay": {
+      "trigger": "Fixed AUTH01-only program, once after actual recover/reconcile COMMIT and allowance snapshot; no wire input or arbitrary callable dispatch.",
+      "selection": "Existing reconciliation read validates exactly two original leases against history; the unique loser has original owner/session, null reservation/release and closed/unadmitted state. Missing/ambiguous/inconsistent selection fails, never guesses.",
+      "arguments": "Actual live recovery_session_ctx from authenticated recovery binding, plus persisted original loser lease_id/generation as non-authoritative values. Never reconstruct original context or grant.",
+      "method": "reserve",
+      "guard": "Existing first restricted recovery-profile guard, actual refused/scope_refused before BEGIN, mutation, setup, credential read or request. No normal reserve path is available to R.",
+      "witnesses": [
+        "call_entered",
+        "refused"
+      ],
+      "witness_binding": "Same actual trusted call_id, recovery writer_id and method reserve; event_ids empty; terminal transaction_result refused/scope_refused with null operation_id/lease_id/transaction_id/last_event_sequence. No imaginary SQL/commit barriers.",
+      "argument_provenance": "Independently pinned fixed program and owner-sealed provenance bind this sole post-snapshot callsite and deterministic selection. Generic witness records alone are insufficient proof of arguments.",
+      "allowance": "Two reached witness records spend the existing four-slot old_grant_refusal attempt; missing/unknown dispatch remains failed. No extra method/record tag/channel/message/cache input, work authority or retry.",
+      "accounting_distinction": "Scope refusal is not budget-exhaustion credit. Actual post-recovery allowance observation and retained reservation/event history independently establish no refund."
+    }
+  },
+  "k06_lost_completion_ack_contract": {
+    "schema_version": "s43-k06-ack-order-design-v1",
+    "status": "design_only_implementation_and_native_deferred",
+    "node": "tests/test_secure_synthetic_custody_linux.py::test_s43_k06[lost_completion_ack]",
+    "portable_node": "tests/test_secure_synthetic_custody_contract.py::test_s43_k06",
+    "sequence": [
+      "Original actual exchange and validated guard result; actual result_observed COMMIT. Worker remains at bounded post-result hold with no further IO.",
+      "Existing supervisor observes actual reached hold, terminates worker once, and confirms actual complete operation membership/root-copy/FD/transfer closure.",
+      "Same original broker closes with actual cleanup reference and original observation, close_kind completed; result_recorded+lease_closed+terminal row COMMIT atomically.",
+      "Actual after_commit_before_ack hook; exactly one original caller acknowledgment/typed-return suppression. Preserve actual reached suppression/missing-ACK proof, never invent SQL rollback.",
+      "Existing original-owner bounded read-only lookup may prove only that original persisted completion/result. No retry/repeated close/request/result/refund/replacement grant or fabricated ACK delivery."
+    ],
+    "retained_requirements": [
+      "Other four K06 variants keep actual worker death at their named stage. This variant has one actual worker death before completed COMMIT and separately observed caller ACK loss afterward.",
+      "Original canonical K06 obligation, whole-operation physical closure before COMMIT and all global resource/time/byte/count limits remain unchanged.",
+      "No new process/thread/channel/snapshot/message kind/retry/allowance. Actual hold and ACK-loss mechanism/provenance must fit the existing ordinary profile and be independently reviewed before native readiness.",
+      "No AUTH04 broker-death/recovery credit, new owner or replacement broker. All existing node IDs and29/89/178 denominators unchanged.",
+      "Failure/unknown prefixes remain retained. Exact missing proof shapes and emission rules remain prerequisites; planned selectors and this amendment are not execution evidence."
+    ],
+    "implementation_authorized": false,
+    "execution_authorized": false,
+    "acceptance": false
   }
 }
