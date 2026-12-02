@@ -494,19 +494,25 @@ def test_exact_accepted_source_and_change_allowlist():
     assert backup['sha256'] == original['sha256'] and backup['git_blob'] == original['git_blob']
     sync_additions = {_MAIN_SYNC_PATH, backup['path']}
     assert len(sync_additions) == 2 and not sync_additions & _new_paths()
-    # Admit only the reviewed S4.3 design documents; historical checks stay intact.
-    s43_documents = {
+    # Each reviewed design document has its own exact path and digest.
+    environment_proposal = 'docs/professional-v1-release-environment.md'
+    reviewed_documents = {
+        environment_proposal: '406cf7921a6b8403cd225e1af3acba816bf264cc1bf2bc4445df3bd73ce92a84',
         'docs/stage4-synthetic-custody.md': 'e1f5a000104db113058ae112f3e5b25df5d17536c06b5afae4a13bbc1d8e4dd5',
         'docs/stage4-synthetic-custody-gates.json': '3602200acdc0df6304da1ac2398192605277cc5ff36cc675d3872c9a85ec2cca',
     }
-    for name, expected_sha256 in s43_documents.items():
+    for name, expected_sha256 in reviewed_documents.items():
         path = ROOT / name
         mode = path.lstat().st_mode
         assert stat.S_ISREG(mode) and not mode & 0o111
         assert hashlib.sha256(path.read_bytes()).hexdigest() == expected_sha256, name
+    proposal_entry = subprocess.check_output(
+        ['git', 'ls-files', '--stage', '-z', '--', environment_proposal], cwd=ROOT
+    )
+    assert proposal_entry == f'100644 a0a9dda557c60a205c25864e4f438786113138e4 0\t{environment_proposal}\0'.encode()
     strategy = 'docs/stage4-synthetic-custody.md'
     gates = json.loads((ROOT / 'docs/stage4-synthetic-custody-gates.json').read_bytes())
-    assert (gates['contract'], gates['contract_sha256']) == (strategy, s43_documents[strategy])
+    assert (gates['contract'], gates['contract_sha256']) == (strategy, reviewed_documents[strategy])
     # Independently reviewed intrinsic codec slice: exact paths, never a package wildcard.
     s43_codec_files = {
         'recon_cockpit_synthetic/__init__.py': 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
@@ -551,7 +557,7 @@ def test_exact_accepted_source_and_change_allowlist():
         if name == 'recon_cockpit_synthetic/__init__.py':
             assert raw == b''
     tracked = set(subprocess.check_output(['git', 'ls-files', '-z'], cwd=ROOT).decode().rstrip('\0').split('\0'))
-    assert tracked <= {row['path'] for row in baseline} | _new_paths() | sync_additions | s43_documents.keys() | s43_codec_files.keys()
+    assert tracked <= {row['path'] for row in baseline} | _new_paths() | sync_additions | reviewed_documents.keys() | s43_codec_files.keys()
     assert all((ROOT / name).is_file() for name in _new_paths())
 
 
