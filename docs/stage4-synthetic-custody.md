@@ -994,7 +994,8 @@ must stay within their remaining allowance; no uncharged one-byte overflow probe
 MemoryBIO buffering is charged and bounded separately from OS delivery. Unknown
 delivery remains null, never inferred from bytes buffered or a completed TLS call.
 
-Before native work, a reviewed execution lock must name exact role images and
+Except for the separately authorized K04 bootstrap stage described below, before
+native work a reviewed execution lock must name exact role images and
 their source/dependency hashes, Python/OpenSSL ABI, certificate/trust bytes,
 per-role UID/GID/capabilities, user/net/mount/PID namespaces, mount/device/FD and
 syscall allowlists, descriptor transitions, actual parent/pidfd/start identity,
@@ -1010,6 +1011,63 @@ host filesystem is exposed. Validate actual executable mappings and source
 coverage, not only package size. Physical witnesses must include positive controls
 for denied endpoints, process/namespace creation, unexpected FDs and late output.
 No current runtime manifest is claimed to cover these new TLS/secret-bearing roles.
+
+## K04 bootstrap phase boundary: requirements, not execution permission
+
+The five existing K04 variants may need actual child PIDs, supervisor mapping
+addresses and measured installed filters to form their final execution lock.
+Those values cannot be supplied as guessed pins before their allocation. This
+section separates a future bounded bootstrap stage from native case admission;
+it does not authorize that stage now or relax the final admission predicates.
+Other cases and the AUTH02/03/04 recovery bootstrap contract are unchanged.
+
+Before any such K04 staging, a separate concrete bootstrap plan and source scope
+must be independently reviewed, explicitly authorized and actually applicable.
+They must identify the existing trusted creator and every role/instance, all
+transient processes/tasks/FDs and privileged operations, exact immutable static
+source/image/ABI/initial-filter inputs, and their actual owner provenance. All
+selected profile and global limits apply from the first case-owned setup step;
+there is no hidden provisioning interval, extra helper, replacement instance,
+recycled slot or new preparation deadline. Existing original session/work/cleanup
+limits and earliest applicable deadlines remain in force.
+
+The plan must define closed setup inputs and any required control kind/route,
+who authenticates and measures each fact, stable namespace/descriptor custody,
+exact capability/filter installation order, and complete output/failure/lifetime
+accounting. A name such as BootstrapPlan is not a new authority source or a
+permissive callback. No new input object, inherited FD, packet kind or observation
+is allowed by this paragraph alone. Existing case_proposal/start codecs cannot
+be repurposed with a missing, guessed or template runtime lock. All additional
+formats/permissions/allocations must be separately fixed and reviewed within the
+existing caps before staging can begin.
+
+A future authorized stage may only construct and confine the one selected graph,
+measure the volatile identities and install its exact reviewed policies. It must
+not open the application authority database, perform approval/reservation/
+release/exchange, construct or transfer an application credential, start an
+operation connection/TLS request, or otherwise admit the case. Passive guard and
+display startup is limited to the exact bounded behavior in that reviewed plan;
+their existence does not imply a new control endpoint or unbounded startup.
+Missing or failed setup remains failed/unavailable and enters the reviewed
+cleanup path, without replacement or repeated clean attempts.
+
+Only after all actual staging measurements and installed-policy bindings pass
+may the existing final RuntimeLock, graph, CasePlan and their validated provenance
+be finalized in a reviewed acyclic order, each immutable artifact once. The
+ordinary case_proposal/start messages and case admission then require the actual
+final runtime lock and every existing applicable gate. A template hash, another
+run's address, public receipt alone or bootstrap plan is never that lock. No
+application authority is conferred by successful setup.
+
+A pre-finalization failure needs its own reviewed bounded owner/provenance and
+retention path; do not fabricate a public physical record requiring a runtime
+hash that does not yet exist, claim a complete bundle, capture raw sensitive
+errors or erase the failed attempt. Exact staging protocol, transient resource
+schedule, policy translation and positive/negative native applicability remain
+unimplemented prerequisites. The K04 argv/environment custody exception, scratch
+layout and path-guard proposals also remain separately unapplied; this phase
+boundary grants none of their permissions. Current production/native/staging
+execution and S4.3 acceptance remain disabled.
 
 ## Design checkpoint: bootstrap, evidence and implementation map
 
@@ -1070,11 +1128,16 @@ premature/nonzero exit, missing acknowledgment, timeout or merely disappearing
 actual kernel permissions and negative observations remain gated.
 
 The runtime policy assigns distinct proposed child IDs and minimal mounts,
-capabilities and default-deny syscall candidates. Actual host mappings, driver
-identity, bootstrap privileges, syscall arguments and compiled filters must be
-measured and reviewed before launch. Zero child capabilities do not establish
-supervisor metadata visibility; the retained metadata privileges are explicitly
-scoped and cannot authorize secret FD duplication or process-memory inspection.
+capabilities and default-deny syscall candidates. For cases outside the explicit
+K04 phase exception, actual host mappings, driver identity, bootstrap privileges,
+syscall arguments and compiled filters must be measured and reviewed before
+launch. Any separately authorized K04 staging must first have independently
+reviewed and actually applicable static setup inputs and limits, including exact
+source/image/ABI/initial-filter pins and owner provenance. The full actual final
+execution lock is required before K04 case admission. No K04 staging is currently
+authorized. Zero child capabilities do not establish supervisor metadata
+visibility; the retained metadata privileges are explicitly scoped and cannot
+authorize secret FD duplication or process-memory inspection.
 
 Physical storage is proposed on a dedicated **owned XFS project with enforced
 80MiB hard quota**, plus a three-inode limit for directory/database/journal.
@@ -2685,3 +2748,209 @@ validation collects exact164 IDs and runs only four new units plus preservation.
 All prior160 units/helpers remain unchanged. Independent source review and full
 PR/main CI remain publication gates. No actual reader/exporter/bundle checker,
 native execution, broader readiness or S4.3/S4.4 acceptance is established.
+
+
+## AUTH01 owner continuity — bounded design amendment
+
+This design adds the AUTH01-only profile defined by `auth01_owner_continuity_contract`. It supersedes the previous two-broker exception only for that existing witness. AUTH02/03/04 keep their original profile and budgets; all global limits, named obligations and acceptance denominators remain unchanged. This publication defines a future implementation scope; actual source/runtime/trust/fixture pins and reviewed native prerequisites remain mandatory. No production or native execution is authorized by this amendment alone.
+
+## Exact proposed sequence
+
+1. Use the existing recovery bootstrap/continuous-monitor design, but select the
+   new `auth01_owner_continuity` profile only for the existing AUTH01 native node.
+   Prestart the original broker with its two declared contender threads and two
+   independently configured SQLite connections. Prestart exactly one one-task
+   recovery broker, confined and stopped before original store open. No display,
+   fixture probe, extra reviewer, post-READY process creation or new channel.
+2. Adopt the one-action lifetime budget and prepare two distinct fresh reviewed
+   actions in the original owner. Both reserve calls reach the actual pre-BEGIN
+   barrier. One commits the complete existing reservation vector; the other
+   receives an actual `budget_exhausted` refusal. Only the winning original action
+   performs the one owned TLS/authenticated request and completes/cleans up. The
+   loser has zero credential reads and HTTP requests. Original deadlines remain.
+3. The original owner finishes all contender activity and closes. Observe actual
+   whole-owner/process/descriptor closure, including both SQLite connections and
+   the thread group. Reuse retained birth/wait provenance; never manufacture a
+   dead-process snapshot. The original successful result and committed reservation
+   remain immutable. A same-process connection reopen can be an additional bounded
+   check but earns no new-owner credit.
+4. Continue/activate the prestarted recovery broker through the same ordered
+   challenge, continuous-monitor cleanup binding and response checks as the existing
+   recovery design. It establishes a fresh owner/session through `recover_owner`,
+   reconciles remaining old leases without refunds, and retains its restricted
+   recovery image. It gains no new reservation, release, source, socket, action,
+   reviewer or request authority.
+5. After recovery and reconciliation COMMIT, perform exactly one read-only
+   `observe_allowance` snapshot from the actual reopened owned store. It records the
+   current owner, revision/event head and retained reservation count/budget. This
+   uses the exact existing reserve-budget predicate: count+1 must fit actions and
+   connections, and its fixed8192/16384/5000 products must fit outbound/inbound/time
+   budgets. For this case count is1 and a second reservation is unavailable. The
+   snapshot must match the original `allowance_reserved.usage_after` and final
+   authority history. A reset count is a failed witness even if the recovery image
+   would independently deny all new work.
+6. The fixed AUTH01 recovery program makes exactly one in-process negative
+   invocation after the allowance snapshot. Its existing reconciliation read must
+   identify exactly two original leases in the validated persisted history, with
+   exactly one loser having the original owner/session, no reservation or release,
+   and a physically reconciled closed/unadmitted state. Selection is deterministic
+   from that history; absent, ambiguous or inconsistent state fails the witness.
+   Lease ID and original generation are public arguments only. The program calls
+   `reserve(recovery_session_ctx, loser.lease_id, loser.generation)` using the
+   actual newly authenticated recovery session context, never recreating the old
+   context or importing a live grant. The existing first restricted-profile guard
+   must actually return `refused/scope_refused`, before BEGIN, SQL mutation, setup,
+   credential read or request. No normal reserve path becomes available to R.
+
+   Record the actual existing `call_entered` then `refused` witnesses with the same
+   trusted call ID, method `reserve`, actual recovery writer, and empty event IDs.
+   The terminal transaction result has the existing null noncommitted subject,
+   transaction and sequence fields. No before-BEGIN/commit witness is fabricated.
+   Bind the one post-snapshot callsite and deterministic loser selection to the
+   independently pinned program and owner provenance; generic refusal records
+   alone cannot prove which arguments were used. These two reached witness records
+   spend the already reserved four-slot attempt. No message, channel, helper,
+   imported old session, physical-cache extension or new authority is introduced.
+
+   Report `scope_refused` honestly, not a second budget-exhaustion execution. The
+   actual read-only snapshot supplies new-owner accounting proof; the original
+   race supplies the real budget-exhaustion refusal. Lookup may recover only the
+   original persisted winner result, with no second useful action or request.
+7. The recovery owner exports final complete validated authority history once,
+   together with original actual witnesses/observations, the one new allowance
+   snapshot, original result and actual closures in the same AUTH01 bundle. Both
+   original Python/CLI inspections apply the complete predicate. Any missing read,
+   provenance, closure, refusal or accounting equality retains a failed/prefix
+   outcome and supplies no AUTH01 credit.
+
+## Read-only allowance projection
+
+New transaction-member tag: `allowance_observed`, schema
+`s43-allowance-observed-v1`. It is an observation, not an audit mutation, live
+capability or permission to reserve. Its exact fields are:
+
+- `schema_version` fixed as above; canonical UUID4 `record_id,writer_id,owner_id,
+  session_id,engagement_id,store_id,clock_epoch_id`;
+- `runtime_lock_sha256,last_event_sha256` existing lowercase SHA256 grammar;
+- `observed_monotonic_ns` existing0..2^63-1 domain;
+- `revision,generation,last_event_sequence` existing corresponding authority
+  integer types;
+- `reservation_count` exact integer0..64; `budgets` exactly the existing five ROE
+  budget fields and maxima; `next_reservation_fits` exact boolean equal to the
+  unchanged reserve-budget equation, never a caller assertion.
+
+Canonical ASCII JSON, exact keys, depth2 and2048 bytes maximum, followed by one LF
+in transactions.jsonl. A read failure emits no fabricated zero/success record;
+retain the existing fixed failure/prefix classification. One snapshot attempt,
+no retry. Use a bounded read transaction on the already authorized actual broker
+connection: join current store/owner/ROE state, read reservation count and event
+head coherently, validate actual owner/session/broker and typed committed state,
+then project these public scalars. No database/journal pages, arbitrary query,
+path, raw error or credential bytes are exported or hashed. The final exact SQL,
+constructor/source binding and affected validation plan need implementation-scope
+review before code is added.
+
+The inspector independently recomputes the boolean and reservation totals from
+the unchanged fixed vector and checks the captured owner/event chronology against
+the completed real recovery. Matching integers without original store/producer
+provenance are insufficient. Existing codecs and public types stay unchanged;
+later implementation adds this explicit union member under a reviewed scope.
+
+## Bounded allocation delta
+
+The new profile keeps ten lifetime/simultaneous processes, one original and one
+recovery broker, no display/probe. The original broker has two tasks, the recovery
+broker one, reviewer at most two: twelve tasks maximum, below unchanged global20.
+Existing recovery cases retain eleven tasks and their no-contender rule.
+
+Original broker FD9 is the existing declared contender connection. Adding it to
+the recovery profile's94-slot fixed union gives95, below global204 and within the
+original broker's16-FD limit. It can appear only in the execution/ready and
+old-owner/ready snapshot slots: operation graphs exclude brokers, and the recovery
+broker has no contender FD. Thus at most two additional descriptor records are
+reserved across the existing ten-slot snapshot schedule. Actual absence never
+permits an invented record or reuse of the reservation.
+
+Reserve1072 physical records instead of this profile's1070 base, each2048+LF;
+retain every existing closure/control/terminal/snapshot requirement. This fits the
+unchanged1075-record/3MiB member caps. Preserve128 authority,64 bindings,32
+observations and48 progress allocations. Twelve mutation-call attempts at up to
+four existing witness boundaries fit: adopt1,prepare2,reserve2,release1,
+observe_exchange1,observe_result1,close_winner1,recover_owner1,close_loser1,
+old-grant_refusal1. Missing/unreached calls do not earn reusable slots.
+
+Retain two existing read-only lookup slots and add one allowance observation:
+51 transaction records maximum, below64. New physical reservation2196528 bytes
+and transaction reservation104499 bytes yield2915699 total reserved public bytes,
+including the unchanged4096 manifest reservation. This is below4194304; all other
+per-member reservations remain unchanged. Total public records including manifest
+are1398, below1530. Retain fixed failure/context/result/manifest space from the
+first emission; uncertainty consumes the original reservation.
+
+Historical physical cache allowance becomes at most1072 records/2196528 bytes for
+this profile only; each underlying record is delivered at most once, never
+republished as a new receipt or entered as live authority. Regular evidence hops
+reserve two per1397 payload records plus32 existing extra authority-producer hops,
+then1072 historical-cache sends and70 existing control sends:3968 seqpacket
+attempts. At4096 bytes plus the unchanged four length-prefixed result frames,
+serialized maximum16257040 bytes. Network/ancillary accounting stays separate.
+No new wire channel, control-message kind, network allowance or result-pipe frame.
+
+These are proposed conservative allocations, not observations of actual runtime
+fit. Independent review must verify snapshot membership, call schedule, SQL/read
+provenance and exact byte arithmetic. Actual confinement/task/FD/quota/protocol
+readiness remains a native prerequisite, with no fallback or automatic retry.
+
+
+
+## K06 lost completion acknowledgment — ordering clarification
+
+The existing K06 mapping names death after completion COMMIT but before ACK.
+Completed `close_lease` already requires actual operation-graph closure, including
+the worker's termination and reaping. A first death of that same worker after
+this COMMIT is impossible. Keep the physical-closure prerequisite and clarify
+the existing `lost_completion_ack` variant as the following two-stage sequence.
+
+1. The original owned operation performs its actual exchange. The release guard
+   validates its original result and the broker actually commits result_observed.
+   The selected fixture keeps the worker at its bounded post-result hold instead
+   of its normal exit. It cannot perform further IO or receive another grant.
+2. The existing supervisor observes that actual reached point, terminates the
+   actual worker once and observes its real reaping and FD/transfer closure. All
+   remaining operation members and root copies close under the original deadline.
+   No fabricated or duplicate worker death, new process or substituted owner-only
+   closure can satisfy this operation cleanup.
+3. The same original live broker calls `close_lease` with the actual cleanup
+   reference, the original result_observed ID and close_kind=completed. Its
+   result_recorded and lease_closed events and terminal lease row actually COMMIT
+   atomically. The genuine after_commit_before_ack witness records that COMMIT.
+4. The fixed owned acknowledgment-loss fixture suppresses exactly this original
+   caller acknowledgment/typed return at that reached boundary. It does not
+   manufacture a SQL failure or pretend that COMMIT rolled back. The actual
+   reached suppression and the caller's missing acknowledgment must have retained
+   bounded provenance; a planned selector alone is insufficient. Final exact
+   fault/return-observation format remains part of the reviewed case-proof design.
+5. The original owner may use the existing bounded read-only lookup to establish
+   that exact persisted completion/result. It must not invoke close_lease again,
+   repeat the request, create another result/completion, refund allowance, restore
+   a grant or fabricate delivery of the original acknowledgment. Preserve the
+   missing-ack observation and all actual failed/unknown evidence even if lookup
+   later establishes the original durable result.
+
+The other four K06 variants retain actual worker death at their named points.
+This fifth variant retains actual worker death/cleanup, then separately tests
+caller acknowledgment loss after durable completion. It is not AUTH04's broker
+death/new-owner recovery case and earns no credit for that separate witness.
+No second worker death is claimed at the acknowledgment point.
+
+Keep all existing node IDs and 29 portable/89 native/178 original-reader counts.
+No new process, thread, channel, snapshot, message kind, retry or allowance is
+authorized by this clarification. The fixed fixture must fit the existing
+ordinary profile and original session/operation/cleanup deadlines; a read-only
+lookup does not restart work time. If the actual hold/kill/ACK-loss observations
+or runtime fit cannot be demonstrated, this native node remains unavailable.
+
+This amendment changes only the K06 progress/mapping clarification and adds this
+explicit ordering contract. All original canonical K06 obligations, actual
+physical-closure rules and AUTH02/03/04 recovery rules remain intact. Production,
+native execution and acceptance remain disabled until their existing gates pass.

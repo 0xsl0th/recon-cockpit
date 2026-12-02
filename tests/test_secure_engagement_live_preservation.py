@@ -496,8 +496,8 @@ def test_exact_accepted_source_and_change_allowlist():
     assert len(sync_additions) == 2 and not sync_additions & _new_paths()
     # Admit only the reviewed S4.3 design documents; historical checks stay intact.
     s43_documents = {
-        'docs/stage4-synthetic-custody.md': '9e6478a86c7213d4f5e8e3da24e919a5c30efcc8ca66153256457104412a079c',
-        'docs/stage4-synthetic-custody-gates.json': '24f25a39b1492ae17376bd01c1eb2d795efe9990722b5e2a09fcd13f75fa313f',
+        'docs/stage4-synthetic-custody.md': 'e1f5a000104db113058ae112f3e5b25df5d17536c06b5afae4a13bbc1d8e4dd5',
+        'docs/stage4-synthetic-custody-gates.json': '72385eeb287c2d291ea6e308af2620cd90bcf8a074eab447e3344d5cfaa5a480',
     }
     for name, expected_sha256 in s43_documents.items():
         path = ROOT / name
