@@ -497,13 +497,16 @@ def test_exact_accepted_source_and_change_allowlist():
     # Admit only the reviewed S4.3 design documents; historical checks stay intact.
     s43_documents = {
         'docs/stage4-synthetic-custody.md': 'e1f5a000104db113058ae112f3e5b25df5d17536c06b5afae4a13bbc1d8e4dd5',
-        'docs/stage4-synthetic-custody-gates.json': '72385eeb287c2d291ea6e308af2620cd90bcf8a074eab447e3344d5cfaa5a480',
+        'docs/stage4-synthetic-custody-gates.json': '3602200acdc0df6304da1ac2398192605277cc5ff36cc675d3872c9a85ec2cca',
     }
     for name, expected_sha256 in s43_documents.items():
         path = ROOT / name
         mode = path.lstat().st_mode
         assert stat.S_ISREG(mode) and not mode & 0o111
         assert hashlib.sha256(path.read_bytes()).hexdigest() == expected_sha256, name
+    strategy = 'docs/stage4-synthetic-custody.md'
+    gates = json.loads((ROOT / 'docs/stage4-synthetic-custody-gates.json').read_bytes())
+    assert (gates['contract'], gates['contract_sha256']) == (strategy, s43_documents[strategy])
     # Independently reviewed intrinsic codec slice: exact paths, never a package wildcard.
     s43_codec_files = {
         'recon_cockpit_synthetic/__init__.py': 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',

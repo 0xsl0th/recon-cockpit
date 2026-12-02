@@ -4598,7 +4598,7 @@
     }
   ],
   "contract": "docs/stage4-synthetic-custody.md",
-  "contract_sha256": "de384adac602a11a6f7d897727f65e0d3caf3c2089c109052143d0e4f179f961",
+  "contract_sha256": "e1f5a000104db113058ae112f3e5b25df5d17536c06b5afae4a13bbc1d8e4dd5",
   "counting_rules": [
     "Canonical19 obligations remain unchanged; planned variants/node IDs are not executions.",
     "K01 terminal and A01 reference one physical outcome; do not execute or count it twice.",
