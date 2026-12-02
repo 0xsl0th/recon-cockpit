@@ -442,6 +442,25 @@ def test_exact_accepted_source_and_change_allowlist():
     refreshed_checked = set()
     fixture_checked = set()
     lock_fixture_checked = set()
+    fixture = ROOT / "tests/desktop_engagement_preservation.py"
+    assert fixture.is_file() and not fixture.is_symlink() and not fixture.stat().st_mode & 0o111
+    assert hashlib.sha256(fixture.read_bytes()).hexdigest() == "24ea974bbba5cb895c2a6dc1ae1739b22ac17abf9e4b9c6302dd4f8e8c9370e6"
+    from importlib.util import find_spec
+    assert Path(find_spec("desktop_engagement_preservation").origin).resolve() == fixture
+    from desktop_engagement_preservation import GUI_RECIPES, restore
+    assert set(GUI_RECIPES) == {"recon_cockpit/gui/controller.py", "recon_cockpit/gui/window.py"}
+    dispatch_desktop_edit = (
+        (14696, '01217d62cd922fed260f18cf4b9f287db1a5152fafe60286c02263a2a352980a', '82e2fd7f3340e2bd36dc30bacbadf8996f205f8d'),
+        (15367, 'f9112be8aacff5ddf294157520fc97090437b6487b78d8bc7b9ea626a2c51563', 'c9146557780dfc71182245e192f036ff23842e20'),
+        (
+            (29, 38,
+             '    manifest = {r["path"]: r for r in _gates()["source_baseline"]["complete_tracked_manifest"]}\n'
+             '    for name in paths:\n'),
+            (40, 44,
+             '        raw = path.read_bytes()\n'
+             "        exact_dependency_changes = {'pyproject.toml': ('3989fe11357acb3144ea7c5e0dc87aebe970e325f32e1a9fbbb1f82954574832',\n"),
+        ),
+    )
     for row in baseline:
         path = ROOT / row['path']
         info = path.lstat()
@@ -449,6 +468,8 @@ def test_exact_accepted_source_and_change_allowlist():
         assert ('100755' if info.st_mode & 0o111 else '100644') == row['mode']
         if row['path'] not in status:
             raw = path.read_bytes()
+            if row['path'] in GUI_RECIPES:
+                raw = restore(raw, GUI_RECIPES[row['path']])
             if row['path'] in refreshed:
                 change = refreshed[row['path']]
                 assert change['mode'] == row['mode']
@@ -468,6 +489,7 @@ def test_exact_accepted_source_and_change_allowlist():
                 raw = _restore_fixture_change(raw, row['mode'], lock_change)
                 lock_fixture_checked.add(row['path'])
             if row['path'] == dispatch_change['path']:
+                raw = restore(raw, dispatch_desktop_edit)
                 raw = _restore_fixture_change(raw, row['mode'], fixture_guard)
                 raw = _restore_main_sync_dispatch(raw, row['mode'], dispatch_change)
             if row['path'] in changes:
@@ -557,7 +579,19 @@ def test_exact_accepted_source_and_change_allowlist():
         if name == 'recon_cockpit_synthetic/__init__.py':
             assert raw == b''
     tracked = set(subprocess.check_output(['git', 'ls-files', '-z'], cwd=ROOT).decode().rstrip('\0').split('\0'))
-    assert tracked <= {row['path'] for row in baseline} | _new_paths() | sync_additions | reviewed_documents.keys() | s43_codec_files.keys()
+    desktop_files = {
+        "tests/desktop_engagement_preservation.py": "24ea974bbba5cb895c2a6dc1ae1739b22ac17abf9e4b9c6302dd4f8e8c9370e6",
+        "tests/test_gui_saved_engagement.py": "2606cc7669e23f5eb2ffaa6be4530fa72e17d8d52ef47c7bf39bc36df69be92d",
+    }
+    for name, digest in desktop_files.items():
+        path = ROOT / name
+        assert stat.S_ISREG(path.lstat().st_mode) and not path.stat().st_mode & 0o111
+        raw = path.read_bytes()
+        assert hashlib.sha256(raw).hexdigest() == digest, name
+        blob = hashlib.sha1(b"blob " + str(len(raw)).encode("ascii") + b"\0" + raw).hexdigest()
+        assert subprocess.check_output(["git", "ls-files", "--stage", "-z", "--", name], cwd=ROOT) == (
+            f"100644 {blob} 0\t{name}\0".encode())
+    assert tracked <= {row['path'] for row in baseline} | _new_paths() | sync_additions | reviewed_documents.keys() | s43_codec_files.keys() | desktop_files.keys()
     assert all((ROOT / name).is_file() for name in _new_paths())
 
 

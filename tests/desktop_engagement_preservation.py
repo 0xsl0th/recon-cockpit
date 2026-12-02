@@ -1,0 +1,150 @@
+"""Exact parent restorations for the reviewed saved-engagement desktop change.
+
+Each recipe records (length, SHA-256, Git blob) for both versions. Each replacement
+selects a unique literal from the hash-bound current lines and supplies its prior
+text. Both historical source guards still verify their original manifests.
+"""
+
+import hashlib
+
+GUI_RECIPES = {
+    'recon_cockpit/gui/controller.py': (
+        (14039, '0b16f4b9fe277ee0178ee1f06b526f69f0212783ccd0b58a52944a6b5cf0f61b', 'dcd9e4a3e4e317a4cc36264c4ba3ad2733d65ac0'),
+        (15327, '4fb966388eebd74d856412f2fc7c1ba29dc4f3712b03cd10eaa06152c45f4b1c', '87eb06d5e99675de1d66a94b8b5167a7897c0479'),
+        (
+            (14, 19,
+             '\n'
+             'from ..secure_agent.assessment_inspection import inspect_saved_assessment\n'
+             'from ..secure_agent.configurable_scope import MAX_SCOPE_BYTES, encode, load_scope, validate_scope\n'
+             'from ..secure_agent.configurable_contract import encode as encode_contract, policy_for_scope\n'),
+            (48, 54,
+             '        self._scope = validate_scope(DEFAULT_SCOPE)\n'
+             '        self._report = None\n'
+             '        self._path = None\n'
+             '        self._status = "Choose saved evidence or configure an owned fixture scope."\n'),
+            (68, 73,
+             '        return deepcopy({"scope": self._scope, "preview": scope_preview(self._scope),\n'
+             '            "report": self._report, "path": self._path, "status": self._status,\n'
+             '            "error": self._error, "busy": self._busy, "closing": self._closing,\n'
+             '            "operation": self._operation, "session": self._session})\n'),
+            (113, 117,
+             '        self._idle()\n'
+             '        directory = Path(path).absolute()\n'
+             '        self._generation += 1\n'
+             '        generation = self._generation\n'
+             '        self._busy = True\n'
+             '        self._error = None\n'
+             '        # Do not display old successful evidence while a different directory is\n'),
+            (123, 168,
+             '        self._session_mode = None\n'
+             '\n'
+             '        def inspect():\n'
+             '            try:\n'
+             '                result = present_report(inspect_saved_assessment(directory), directory)\n'
+             '                error = None\n'
+             '            except BaseException:\n'
+             '                result = None\n'
+             '                error = ("Evidence could not be replayed. Select a private assessment directory; "\n'
+             '                         "native tool evidence requires the supported Linux parser environment.")\n'
+             '            self._results.put((generation, result, error, None))\n'
+             '\n'
+             '        self._thread = Thread(target=inspect, name="recon-evidence-reader", daemon=False)\n'
+             '        try:\n'
+             '            self._thread.start()\n'
+             '        except BaseException:\n'
+             '            self._busy = False\n'
+             '            self._operation = None\n'
+             '            self._thread = None\n'
+             '            self._error = "Evidence inspection could not start."\n'
+             '            self._status = self._error\n'
+             '            raise\n'
+             '\n'),
+            (288, 297,
+             '            return False\n'
+             '        self._busy = False\n'
+             '        self._operation = None\n'
+             '        self._report, self._error = report, error\n'),
+        ),
+    ),
+    'recon_cockpit/gui/window.py': (
+        (41650, 'ce91341171444d3c7c5b88f395365c360a60a08029e4e1af23e165432a2a440c', 'd7cb233857b5c7fd5f2da68acc74b6b6c7825ad9'),
+        (44593, 'ee25376293b2f6eb920006ad29da900b30d5bb6267a56db29dc3c56372f0c18b', '084caaa31a33a0b1eb506011038b279ef77ec750'),
+        (
+            (96, 99,
+             '        content.grid_rowconfigure(0, weight=1)\n'
+             '        for name in ("overview", "scope", "evidence"):\n'
+             '            page = self._frame(content, color=c["background"])\n'),
+            (104, 107,
+             '        self._build_evidence(self.pages["evidence"])\n'
+             '        footer = self._frame(main, border=True)\n'),
+            (120, 123,
+             '        rail.grid_columnconfigure(0, weight=1)\n'
+             '        rail.grid_rowconfigure(5, weight=1)\n'
+             '        brand = self._frame(rail, color=c["rail"])\n'),
+            (133, 137,
+             '                                                   ("scope", "02", "Scope"),\n'
+             '                                                   ("evidence", "03", "Evidence")), 2):\n'
+             '            button = tk.Button(rail, text=f"{number}    {title}", anchor="w",\n'),
+            (143, 146,
+             '        notes = self._frame(rail, color=c["rail"])\n'
+             '        notes.grid(row=6, column=0, sticky="ew", padx=17, pady=22)\n'
+             '        self._label(notes, "LOCAL WORKSPACE", size=8, bold=True,\n'),
+            (382, 409,
+             '\n'
+             '    def show_page(self, name):\n'),
+            (411, 420,
+             '        self.page = name\n'
+             '        self.pages[name].tkraise()\n'
+             '        for page, button in self.nav_buttons.items():\n'),
+            (441, 452,
+             '\n'
+             '    def refresh(self):\n'),
+            (455, 460,
+             '            self._fill_scope(snapshot["scope"])\n'
+             '        self.error_var.set(safe_text(snapshot["error"]) if snapshot.get("error") else "")\n'
+             '        self.status_var.set("Finishing background work and cleanup…" if self._closing else safe_text(snapshot.get("status", "Ready")))\n'
+             '        busy = snapshot["busy"]\n'
+             '        for name in ("load_evidence", "start_dry_run", "start_owned_execution"):\n'
+             '            self.buttons[name].configure(state="disabled" if busy or self._closing else "normal")\n'),
+            (479, 482,
+             '        report = snapshot.get("report")\n'
+             '        self._render_report(report, snapshot.get("path"))\n'),
+            (488, 491,
+             '                                          foreground=self.colors["error"] if label == "FAILED" else self.colors["muted"])\n'
+             '        elif busy and snapshot.get("operation") != "session":\n'
+             '            self.engagement_label.configure(text="Replaying saved evidence…")\n'),
+            (680, 695,
+             '\n'
+             '    def _choose_evidence(self):\n'),
+        ),
+    ),
+}
+
+
+def _identity(raw):
+    blob = b"blob " + str(len(raw)).encode("ascii") + b"\0" + raw
+    return len(raw), hashlib.sha256(raw).hexdigest(), hashlib.sha1(blob).hexdigest()
+
+
+def restore(raw, recipe):
+    """Reverse unique, reviewed literal edits and prove the exact forward round trip."""
+    original_id, current_id, edits = recipe
+    assert _identity(raw) == current_id
+    original_lines = raw.splitlines(keepends=True)
+    restored = raw
+    pairs = []
+    for first, last, prior_text in reversed(edits):
+        new = b"".join(original_lines[first:last])
+        old = prior_text.encode()
+        assert new and old and restored.count(new) == 1
+        earlier = restored.replace(new, old)
+        assert earlier.count(old) == 1 and earlier.replace(old, new) == restored
+        pairs.append((old, new))
+        restored = earlier
+    assert _identity(restored) == original_id
+    replay = restored
+    for old, new in reversed(pairs):
+        assert replay.count(old) == 1
+        replay = replay.replace(old, new)
+    assert replay == raw
+    return restored

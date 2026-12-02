@@ -95,7 +95,7 @@ class CockpitWindow:
         content.grid(row=2, column=0, sticky="nsew", padx=18, pady=(4, 14))
         content.grid_columnconfigure(0, weight=1)
         content.grid_rowconfigure(0, weight=1)
-        for name in ("overview", "scope", "evidence"):
+        for name in ("overview", "scope", "evidence", "engagement"):
             page = self._frame(content, color=c["background"])
             page.grid(row=0, column=0, sticky="nsew")
             self.pages[name] = page
@@ -103,6 +103,7 @@ class CockpitWindow:
         self._build_overview(self.pages["overview"])
         self._build_scope(self.pages["scope"])
         self._build_evidence(self.pages["evidence"])
+        self._build_engagement(self.pages["engagement"])
         footer = self._frame(main, border=True)
         footer.grid(row=3, column=0, sticky="ew")
         footer.grid_columnconfigure(1, weight=1)
@@ -118,7 +119,7 @@ class CockpitWindow:
         rail.grid(row=0, column=0, sticky="ns")
         rail.grid_propagate(False)
         rail.grid_columnconfigure(0, weight=1)
-        rail.grid_rowconfigure(5, weight=1)
+        rail.grid_rowconfigure(6, weight=1)
         brand = self._frame(rail, color=c["rail"])
         brand.grid(row=0, column=0, sticky="ew", padx=18, pady=(27, 5))
         mark = tk.Canvas(brand, width=27, height=36, background=c["rail"], highlightthickness=0)
@@ -131,7 +132,8 @@ class CockpitWindow:
                     padx=18).grid(row=1, column=0, sticky="w", pady=(4, 27))
         for row, (name, number, title) in enumerate((("overview", "01", "Overview"),
                                                    ("scope", "02", "Scope"),
-                                                   ("evidence", "03", "Evidence")), 2):
+                                                   ("evidence", "03", "Evidence"),
+                                                   ("engagement", "04", "Engagement")), 2):
             button = tk.Button(rail, text=f"{number}    {title}", anchor="w",
                                command=lambda page=name: self.show_page(page),
                                font=(self.family, 11), padx=16, pady=13, relief="flat",
@@ -140,7 +142,7 @@ class CockpitWindow:
             button.grid(row=row, column=0, sticky="ew", padx=10, pady=3)
             self.nav_buttons[name] = button
         notes = self._frame(rail, color=c["rail"])
-        notes.grid(row=6, column=0, sticky="ew", padx=17, pady=22)
+        notes.grid(row=7, column=0, sticky="ew", padx=17, pady=22)
         self._label(notes, "LOCAL WORKSPACE", size=8, bold=True,
                     color=c["rail_muted"]).pack(anchor="w", pady=(0, 10))
         self._label(notes, "●  Saved evidence", size=10, color=c["rail_text"]).pack(anchor="w")
@@ -379,11 +381,42 @@ class CockpitWindow:
         frame, self.evidence_detail = self._text(details, height=14, mono=True)
         frame.grid(row=1, column=0, sticky="nsew")
 
+    def _build_engagement(self, page):
+        page.grid_columnconfigure(0, weight=1)
+        page.grid_rowconfigure(1, weight=1)
+        self._heading(page, "Saved engagement", "Historical v1 records are read-only and grant no execution authority.").grid(
+            row=0, column=0, sticky="w", pady=(0, 15))
+        self.buttons["open_engagement"] = self._button(page, "Open v1 export…", self._choose_engagement, primary=True)
+        self.buttons["open_engagement"].grid(row=0, column=1, sticky="e", pady=(0, 15))
+        card = self._card(page, "Engagement record")
+        card.grid(row=1, column=0, columnspan=2, sticky="nsew")
+        card.grid_rowconfigure(1, weight=1)
+        frame, self.saved_engagement_detail = self._text(card, height=14, mono=True)
+        self.saved_engagement_detail.configure(tabs=("180p",), takefocus=True)
+        frame.grid(row=1, column=0, sticky="nsew")
+
+    def _render_engagement(self, snapshot):
+        report = snapshot["engagement_report"]
+        if report is None:
+            self._set_text(self.saved_engagement_detail, snapshot["engagement_notice"])
+            return
+        fields = (("Engagement ID", "engagement_id"), ("Recorded status", "status"),
+                  ("Revision", "revision"), ("Generation", "generation"),
+                  ("Revisions", "revision_count"), ("Events", "event_count"),
+                  ("Rules of engagement SHA-256", "roe_sha256"), ("Export SHA-256", "export_sha256"))
+        self._set_text(self.saved_engagement_detail, "\n".join(f"{title}\t{report[key]}" for title, key in fields))
+
     def show_page(self, name):
         if name not in self.pages:
             raise ValueError("unknown_desktop_page")
         self.page = name
-        self.pages[name].tkraise()
+        # Unmap the other pages so Tab cannot reach a control hidden behind this one.
+        for page_name, frame in self.pages.items():
+            if page_name != name:
+                frame.grid_remove()
+        self.pages[name].grid()
+        if self._last_snapshot is not None:
+            self._show_feedback(self._last_snapshot)
         for page, button in self.nav_buttons.items():
             selected = page == name
             button.configure(background=self.colors["accent"] if selected else self.colors["rail"],
@@ -407,15 +440,23 @@ class CockpitWindow:
                 self.scope_fields[f"{service}_{field}"].set(str(value))
         self._last_scope = scope
 
+    def _show_feedback(self, snapshot):
+        if self.page == "engagement" and snapshot["operation"] in {None, "engagement_inspection"}:
+            self.error_var.set("")
+            status = snapshot["engagement_notice"]
+        else:
+            self.error_var.set(safe_text(snapshot["error"]) if snapshot.get("error") else "")
+            status = safe_text(snapshot.get("status", "Ready"))
+        self.status_var.set("Finishing background work and cleanup…" if self._closing else status)
+
     def refresh(self):
         snapshot = self.controller.snapshot()
         self._last_snapshot = snapshot
         if snapshot["scope"] != self._last_scope:
             self._fill_scope(snapshot["scope"])
-        self.error_var.set(safe_text(snapshot["error"]) if snapshot.get("error") else "")
-        self.status_var.set("Finishing background work and cleanup…" if self._closing else safe_text(snapshot.get("status", "Ready")))
+        self._show_feedback(snapshot)
         busy = snapshot["busy"]
-        for name in ("load_evidence", "start_dry_run", "start_owned_execution"):
+        for name in ("load_evidence", "open_engagement", "start_dry_run", "start_owned_execution"):
             self.buttons[name].configure(state="disabled" if busy or self._closing else "normal")
         session = snapshot.get("session")
         cancellable = (snapshot.get("operation") == "session" and busy and session is not None
@@ -437,6 +478,7 @@ class CockpitWindow:
             lines += ["", "Scope digest: " + preview["scope_sha256"]]
         self._set_text(self.scope_preview, "\n".join(lines))
         report = snapshot.get("report")
+        self._render_engagement(snapshot)
         self._render_report(report, snapshot.get("path"))
         if report is None and session is not None:
             self._render_session(session)
@@ -445,7 +487,7 @@ class CockpitWindow:
             mode = "OWNED LAB" if session.get("mode") == "owned_execution" else "DRY RUN"
             self.timeline_state.configure(text=f"{mode} {label} · Saved evidence",
                                           foreground=self.colors["error"] if label == "FAILED" else self.colors["muted"])
-        elif busy and snapshot.get("operation") != "session":
+        elif busy and snapshot.get("operation") == "inspection":
             self.engagement_label.configure(text="Replaying saved evidence…")
             self.timeline_state.configure(text="Inspecting recorded artifacts. No assessment is running.",
                                           foreground=self.colors["muted"])
@@ -636,6 +678,19 @@ class CockpitWindow:
                 self.error_var.set("")
             except (ValueError, OSError) as exc:
                 self.error_var.set("Could not export scope; choose a new file. " + safe_text(str(exc)))
+
+    def _choose_engagement(self):
+        if self._closing or self.controller.snapshot()["busy"]:
+            return
+        path = filedialog.askopenfilename(parent=self.root, title="Open saved v1 engagement export")
+        if path:
+            try:
+                self.controller.inspect_engagement(path)
+            except (ValueError, OSError, RuntimeError):
+                self.refresh()
+                self.error_var.set("Saved engagement inspection could not start.")
+                return
+            self.refresh()
 
     def _choose_evidence(self):
         if self._closing or self.controller.snapshot()["busy"]:
