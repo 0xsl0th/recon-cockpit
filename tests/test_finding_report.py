@@ -9,7 +9,7 @@ from uuid import uuid4
 
 import pytest
 
-from recon_cockpit import finding_report
+from recon_cockpit import finding_disposition, finding_report
 from recon_cockpit.finding_disposition import record_disposition
 from recon_cockpit.secure_agent.evidence import EvidenceStore
 from test_secure_assessment_evidence import complete, policy, summary
@@ -99,6 +99,77 @@ def test_recorded_choices_remain_external_and_disagreement_is_visible(tmp_path):
     assert "pending_operator_review" in rendered and "disagree" in rendered.lower()
     assert "disputed" in rendered and "needs_more_evidence" in rendered
     assert rendered == finding_report.consolidate([duplicate, source], list(reversed(selections)))
+
+
+def test_external_plans_follow_their_finding_across_copies(tmp_path, capsys):
+    source, duplicate, other = tmp_path / "bundle", tmp_path / "copy", tmp_path / "other"
+    source_report, other_report = complete(source), complete(other)
+    shutil.copytree(source, duplicate)
+    reviews = tmp_path / "reviews"
+    reviews.mkdir(mode=0o700)
+    planned, deferred, disposition = reviews / "planned", reviews / "deferred", reviews / "decision"
+    finding_disposition.record_remediation_plan(source, planned, "planned")
+    finding_disposition.record_remediation_plan(duplicate, deferred, "deferred")
+    record_disposition(other, disposition, "disputed")
+    sources = [source, duplicate, other]
+    choices = [(other, disposition)]
+    old = finding_report.consolidate(sources, choices)
+    assert "| External remediation plan |" not in old
+
+    args = [*map(str, sources), "--disposition", str(other), str(disposition),
+            "--remediation-plan", str(source), str(planned)]
+    assert finding_report.main(args) == 0
+    output = capsys.readouterr()
+    assert output.err == ""
+    single = "| External remediation plan | planned |\n"
+    assert output.out.count(single) == 1 and output.out.replace(single, "") == old
+    plans = [(source, planned), (duplicate, deferred)]
+    text = finding_report.consolidate(sources, choices, plans)
+    conflict = "| External remediation plan | Recorded choices disagree (deferred, planned) |\n"
+    assert text.count(conflict) == 1 and text.replace(conflict, "") == old
+    assert text == finding_report.consolidate(sources, choices, list(reversed(plans)))
+    sections = text.split("## Validated finding")[1:]
+    source_section, = (section for section in sections if source_report["assessment_id"] in section)
+    other_section, = (section for section in sections if other_report["assessment_id"] in section)
+    assert conflict in source_section and "| External analyst disposition | None supplied |" in source_section
+    assert "External remediation plan" not in other_section and "| External analyst disposition | disputed |" in other_section
+
+
+def test_plan_option_rejects_mismatched_source_or_record_kind(tmp_path, capsys):
+    source, other = tmp_path / "bundle", tmp_path / "other"
+    complete(source)
+    complete(other)
+    reviews = tmp_path / "reviews"
+    reviews.mkdir(mode=0o700)
+    plan, disposition = reviews / "plan", reviews / "decision"
+    finding_disposition.record_remediation_plan(source, plan, "planned")
+    record_disposition(source, disposition, "confirmed")
+    for option, selected, path in [("--disposition", source, plan), ("--remediation-plan", source, disposition),
+                                   ("--remediation-plan", other, plan)]:
+        assert finding_report.main([str(source), str(other), option, str(selected), str(path)]) == 1
+        streams = capsys.readouterr()
+        assert streams.out == "" and streams.err == "finding_report_unavailable\n"
+    assert finding_report.main([str(other), "--remediation-plan", str(source), str(plan)]) == 1
+    streams = capsys.readouterr()
+    assert streams.out == "" and streams.err == "unselected_remediation_plan_source\n"
+
+
+def test_mixed_records_share_one_limit(tmp_path, monkeypatch):
+    source, reviews = tmp_path / "bundle", tmp_path / "reviews"
+    complete(source)
+    reviews.mkdir(mode=0o700)
+    plan, disposition = reviews / "plan", reviews / "decision"
+    finding_disposition.record_remediation_plan(source, plan, "deferred")
+    record_disposition(source, disposition, "confirmed")
+    choices, plans = [(source, disposition)] * 16, [(source, plan)] * 16
+    text = finding_report.consolidate([source], choices, plans)
+    assert "| External remediation plan | deferred |" in text and "| External analyst disposition | confirmed |" in text
+
+    def unexpected(*args):
+        pytest.fail("combined input limit must precede replay")
+    monkeypatch.setattr(finding_report, "inspect_assessment", unexpected)
+    with pytest.raises(finding_report.ReportError, match="invalid_report_selection"):
+        finding_report.consolidate([source], choices, plans + [(source, plan)])
 
 
 def test_nonvalidated_outcomes_keep_their_scope(tmp_path):

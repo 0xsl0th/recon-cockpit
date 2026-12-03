@@ -261,3 +261,71 @@ def test_invalid_arguments_have_a_bounded_diagnostic(sample, capsys):
         assert exc.value.code == 2 and not captured.out
         assert 0 < len(captured.err) <= 80 and "private-marker" not in captured.err
         assert not path.exists()
+
+
+@pytest.mark.parametrize("plan", ["planned", "deferred"])
+def test_remediation_plan_round_trip(sample, plan):
+    source, report, path = sample
+    before = source_state(source)
+    saved = review.record_remediation_plan(source, path, plan)
+    assert saved["kind"] == "finding_remediation_plan" and saved["remediation_plan"] == plan
+    assert "analyst_disposition" not in saved
+    assert saved["source_review_status"] == "pending_operator_review"
+    assert saved["assessment_id"] == report["assessment_id"] and saved["session_id"] == report["session_id"]
+    assert saved["source_report_sha256"] == hashlib.sha256(canonical(report)).hexdigest()
+    assert saved["evidence"] == report["finding"]["evidence"]
+    assert path.read_bytes() == canonical(saved) and stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert review.inspect_remediation_plan(source, path) == saved
+    with pytest.raises(review.DispositionError, match="record_already_exists"):
+        review.record_remediation_plan(source, path, plan)
+    assert path.read_bytes() == canonical(saved) and source_state(source) == before
+
+
+def test_remediation_plan_checks_kind_source_and_exact_bytes(sample, tmp_path):
+    source, report, path = sample
+    saved = review.record_remediation_plan(source, path, "planned")
+    with pytest.raises(review.DispositionError, match="invalid_or_mismatched_disposition"):
+        review.inspect_disposition(source, path)
+    legacy = path.with_name("disposition.json")
+    original = review.record_disposition(source, legacy, "confirmed")
+    with pytest.raises(review.DispositionError, match="invalid_or_mismatched_remediation_plan"):
+        review.inspect_remediation_plan(source, legacy)
+    assert review.inspect_disposition(source, legacy) == original
+    other = tmp_path / "another-assessment"
+    assert complete(other)["finding"]["title"] == report["finding"]["title"]
+    with pytest.raises(review.DispositionError, match="invalid_or_mismatched_remediation_plan"):
+        review.inspect_remediation_plan(other, path)
+    for altered in (canonical(saved) + b"\n", canonical(dict(saved, remediation_plan="completed")),
+                    canonical(dict(saved, evidence=saved["evidence"][::-1]))):
+        path.write_bytes(altered)
+        with pytest.raises(review.DispositionError, match="invalid_or_mismatched_remediation_plan"):
+            review.inspect_remediation_plan(source, path)
+        assert path.read_bytes() == altered
+
+
+def test_remediation_plan_requires_explicit_eligible_private_selection(sample, tmp_path):
+    source, _, path = sample
+    for value in (None, "", "completed", "confirmed", 1):
+        with pytest.raises(review.DispositionError, match="invalid_remediation_plan_choice"):
+            review.record_remediation_plan(source, path, value)
+    ineligible = tmp_path / "case-b"
+    complete(ineligible, case="b")
+    with pytest.raises(review.DispositionError, match="ineligible_finding"):
+        review.record_remediation_plan(ineligible, path, "deferred")
+    with pytest.raises(review.DispositionError, match="external_record_required"):
+        review.record_remediation_plan(source, source / "plan.json", "planned")
+    assert not path.exists() and not (source / "plan.json").exists()
+
+
+def test_remediation_plan_cli(sample):
+    source, _, path = sample
+    command = [sys.executable, "-m", "recon_cockpit.finding_disposition"]
+    for args in ([], ["--plan", "private-marker"]):
+        refused = subprocess.run(command + ["record-plan", source, path, *args], capture_output=True, timeout=15)
+        assert refused.returncode == 2 and refused.stdout == b"" and refused.stderr == b"invalid_disposition_arguments\n"
+        assert not path.exists()
+    created = subprocess.run(command + ["record-plan", source, path, "--plan", "deferred"], capture_output=True, timeout=15)
+    opened = subprocess.run(command + ["inspect-plan", source, path], capture_output=True, timeout=15)
+    assert created.returncode == opened.returncode == 0 and created.stderr == opened.stderr == b""
+    assert created.stdout == opened.stdout == path.read_bytes() + b"\n"
+    assert json.loads(opened.stdout)["remediation_plan"] == "deferred"

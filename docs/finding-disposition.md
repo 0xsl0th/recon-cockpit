@@ -14,3 +14,14 @@ Choose `confirmed` to accept the finding for this fixture, `disputed` to disagre
 Read `validation_status` and `source_review_status` as properties of the original report. Read `analyst_disposition` as the choice supplied when creating the external record. The report digest covers the canonical JSON values from the same replay that supplied the finding. Formatting alone can change a stored file's exact bytes while preserving those values.
 
 This is a local record for one synthetic finding. Anyone able to rewrite the private data coherently can change the recorded decision. Reviewer identity, real-world severity, remediation completion, retest and permission to act require separate evidence.
+
+## Record a remediation plan
+
+Review the saved finding's suggested remediation. Choose `planned` if you intend to carry it out or `deferred` if you are postponing it. Save the choice under a new filename in your private reviews directory. You can record a plan independently of any disposition.
+
+```sh
+python -m recon_cockpit.finding_disposition record-plan /path/to/assessment /path/to/private-reviews/plan.json --plan planned
+python -m recon_cockpit.finding_disposition inspect-plan /path/to/assessment /path/to/private-reviews/plan.json
+```
+
+The plan records your intent for the recommendation in that exact saved report. Reopening it verifies the source and both supporting evidence references. Use a separate file for a later choice. Evidence of completed work and of a retest must be collected separately.
