@@ -336,3 +336,162 @@ def test_keyboard_opens_saved_ledger_and_displays_reported_counts(monkeypatch, l
             assert root.focus_get() == window.saved_engagement_detail
     finally:
         window.close()
+
+
+def test_findings_read_isolated_and_stale_results_cleared(tmp_path):
+    import shutil
+    from recon_cockpit import finding_report
+    from test_secure_assessment_evidence import complete
+
+    first = tmp_path / "first"
+    copy = tmp_path / "copy"
+    complete(first)
+    shutil.copytree(first, copy)
+    expected = finding_report.consolidate([first, copy])
+    assert "2 selected directories" in expected and "1 unique source report" in expected
+    controller = desktop.DesktopController()
+    controller._report = {"old": True}
+    controller._session = {"phase": "failed"}
+    controller._engagement_notice = "Prior saved engagement"
+    before = controller.snapshot()
+    kept = ("scope", "session", "report", "engagement_report", "engagement_notice", "path", "error", "status")
+    controller.set_finding_sources([first, copy])
+    controller.generate_finding_report()
+    end = settle(controller)
+    assert end["finding_report"] == expected
+    assert all(end[k] == before[k] for k in kept)
+
+    with pytest.raises(ValueError):
+        controller.set_finding_sources([first, first])
+    assert controller.snapshot()["finding_report"] == expected
+    controller.set_finding_sources([tmp_path / "private-bad-source"])
+    assert controller.snapshot()["finding_report"] is None
+    controller.generate_finding_report()
+    failed = settle(controller)
+    assert failed["finding_report"] is None and "could not" in failed["finding_notice"].lower()
+    assert "private-bad-source" not in failed["finding_notice"]
+    assert all(failed[k] == before[k] for k in kept)
+
+    full = [tmp_path / str(index) for index in range(finding_report.MAX_SELECTIONS)]
+    controller.set_finding_sources(full)
+    with pytest.raises(ValueError):
+        controller.set_finding_sources([*full, first])
+    assert len(controller.snapshot()["finding_sources"]) == finding_report.MAX_SELECTIONS
+    controller.set_finding_sources([])
+    with pytest.raises(ValueError):
+        controller.generate_finding_report()
+
+
+def test_findings_worker_start_failure_and_close(tmp_path, monkeypatch):
+    controller = desktop.DesktopController()
+    controller.set_finding_sources([tmp_path])
+    entered, finish = threading.Event(), threading.Event()
+
+    def read(paths):
+        assert tuple(paths) == (tmp_path,)
+        entered.set()
+        assert finish.wait(5)
+        return "late report"
+
+    def fail_start(_thread):
+        raise RuntimeError("private start error")
+
+    monkeypatch.setattr(desktop, "consolidate", read)
+    with monkeypatch.context() as m:
+        m.setattr(desktop.Thread, "start", fail_start)
+        with pytest.raises(RuntimeError):
+            controller.generate_finding_report()
+    state = controller.snapshot()
+    assert not state["busy"] and state["operation"] is None and state["finding_report"] is None
+    assert "could not start" in state["finding_notice"].lower() and state["error"] is None
+    controller.generate_finding_report()
+    try:
+        assert entered.wait(2)
+        with pytest.raises(ValueError):
+            controller.set_finding_sources([])
+        with pytest.raises(ValueError):
+            controller.generate_finding_report()
+        assert controller.close() is False
+    finally:
+        finish.set()
+        controller._thread.join(5)
+    assert controller.close() and controller.snapshot()["finding_report"] is None
+
+
+@pytest.mark.integration
+def test_findings_page_selects_displays_and_clears_full_report(tmp_path, monkeypatch):
+    if os.environ.get("RECON_GUI_INTEGRATION") != "1":
+        pytest.skip("requires an opted-in private Tk display")
+    import tkinter as tk
+    from recon_cockpit import finding_report
+    from recon_cockpit.gui import window as ui
+    from test_gui_desktop import pump
+    from test_secure_assessment_evidence import complete
+
+    source = tmp_path / "saved"
+    complete(source)
+    expected = finding_report.consolidate([source])
+    choices = iter((source, "", source, tmp_path / "missing"))
+    chosen = []
+
+    def choose(**_kwargs):
+        path = next(choices)
+        chosen.append(path)
+        return path
+
+    monkeypatch.setattr(ui.filedialog, "askdirectory", choose)
+    root = tk.Tk()
+    controller = desktop.DesktopController()
+    window = ui.CockpitWindow(root, controller)
+
+    def press(button, done):
+        root.update()
+        button.focus_force()
+        root.update()
+        assert root.focus_get() == button
+        button.event_generate("<KeyPress-space>")
+        pump(root, done)
+
+    def shown():
+        return window.finding_text.get("1.0", "end-1c")
+
+    try:
+        press(window.nav_buttons["findings"], lambda: window.page == "findings")
+        assert window.page == "findings" and window.pages["findings"].winfo_ismapped()
+        assert not window.pages["engagement"].winfo_ismapped()
+        press(window.buttons["add_source"], lambda: len(chosen) == 1)
+        assert window.finding_list.get(0) == str(source)
+        press(window.buttons["generate_report"], lambda: shown() == expected)
+        press(window.buttons["add_source"], lambda: len(chosen) == 2)  # cancelled chooser
+        assert shown() == expected
+        press(window.buttons["add_source"], lambda: len(chosen) == 3)  # repeated selection
+        assert shown() == expected and window.finding_list.size() == 1
+        assert "already selected" in window.error_var.get()
+        for theme in ("dark", "light"):
+            if window.theme != theme:
+                window.toggle_theme()
+                root.update()
+            assert shown() == expected and window.finding_list.get(0) == str(source)
+            assert window.finding_text["state"] == "disabled"
+            window.finding_text.focus_force()
+            root.update()
+            assert root.focus_get() == window.finding_text
+            window.finding_text.tag_add("sel", "1.0", "1.end")
+            assert window.finding_text.get("sel.first", "sel.last") == expected.splitlines()[0]
+            window.finding_text.yview_moveto(1)
+            assert window.finding_text.yview()[1] == 1
+            window.finding_text.event_generate("<Tab>")
+            root.update()
+            assert root.focus_get() != window.finding_text
+        press(window.buttons["add_source"], lambda: len(chosen) == 4)
+        assert shown() == ""
+        press(window.buttons["generate_report"], lambda: "Could not build" in window.status_var.get())
+        assert shown() == "" and "Could not build" in window.status_var.get()
+        window.finding_list.focus_force()
+        window.finding_list.selection_set(1)
+        window.finding_list.event_generate("<<ListboxSelect>>")
+        root.update()
+        press(window.buttons["remove_source"], lambda: window.finding_list.size() == 1)
+        assert window.finding_list.get(0, "end") == (str(source),)
+    finally:
+        window.close()
