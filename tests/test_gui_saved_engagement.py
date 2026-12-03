@@ -382,13 +382,51 @@ def test_findings_read_isolated_and_stale_results_cleared(tmp_path):
         controller.generate_finding_report()
 
 
+def test_findings_retest_selections_are_bounded_and_pruned(tmp_path, monkeypatch):
+    controller = desktop.DesktopController()
+    baseline, follow, other = [tmp_path / name for name in ("baseline", "follow", "other")]
+    controller.set_finding_sources([baseline, follow, other])
+    links = [(baseline, follow if i else other, tmp_path / f"designation-{i}", tmp_path / f"completion-{i}")
+             for i in range(desktop.MAX_SELECTIONS // 2)]
+    for link in links:
+        controller.add_finding_retest(*link)
+
+    def read(paths, *, retests):
+        assert paths == (baseline, follow, other) and retests == tuple(links)
+        return "saved report"
+
+    monkeypatch.setattr(desktop, "consolidate", read)
+    controller.generate_finding_report()
+    before = settle(controller)
+    assert before["finding_report"] == "saved report"
+    for bad in (links[0], (baseline, follow, tmp_path / "extra", links[0][3]),
+                (follow, follow, *links[0][2:]), (tmp_path, follow, *links[0][2:]),
+                (baseline, other, "", links[0][3])):
+        with pytest.raises(ValueError):
+            controller.add_finding_retest(*bad)
+    for invalid in (-1, len(links), True):
+        with pytest.raises(ValueError):
+            controller.remove_finding_retest(invalid)
+    assert controller.snapshot() == before
+    controller.remove_finding_retest(2)
+    assert controller.snapshot()["finding_report"] is None
+    assert controller.snapshot()["finding_retests"] == tuple(links[:2] + links[3:])
+    controller.set_finding_sources([baseline, other])
+    assert controller.snapshot()["finding_retests"] == (links[0],)
+    controller.set_finding_sources([other])
+    assert controller.snapshot()["finding_retests"] == ()
+
+
 def test_findings_worker_start_failure_and_close(tmp_path, monkeypatch):
     controller = desktop.DesktopController()
-    controller.set_finding_sources([tmp_path])
+    first, follow = tmp_path / "first", tmp_path / "follow"
+    link = first, follow, tmp_path / "designation", tmp_path / "completion"
+    controller.set_finding_sources([first, follow])
+    controller.add_finding_retest(*link)
     entered, finish = threading.Event(), threading.Event()
 
-    def read(paths):
-        assert tuple(paths) == (tmp_path,)
+    def read(paths, *, retests):
+        assert tuple(paths) == (first, follow) and retests == (link,)
         entered.set()
         assert finish.wait(5)
         return "late report"
@@ -411,11 +449,17 @@ def test_findings_worker_start_failure_and_close(tmp_path, monkeypatch):
             controller.set_finding_sources([])
         with pytest.raises(ValueError):
             controller.generate_finding_report()
+        with pytest.raises(ValueError):
+            controller.add_finding_retest(*link)
+        with pytest.raises(ValueError):
+            controller.remove_finding_retest(0)
         assert controller.close() is False
     finally:
         finish.set()
         controller._thread.join(5)
     assert controller.close() and controller.snapshot()["finding_report"] is None
+    with pytest.raises(ValueError, match="desktop_closed"):
+        controller.remove_finding_retest(0)
 
 
 @pytest.mark.integration
@@ -501,5 +545,74 @@ def test_findings_page_selects_displays_and_clears_full_report(tmp_path, monkeyp
         root.update()
         press(window.buttons["remove_source"], lambda: window.finding_list.size() == 1)
         assert window.finding_list.get(0, "end") == (str(source),)
+    finally:
+        window.close()
+
+
+@pytest.mark.integration
+def test_findings_attach_and_remove_saved_retest(tmp_path, monkeypatch):
+    if os.environ.get("RECON_GUI_INTEGRATION") != "1":
+        pytest.skip("requires an opted-in private Tk display")
+    import tkinter as tk
+    from recon_cockpit.gui import window as ui
+    from test_gui_desktop import pump
+
+    baseline, follow = (tmp_path / name / "same" for name in ("original", "later"))
+    plan, record = tmp_path / "plan", tmp_path / "record"
+    choices = iter(("", plan, "", plan, record))
+    prompts = []
+
+    def choose(*, parent, title):
+        assert parent is root
+        prompts.append(title)
+        return next(choices)
+
+    def read(paths, *, retests):
+        assert paths == (baseline, follow)
+        if retests:
+            assert retests == ((baseline, follow, plan, record),)
+            return "linked report"
+        return "ordinary report"
+
+    monkeypatch.setattr(ui.filedialog, "askopenfilename", choose)
+    monkeypatch.setattr(desktop, "consolidate", read)
+    root = tk.Tk()
+    controller = desktop.DesktopController()
+    controller.set_finding_sources([baseline, follow])
+    window = ui.CockpitWindow(root, controller)
+
+    def shown():
+        return window.finding_text.get("1.0", "end-1c")
+
+    try:
+        window.nav_buttons["findings"].invoke()
+        root.update()
+        window.buttons["generate_report"].invoke()
+        pump(root, lambda: shown() == "ordinary report")
+        assert window.buttons["attach_retest"]["state"] == "disabled"
+        for editor, index in ((window.finding_baseline, 0), (window.finding_follow_up, 1)):
+            editor.current(index)
+            editor.event_generate("<<ComboboxSelected>>")
+        root.update()
+        for expected_count in (1, 3):
+            window.buttons["attach_retest"].invoke()
+            assert len(prompts) == expected_count and shown() == "ordinary report"
+            assert not controller.snapshot()["finding_retests"]
+        window.buttons["attach_retest"].invoke()
+        assert shown() == "" and window.finding_retest_list.size() == 1
+        assert prompts == ["Choose saved retest designation"] + [
+            "Choose saved retest designation", "Choose saved retest completion"] * 2
+        window.buttons["generate_report"].invoke()
+        pump(root, lambda: shown() == "linked report")
+        window.toggle_theme()
+        root.update()
+        assert shown() == "linked report" and window.finding_retest_list.size() == 1
+        window.finding_retest_list.selection_set(0)
+        window.finding_retest_list.event_generate("<<ListboxSelect>>")
+        root.update()
+        window.buttons["remove_retest"].invoke()
+        assert shown() == "" and window.finding_retest_list.size() == 0
+        window.buttons["generate_report"].invoke()
+        pump(root, lambda: shown() == "ordinary report")
     finally:
         window.close()

@@ -32,6 +32,7 @@ class CockpitWindow:
         self._rows = {}
         self._selected = None
         self._last_scope = None
+        self._retest_endpoints = (None, None)
         self.scope_fields = {name: tk.StringVar(root) for name in self.FIELD_NAMES}
         self.status_var = tk.StringVar(root, "Ready")
         self.error_var = tk.StringVar(root, "")
@@ -404,7 +405,7 @@ class CockpitWindow:
 
     def _build_findings(self, page):
         page.grid_columnconfigure(0, weight=1)
-        page.grid_rowconfigure(3, weight=1)
+        page.grid_rowconfigure(4, weight=1)
         self._heading(page, "Historical findings", "Combine saved assessments into a read-only report.").grid(
             row=0, column=0, sticky="w", pady=(0, 10))
         actions = self._frame(page, color=self.colors["background"])
@@ -415,45 +416,114 @@ class CockpitWindow:
             self.buttons[key] = self._button(actions, label, callback, primary=key == "generate_report")
             self.buttons[key].pack(side="left", padx=(0, 8))
 
-        box = self._frame(page, border=True)
-        box.grid(row=2, column=0, sticky="ew", pady=(0, 10))
-        box.grid_columnconfigure(0, weight=1)
-        self.finding_list = tk.Listbox(box, height=3, activestyle="underline", exportselection=False,
-                                       background=self.colors["surface"], foreground=self.colors["text"],
-                                       selectbackground=self.colors["selection"], selectforeground=self.colors["text"],
-                                       highlightcolor=self.colors["accent"])
-        self.finding_list.grid(row=0, column=0, sticky="ew")
-        for axis, orientation, row, col, sticky in (("x", "horizontal", 1, 0, "ew"), ("y", "vertical", 0, 1, "ns")):
-            scroll = ttk.Scrollbar(box, orient=orientation, command=getattr(self.finding_list, axis + "view"))
-            self.finding_list.configure(**{axis + "scrollcommand": scroll.set})
-            scroll.grid(row=row, column=col, sticky=sticky)
-        self.finding_list.bind("<<ListboxSelect>>", lambda _: self._finding_buttons())
+        self._build_finding_retests(page)
+        box, self.finding_list = self._finding_path_list(page, height=3)
+        box.grid(row=3, column=0, sticky="ew", pady=(0, 10))
         card = self._card(page, "Finding report")
-        card.grid(row=3, column=0, sticky="nsew")
+        card.grid(row=4, column=0, sticky="nsew")
         card.grid_rowconfigure(1, weight=1)
         frame, self.finding_text = self._text(card, height=8, mono=True)
         self.finding_text.configure(takefocus=True, highlightthickness=2, highlightcolor=self.colors["text"],
                                     highlightbackground=self.colors["surface"])
         frame.grid(row=1, column=0, sticky="nsew")
-        self._shown_sources = self._shown_finding = None
+        self._shown_sources = self._shown_retests = self._shown_finding = None
+
+    def _finding_path_list(self, parent, *, height):
+        box = self._frame(parent, border=True)
+        box.grid_columnconfigure(0, weight=1)
+        listing = tk.Listbox(box, height=height, width=1, activestyle="underline", exportselection=False,
+                             background=self.colors["surface"], foreground=self.colors["text"],
+                             selectbackground=self.colors["selection"], selectforeground=self.colors["text"],
+                             highlightcolor=self.colors["text"])
+        listing.grid(row=0, column=0, sticky="ew")
+        for axis, orientation, row, col, sticky in (("x", "horizontal", 1, 0, "ew"), ("y", "vertical", 0, 1, "ns")):
+            scroll = ttk.Scrollbar(box, orient=orientation, command=getattr(listing, axis + "view"))
+            listing.configure(**{axis + "scrollcommand": scroll.set})
+            scroll.grid(row=row, column=col, sticky=sticky)
+        listing.bind("<<ListboxSelect>>", lambda _: self._finding_buttons())
+        return box, listing
+
+    def _build_finding_retests(self, page):
+        form = self.retest_form = self._frame(page, border=True)
+        form.grid(row=2, column=0, sticky="ew", pady=(0, 8))
+        style = ttk.Style(self.root)
+        c = self.colors
+        style.configure("Retest.TCombobox", background=c["raised"], arrowcolor=c["text"])
+        style.map("Retest.TCombobox", fieldbackground=[("readonly", c["input"])],
+                  foreground=[("disabled", c["muted"]), ("readonly", c["text"])],
+                  bordercolor=[("focus", c["text"]), ("!focus", c["border"])])
+        self.finding_baseline = ttk.Combobox(form, width=12, style="Retest.TCombobox", state="readonly")
+        self.finding_follow_up = ttk.Combobox(form, width=12, style="Retest.TCombobox", state="readonly")
+        for col, label, editor in ((0, "Baseline", self.finding_baseline), (2, "Follow-up", self.finding_follow_up)):
+            self._label(form, label).grid(row=0, column=col, padx=(8, 4))
+            editor.grid(row=0, column=col + 1, sticky="ew")
+            form.grid_columnconfigure(col + 1, weight=1, uniform="endpoint")
+            editor.bind("<<ComboboxSelected>>", self._select_retest_endpoints)
+        self.buttons["attach_retest"] = self._button(form, "Attach records…", self._attach_finding_retest)
+        self.buttons["attach_retest"].grid(row=0, column=4, padx=8, pady=4)
+        links = self.retest_links = self._frame(form)
+        links.grid(row=1, column=0, columnspan=5, sticky="ew", padx=8, pady=(0, 6))
+        links.grid_columnconfigure(1, weight=1)
+        self._label(links, "Attached retests").grid(row=0, column=0, padx=(0, 6))
+        box, self.finding_retest_list = self._finding_path_list(links, height=2)
+        box.grid(row=0, column=1, sticky="ew")
+        self.buttons["remove_retest"] = self._button(links, "Remove link", self._remove_finding_retest)
+        self.buttons["remove_retest"].grid(row=0, column=2, padx=(8, 0))
+
+    def _select_retest_endpoints(self, _event=None):
+        indices = (self.finding_baseline.current(), self.finding_follow_up.current())
+        self._retest_endpoints = tuple(self._shown_sources[i] if i >= 0 else None for i in indices)
+        self._finding_buttons()
 
     def _finding_buttons(self):
         snapshot = self._last_snapshot
         if snapshot is None:
             return
         idle = not snapshot["busy"] and not self._closing
+        baseline, follow_up = self._retest_endpoints
+        room = 2 * len(snapshot["finding_retests"]) < MAX_SELECTIONS
+        for editor in (self.finding_baseline, self.finding_follow_up):
+            editor.configure(state="readonly" if idle and room else "disabled")
         for key, enabled in (("add_source", len(snapshot["finding_sources"]) < MAX_SELECTIONS),
                              ("remove_source", self.finding_list.curselection()),
+                             ("attach_retest", room and baseline and follow_up and baseline != follow_up),
+                             ("remove_retest", self.finding_retest_list.curselection()),
                              ("generate_report", snapshot["finding_sources"])):
             self.buttons[key].configure(state="normal" if idle and enabled else "disabled")
 
     def _render_findings(self, snapshot):
         sources = snapshot["finding_sources"]
-        if self._shown_sources != sources:
+        sources_changed = self._shown_sources != sources
+        if sources_changed:
             self.finding_list.delete(0, "end")
             for path in sources:
                 self.finding_list.insert("end", safe_text(str(path), 4096))
             self._shown_sources = sources
+            choices = tuple(f"{i}. {safe_text(path.name, 256)}  —  {safe_text(str(path), 4096)}"
+                            for i, path in enumerate(sources, 1))
+            for editor, path in zip((self.finding_baseline, self.finding_follow_up), self._retest_endpoints):
+                editor.configure(values=choices)
+                if path in sources:
+                    editor.current(sources.index(path))
+                else:
+                    editor.set("")
+            self._select_retest_endpoints()
+            if len(sources) >= 2:
+                self.retest_form.grid()
+            else:
+                self.retest_form.grid_remove()
+        retests = snapshot["finding_retests"]
+        if sources_changed or self._shown_retests != retests:
+            self.finding_retest_list.delete(0, "end")
+            for baseline, follow_up, designation, completion in retests:
+                self.finding_retest_list.insert("end",
+                    f"{sources.index(baseline) + 1} → {sources.index(follow_up) + 1}   "
+                    f"Designation: {safe_text(str(designation), 4096)}   Completion: {safe_text(str(completion), 4096)}")
+            self._shown_retests = retests
+            if retests:
+                self.retest_links.grid()
+            else:
+                self.retest_links.grid_remove()
         text = snapshot["finding_report"] or ""
         if self._shown_finding != text:
             self._set_text(self.finding_text, text)
@@ -481,6 +551,30 @@ class CockpitWindow:
             sources = list(state["finding_sources"])
             del sources[selected[0]]
             self.controller.set_finding_sources(sources)
+            self.refresh()
+
+    def _attach_finding_retest(self):
+        baseline, follow_up = self._retest_endpoints
+        if self._closing or self.controller.snapshot()["busy"] or not baseline or not follow_up or baseline == follow_up:
+            return
+        designation = filedialog.askopenfilename(parent=self.root, title="Choose saved retest designation")
+        if not designation or self._closing:
+            return
+        completion = filedialog.askopenfilename(parent=self.root, title="Choose saved retest completion")
+        if not completion or self._closing:
+            return
+        try:
+            self.controller.add_finding_retest(baseline, follow_up, designation, completion)
+        except ValueError as error:
+            self.error_var.set(safe_text(str(error)))
+            return
+        self.refresh()
+        self.finding_retest_list.see("end")
+
+    def _remove_finding_retest(self):
+        selected = self.finding_retest_list.curselection()
+        if selected and not self._closing and not self.controller.snapshot()["busy"]:
+            self.controller.remove_finding_retest(selected[0])
             self.refresh()
 
     def _generate_finding_report(self):

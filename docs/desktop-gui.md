@@ -93,6 +93,15 @@ To drop one from the list, highlight it and choose **Remove selected**.
 Choose **Generate report**. When the status reads **Historical findings report
 ready.**, you can scroll the text in **Finding report** and select it to copy.
 
+To view a previously designated retest, add its two assessment directories.
+Choose the original directory under **Baseline** and the later directory under
+**Follow-up**. Choose **Attach records…**, then select the saved designation
+file followed by its completion file. Cancelling either chooser keeps the
+current report and selection. Repeat for up to 16 pairs, then choose
+**Generate report** to verify the links and show each follow-up's recorded
+outcome, reason and evidence. Use **Remove link** to drop a selected pair.
+Removing a directory also drops every pair that uses it.
+
 The report counts selected directories, unique source reports and validated
 findings separately. For example, selecting an assessment and an identical
 archive copy gives two directories and one unique source report. Two distinct
@@ -101,8 +110,8 @@ session IDs and the ordered evidence references to distinguish them.
 
 Changing the selection clears the displayed report. If generation fails, the
 page asks you to check that the selected directories are distinct, complete,
-private assessment records. Check the selection and the saved evidence before
-trying again. To include a separately recorded analyst decision with a report,
+private assessment records. For a retest, check that both files match the
+chosen baseline and follow-up. To include a separately recorded analyst decision with a report,
 use the [saved finding report command](finding-report.md).
 
 ## Current boundary

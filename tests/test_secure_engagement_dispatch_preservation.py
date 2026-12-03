@@ -30,17 +30,20 @@ def _pin(paths):
     manifest = {r["path"]: r for r in _gates()["source_baseline"]["complete_tracked_manifest"]}
     fixture = ROOT / "tests/desktop_engagement_preservation.py"
     assert fixture.is_file() and not fixture.is_symlink() and not fixture.stat().st_mode & 0o111
-    assert hashlib.sha256(fixture.read_bytes()).hexdigest() == "2f01305733745bf40dc0bdcaac586e58b29226037f44ec4f079e6322570f3265"
+    assert hashlib.sha256(fixture.read_bytes()).hexdigest() == "d2d59cb5d51b5cd30e559fc6a311d44b4c800f5686e4865dedad9197b14da4f2"
     from importlib.util import find_spec
     assert Path(find_spec("desktop_engagement_preservation").origin).resolve() == fixture
     from desktop_engagement_preservation import (
-        DESKTOP_FINDINGS_GUIDE, FINDINGS_FOCUS, FINDINGS_GUI_RECIPES, GUI_RECIPES, LEDGER_GUI_RECIPES, restore,
+        DESKTOP_FINDINGS_GUIDE, FINDINGS_FOCUS, FINDINGS_GUI_RECIPES, GUI_RECIPES, LEDGER_GUI_RECIPES,
+        SAVED_RETEST_RECIPES, restore,
     )
     assert set(FINDINGS_GUI_RECIPES) == set(LEDGER_GUI_RECIPES) == set(GUI_RECIPES) == {"recon_cockpit/gui/controller.py", "recon_cockpit/gui/window.py"}
     for name in paths:
         path, expected = ROOT / name, manifest[name]
         assert path.is_file() and not path.is_symlink(), name
         raw = path.read_bytes()
+        if name in SAVED_RETEST_RECIPES:
+            raw = restore(raw, SAVED_RETEST_RECIPES[name])
         if name == "docs/desktop-gui.md":
             raw = restore(raw, DESKTOP_FINDINGS_GUIDE)
         if name == "recon_cockpit/gui/window.py":

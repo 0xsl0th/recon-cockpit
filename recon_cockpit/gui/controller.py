@@ -53,6 +53,7 @@ class DesktopController:
         self._engagement_report = None
         self._engagement_notice = "Choose a saved engagement export or ledger."
         self._finding_sources = ()
+        self._finding_retests = ()
         self._finding_report = None
         self._finding_notice = "Choose saved assessment directories."
         self._path = None
@@ -75,6 +76,7 @@ class DesktopController:
             "report": self._report, "path": self._path, "status": self._status,
             "engagement_report": self._engagement_report, "engagement_notice": self._engagement_notice,
             "finding_sources": self._finding_sources, "finding_report": self._finding_report,
+            "finding_retests": self._finding_retests,
             "finding_notice": self._finding_notice,
             "error": self._error, "busy": self._busy, "closing": self._closing,
             "operation": self._operation, "session": self._session})
@@ -160,21 +162,50 @@ class DesktopController:
             raise ValueError("This directory is already selected.")
         if sources != self._finding_sources:
             self._finding_sources = sources
-            self._finding_report = None
-            self._finding_notice = ("Generate a report for the selected directories." if sources
-                                    else "Choose saved assessment directories.")
+            self._finding_retests = tuple(link for link in self._finding_retests
+                                          if link[0] in sources and link[1] in sources)
+            self._finding_selection_changed()
+
+    def _finding_selection_changed(self):
+        self._finding_report = None
+        self._finding_notice = ("Generate a report for the selected directories." if self._finding_sources
+                                else "Choose saved assessment directories.")
+
+    def add_finding_retest(self, baseline, follow_up, designation, completion):
+        self._idle()
+        if not all((baseline, follow_up, designation, completion)):
+            raise ValueError("Choose both directories and both saved retest files.")
+        link = tuple(Path(path).absolute() for path in (baseline, follow_up, designation, completion))
+        if link[0] == link[1] or any(path not in self._finding_sources for path in link[:2]):
+            raise ValueError("Choose two distinct selected directories for this retest.")
+        if link in self._finding_retests:
+            raise ValueError("This retest is already attached.")
+        if len(self._finding_retests) >= MAX_SELECTIONS // 2:
+            raise ValueError(f"Attach up to {MAX_SELECTIONS // 2} retests.")
+        self._finding_retests += (link,)
+        self._finding_selection_changed()
+
+    def remove_finding_retest(self, index):
+        self._idle()
+        if type(index) is not int or not 0 <= index < len(self._finding_retests):
+            raise ValueError("Select an attached retest to remove.")
+        self._finding_retests = self._finding_retests[:index] + self._finding_retests[index + 1:]
+        self._finding_selection_changed()
 
     def generate_finding_report(self):
         self._idle()
         sources = self._finding_sources
+        retests = self._finding_retests
         if not sources:
             raise ValueError("Select a saved assessment directory first.")
         self._finding_report = None
         self._finding_notice = "Reading saved assessments…"
         self._operation = "finding_report"
-        self._start_reader(lambda: consolidate(sources),
-                           "Could not build the report. Check that the selected directories are distinct, "
-                           "complete, private assessment records.")
+        failure = ("Could not build the report. Check that the selected directories are distinct, complete, "
+                   "private assessment records.")
+        if retests:
+            failure += " Check that each private designation and completion matches its baseline and follow-up."
+        self._start_reader(lambda: consolidate(sources, retests=retests), failure)
 
     def _start_reader(self, read, failure):
         self._generation += 1

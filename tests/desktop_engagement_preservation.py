@@ -307,3 +307,99 @@ FINDINGS_FOCUS = (
          '        frame.grid(row=1, column=0, sticky="nsew")\n'),
     ),
 )
+
+
+# Reopen the exact PR 163 desktop before restoring its predecessors.
+SAVED_RETEST_RECIPES = {
+    'docs/desktop-gui.md': (
+        (10291, '0e7257265c9c3eb9fb0c85176160104cd45b277a654a7ddb863f4d4a3f49eebb', '67af5d59ab7e5353eb4a3ced06351940bb4aef6b'),
+        (10889, '5b4664fc3f545777a5599031bde9894a049b7de2933ce583a160038765b2a7a8', 'd95bb5d2c542ce5182cc6cd0bb01dbf261832320'),
+        (
+            (94, 105,
+             '\n'
+             'The report counts selected directories, unique source reports and validated\n'),
+            (111, 115,
+             'page asks you to check that the selected directories are distinct, complete,\n'
+             'private assessment records. Check the selection and the saved evidence before\n'
+             'trying again. To include a separately recorded analyst decision with a report,\n'
+             'use the [saved finding report command](finding-report.md).\n'),
+        ),
+    ),
+    'recon_cockpit/gui/controller.py': (
+        (17677, '9d929e8cab138c417662e8f9609aaf3a887c23e8da3e648bec139db36820f73c', 'edc99d4689be5cf6f7a55a3df01190314760538f'),
+        (19437, 'da290478b8a411d38de570250e15bd56b3fd17e2ba9416fcfcc03ff91445c009', '08e9ac981ede34372ac53ab205ee77cbf9f5b499'),
+        (
+            (54, 57,
+             '        self._finding_sources = ()\n'
+             '        self._finding_report = None\n'),
+            (77, 80,
+             '            "finding_sources": self._finding_sources, "finding_report": self._finding_report,\n'
+             '            "finding_notice": self._finding_notice,\n'),
+            (163, 194,
+             '            self._finding_sources = sources\n'
+             '            self._finding_report = None\n'
+             '            self._finding_notice = ("Generate a report for the selected directories." if sources\n'
+             '                                    else "Choose saved assessment directories.")\n'
+             '\n'),
+            (196, 199,
+             '        sources = self._finding_sources\n'
+             '        if not sources:\n'),
+            (202, 209,
+             '        self._operation = "finding_report"\n'
+             '        self._start_reader(lambda: consolidate(sources),\n'
+             '                           "Could not build the report. Check that the selected directories are distinct, "\n'
+             '                           "complete, private assessment records.")\n'
+             '\n'),
+        ),
+    ),
+    'recon_cockpit/gui/window.py': (
+        (51206, 'ef425464053c2243bc05c7c1068b7acdeb932a12117f9be78d42ce91b4588782', '4eea20c02c0b83b2cb332ab904f5530efefe170a'),
+        (56592, 'e9528cc48d8844b585bed22975c92dbe1539896f463f792f6870d05308568401', '0b431bfcb3f9235bb7736b98ac3789b262786771'),
+        (
+            (33, 36,
+             '        self._last_scope = None\n'
+             '        self.scope_fields = {name: tk.StringVar(root) for name in self.FIELD_NAMES}\n'),
+            (406, 409,
+             '        page.grid_columnconfigure(0, weight=1)\n'
+             '        page.grid_rowconfigure(3, weight=1)\n'
+             '        self._heading(page, "Historical findings", "Combine saved assessments into a read-only report.").grid(\n'),
+            (417, 424,
+             '\n'
+             '        box = self._frame(page, border=True)\n'
+             '        box.grid(row=2, column=0, sticky="ew", pady=(0, 10))\n'
+             '        box.grid_columnconfigure(0, weight=1)\n'
+             '        self.finding_list = tk.Listbox(box, height=3, activestyle="underline", exportselection=False,\n'
+             '                                       background=self.colors["surface"], foreground=self.colors["text"],\n'
+             '                                       selectbackground=self.colors["selection"], selectforeground=self.colors["text"],\n'
+             '                                       highlightcolor=self.colors["accent"])\n'
+             '        self.finding_list.grid(row=0, column=0, sticky="ew")\n'
+             '        for axis, orientation, row, col, sticky in (("x", "horizontal", 1, 0, "ew"), ("y", "vertical", 0, 1, "ns")):\n'
+             '            scroll = ttk.Scrollbar(box, orient=orientation, command=getattr(self.finding_list, axis + "view"))\n'
+             '            self.finding_list.configure(**{axis + "scrollcommand": scroll.set})\n'
+             '            scroll.grid(row=row, column=col, sticky=sticky)\n'
+             '        self.finding_list.bind("<<ListboxSelect>>", lambda _: self._finding_buttons())\n'
+             '        card = self._card(page, "Finding report")\n'
+             '        card.grid(row=3, column=0, sticky="nsew")\n'
+             '        card.grid_rowconfigure(1, weight=1)\n'),
+            (427, 477,
+             '        frame.grid(row=1, column=0, sticky="nsew")\n'
+             '        self._shown_sources = self._shown_finding = None\n'
+             '\n'),
+            (481, 491,
+             '        idle = not snapshot["busy"] and not self._closing\n'
+             '        for key, enabled in (("add_source", len(snapshot["finding_sources"]) < MAX_SELECTIONS),\n'
+             '                             ("remove_source", self.finding_list.curselection()),\n'
+             '                             ("generate_report", snapshot["finding_sources"])):\n'),
+            (494, 498,
+             '        sources = snapshot["finding_sources"]\n'
+             '        if self._shown_sources != sources:\n'
+             '            self.finding_list.delete(0, "end")\n'),
+            (500, 527,
+             '            self._shown_sources = sources\n'
+             '        text = snapshot["finding_report"] or ""\n'),
+            (552, 578,
+             '            self.controller.set_finding_sources(sources)\n'
+             '            self.refresh()\n'),
+        ),
+    ),
+}
