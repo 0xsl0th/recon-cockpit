@@ -444,11 +444,29 @@ def test_exact_accepted_source_and_change_allowlist():
     lock_fixture_checked = set()
     fixture = ROOT / "tests/desktop_engagement_preservation.py"
     assert fixture.is_file() and not fixture.is_symlink() and not fixture.stat().st_mode & 0o111
-    assert hashlib.sha256(fixture.read_bytes()).hexdigest() == "c6a633b3db2b3df537eac96c103bcb0f322ec424e93150dfeb9cd6f80173a382"
+    assert hashlib.sha256(fixture.read_bytes()).hexdigest() == "c26480826164b41d8ac7571a27d0366f780083cd277676dd2ae97fee7b22ff85"
     from importlib.util import find_spec
     assert Path(find_spec("desktop_engagement_preservation").origin).resolve() == fixture
-    from desktop_engagement_preservation import FINDINGS_GUI_RECIPES, GUI_RECIPES, LEDGER_GUI_RECIPES, restore
+    from desktop_engagement_preservation import (
+        DESKTOP_FINDINGS_GUIDE, FINDINGS_GUI_RECIPES, GUI_RECIPES, LEDGER_GUI_RECIPES, restore,
+    )
     assert set(FINDINGS_GUI_RECIPES) == set(LEDGER_GUI_RECIPES) == set(GUI_RECIPES) == {"recon_cockpit/gui/controller.py", "recon_cockpit/gui/window.py"}
+    dispatch_desktop_guide_edit = (
+        (15581, '4eaf7ee172708fb2ca04f2d6918b63427304b8329d1261d927ac9fda78414bf0', '088fcb3e7f1602894b10fc0b35157d462d2d12fc'),
+        (15719, '5e64fc220258db280fb7e8b37f146d40cc4af0e4ca5f23f12a757a5eea1e584e', '5fadb3f40f534ab038d4924e637fb58ef8eb444a'),
+        (
+            (31, 39,
+             '    assert fixture.is_file() and not fixture.is_symlink() and not fixture.stat().st_mode & 0o111\n'
+             '    assert hashlib.sha256(fixture.read_bytes()).hexdigest() == "c6a633b3db2b3df537eac96c103bcb0f322ec424e93150dfeb9cd6f80173a382"\n'
+             '    from importlib.util import find_spec\n'
+             '    assert Path(find_spec("desktop_engagement_preservation").origin).resolve() == fixture\n'
+             '    from desktop_engagement_preservation import FINDINGS_GUI_RECIPES, GUI_RECIPES, LEDGER_GUI_RECIPES, restore\n'
+             '    assert set(FINDINGS_GUI_RECIPES) == set(LEDGER_GUI_RECIPES) == set(GUI_RECIPES) == {"recon_cockpit/gui/controller.py", "recon_cockpit/gui/window.py"}\n'),
+            (42, 46,
+             '        raw = path.read_bytes()\n'
+             '        if name in GUI_RECIPES:\n'),
+        ),
+    )
     dispatch_findings_edit = (
         (15471, '03b7ac9a4ed8e4a26c3b8b18196bbfdf0af6d4234e577575ff266d310526b500', '2637347bb7d4064ab77eb38ff6e02635bcd87f5c'),
         (15581, '4eaf7ee172708fb2ca04f2d6918b63427304b8329d1261d927ac9fda78414bf0', '088fcb3e7f1602894b10fc0b35157d462d2d12fc'),
@@ -502,6 +520,10 @@ def test_exact_accepted_source_and_change_allowlist():
         assert ('100755' if info.st_mode & 0o111 else '100644') == row['mode']
         if row['path'] not in status:
             raw = path.read_bytes()
+            if row["path"] == "docs/desktop-gui.md":
+                raw = restore(raw, DESKTOP_FINDINGS_GUIDE)
+                staged = subprocess.check_output(["git", "ls-files", "--stage", "-z", "--", row["path"]], cwd=ROOT)
+                assert staged == f"100644 {DESKTOP_FINDINGS_GUIDE[1][2]} 0\t{row['path']}\0".encode()
             if row['path'] in GUI_RECIPES:
                 raw = restore(raw, FINDINGS_GUI_RECIPES[row['path']])
                 raw = restore(raw, LEDGER_GUI_RECIPES[row['path']])
@@ -525,6 +547,7 @@ def test_exact_accepted_source_and_change_allowlist():
                 raw = _restore_fixture_change(raw, row['mode'], lock_change)
                 lock_fixture_checked.add(row['path'])
             if row['path'] == dispatch_change['path']:
+                raw = restore(raw, dispatch_desktop_guide_edit)
                 raw = restore(raw, dispatch_findings_edit)
                 raw = restore(raw, dispatch_ledger_edit)
                 raw = restore(raw, dispatch_desktop_edit)
@@ -618,7 +641,7 @@ def test_exact_accepted_source_and_change_allowlist():
             assert raw == b''
     tracked = set(subprocess.check_output(['git', 'ls-files', '-z'], cwd=ROOT).decode().rstrip('\0').split('\0'))
     desktop_files = {
-        "tests/desktop_engagement_preservation.py": "c6a633b3db2b3df537eac96c103bcb0f322ec424e93150dfeb9cd6f80173a382",
+        "tests/desktop_engagement_preservation.py": "c26480826164b41d8ac7571a27d0366f780083cd277676dd2ae97fee7b22ff85",
         "tests/test_gui_saved_engagement.py": "867cea8088db9f38c1dd79fcd5139c099f7cc6535f6ace04532fb80ab7402c70",
     }
     disposition_files = {
