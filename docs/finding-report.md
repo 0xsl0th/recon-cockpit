@@ -40,3 +40,23 @@ python -m recon_cockpit.finding_report "$BASELINE" "$FOLLOW_UP" \
 The completion record binds the designation to the actual follow-up assessment, session, report digest and ordered evidence. Inspection checks both saved assessments and refuses a follow-up that reuses a baseline execution ID. The report places the declared link under the baseline and retains the follow-up's own outcome, reason and evidence. A negative finding applies to that observation. An inconclusive result can have no completed evidence. These local records do not authenticate the declarant, prove creation time or certify a repair.
 
 Select up to 32 different assessment directories and up to 32 external record files across all options. Each `--retest` uses two files, the designation and the completion. Selecting the same directory twice, finding different histories for one assessment ID, supplying contradictory completions for one designation, or failing a source or record check stops the report.
+
+## Identify the fixture behind saved observations
+
+Use `--assets` with the saved assessment directories you want to compare.
+
+```sh
+python -m recon_cockpit.finding_report --assets /path/to/assessment-a /path/to/assessment-b
+```
+
+Each assessment has its own section with the session, workflow, configured endpoint,
+outcome and ordered evidence references. An owned-lab (R6) source also gives its
+recorded fixture instance, lab specification and closure. The connection and
+request totals cover work acknowledged during that session. A stopped session can
+have a recorded instance and zero observations. Earlier formats can have
+observations without an instance identity.
+
+Different assessments can report the same endpoint or even the same instance
+identifier. Their sections stay separate. Verified archive copies of one
+assessment share a section with a copy count. To view analyst decisions,
+remediation plans or designated retests, use the ordinary finding report.

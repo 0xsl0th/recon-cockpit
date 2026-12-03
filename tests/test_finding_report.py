@@ -181,6 +181,8 @@ def test_nonvalidated_outcomes_keep_their_scope(tmp_path):
     assert "0 validated findings" in text and "not_demonstrated" in text and "inconclusive" in text
     assert "dry_run_has_no_execution_evidence" in text and "No completed execution evidence" in text
     assert "If independently validated" in text
+    assets = finding_report.asset_report([dry])
+    assert "dry_run_has_no_execution_evidence" in assets and "No completed execution evidence" in assets
 
 
 def test_duplicate_directory_refuses(tmp_path):
@@ -197,6 +199,8 @@ def test_same_assessment_and_inconsistent_replay_refuses(tmp_path, monkeypatch):
     monkeypatch.setattr(finding_report, "inspect_assessment", lambda p: a if p == first else b)
     with pytest.raises(finding_report.ReportError, match="conflicting_assessment_reports"):
         finding_report.consolidate([first, other])
+    with pytest.raises(finding_report.ReportError, match="conflicting_assessment_reports"):
+        finding_report.asset_report([first, other])
 
 
 def test_missing_or_unverified_record_is_atomic(tmp_path, capsys):
@@ -262,3 +266,57 @@ def test_historical_workflow_and_its_source_limits_survive(tmp_path, builder):
     assert original["assessment_id"] in rendered
     assert all(limit in rendered for limit in original["limitations"])
     assert all(row["observation_id"] in rendered for row in original["finding"]["evidence"])
+
+
+def test_assets_keep_source_identity_when_instances_repeat(tmp_path, monkeypatch):
+    # Each test store has its own session. The fixture producer deliberately
+    # reuses one instance UUID across two equal specs and one different spec.
+    import test_secure_owned_lab_evidence as lab
+
+    instance = uuid4()
+    ids = iter(value for _ in range(3) for value in (uuid4(), instance))
+    monkeypatch.setattr(lab, "uuid4", lambda: next(ids))
+    directories = [tmp_path / name for name in ("first", "second", "third")]
+    reports = [lab_report(path, case=case) for path, case in zip(directories, ("a", "a", "b"))]
+    assert reports[0]["owned_lab"]["identity"] == reports[1]["owned_lab"]["identity"]
+    assert reports[2]["owned_lab"]["identity"]["spec_sha256"] != reports[0]["owned_lab"]["identity"]["spec_sha256"]
+    copy = tmp_path / "copy"
+    shutil.copytree(directories[0], copy)
+    sources = [*directories, copy]
+    text = finding_report.asset_report(sources)
+    assert text == finding_report.asset_report(sources[::-1])
+    assert "| 4 | 3 |" in text and text.count("## Assessment") == 3
+    assert text.count(f"| Fixture instance | `{instance}` |") == 3
+    sections = text.split("## Assessment ")[1:]
+    for report, copies in zip(reports, (2, 1, 1)):
+        section, = [part for part in sections if part.startswith(f"`{report['assessment_id']}`")]
+        assert f"| Source copies | {copies} |" in section
+        assert f"| Session | `{report['session_id']}` |" in section
+        for value in report["owned_lab"]["identity"].values():
+            assert f"`{value}`" in section
+        assert "| Recorded closure | `closed` |" in section
+        assert "| Last acknowledged connections | 3 |" in section
+        assert "| Last acknowledged requests | 2 |" in section
+        positions = [section.index(ref["artifact"]["sha256"]) for ref in report["finding"]["evidence"]]
+        assert positions == sorted(positions)
+    with pytest.raises(finding_report.ReportError, match="duplicate_assessment_directory"):
+        finding_report.asset_report([copy, copy])
+
+
+def test_assets_cli_retains_unknown_and_refuses_finding_records(tmp_path, capsys):
+    source = tmp_path / "private-name"
+    original = complete(source)
+    assert finding_report.main(["--assets", str(source)]) == 0
+    text = capsys.readouterr().out
+    assert "# Historical asset report" in text and "No instance identity recorded" in text
+    assert original["session_id"] in text and original["finding"]["evidence"][0]["artifact"]["sha256"] in text
+    assert str(source) not in text
+    for option, count in (("--disposition", 2), ("--remediation-plan", 2), ("--retest", 4)):
+        with pytest.raises(SystemExit) as error:
+            finding_report.main(["--assets", str(source), option, *[str(source)] * count])
+        assert error.value.code == 2
+        streams = capsys.readouterr()
+        assert streams.out == "" and streams.err == "invalid_report_arguments\n"
+    assert finding_report.main(["--assets", str(tmp_path / "missing-private-record")]) == 1
+    streams = capsys.readouterr()
+    assert streams.out == "" and streams.err == "finding_report_unavailable\n"

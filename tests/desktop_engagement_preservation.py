@@ -403,3 +403,84 @@ SAVED_RETEST_RECIPES = {
         ),
     ),
 }
+
+
+# Restore the saved asset view to the PR 164 desktop before earlier layers.
+SAVED_ASSET_RECIPES = {
+    'docs/desktop-gui.md': (
+        (10889, '5b4664fc3f545777a5599031bde9894a049b7de2933ce583a160038765b2a7a8', 'd95bb5d2c542ce5182cc6cd0bb01dbf261832320'),
+        (11476, '0636d0f713365c4bf93ef3397ac97655a44fd5804106a2cb16871757e3c6892d', 'e1a244fb98c98f8b0ef61f99467f0a761f92936e'),
+        (
+            (92, 104,
+             'Choose **Generate report**. When the status reads **Historical findings report\n'
+             'ready.**, you can scroll the text in **Finding report** and select it to copy.\n'
+             '\n'),
+        ),
+    ),
+    'recon_cockpit/gui/controller.py': (
+        (19437, 'da290478b8a411d38de570250e15bd56b3fd17e2ba9416fcfcc03ff91445c009', '08e9ac981ede34372ac53ab205ee77cbf9f5b499'),
+        (20222, 'd73d70d9e6609c5861a3a54ee02f64c0a1056a5a7e462027f7b0191f08388914', 'd6638d4b9e00798d404a9abbc4db993b6e7e78c7'),
+        (
+            (14, 17,
+             '\n'
+             'from ..finding_report import MAX_SELECTIONS, consolidate\n'
+             'from ..secure_agent.assessment_inspection import inspect_saved_assessment\n'),
+            (194, 197,
+             '    def generate_finding_report(self):\n'
+             '        self._idle()\n'
+             '        sources = self._finding_sources\n'
+             '        retests = self._finding_retests\n'
+             '        if not sources:\n'
+             '            raise ValueError("Select a saved assessment directory first.")\n'
+             '        self._finding_report = None\n'
+             '        self._finding_notice = "Reading saved assessments…"\n'
+             '        self._operation = "finding_report"\n'
+             '        failure = ("Could not build the report. Check that the selected directories are distinct, complete, "\n'),
+            (199, 217,
+             '            failure += " Check that each private designation and completion matches its baseline and follow-up."\n'
+             '        self._start_reader(lambda: consolidate(sources, retests=retests), failure)\n'
+             '\n'),
+            (236, 240,
+             '                self._finding_notice = "The findings report could not start."\n'
+             '            elif self._operation == "engagement_inspection":\n'),
+            (370, 377,
+             '        self._busy = False\n'
+             '        if self._operation == "finding_report":\n'
+             '            self._operation = None\n'
+             '            self._finding_report = report\n'
+             '            self._finding_notice = error or "Historical findings report ready."\n'
+             '            return True\n'),
+        ),
+    ),
+    'recon_cockpit/gui/window.py': (
+        (56592, 'e9528cc48d8844b585bed22975c92dbe1539896f463f792f6870d05308568401', '0b431bfcb3f9235bb7736b98ac3789b262786771'),
+        (56979, 'fffcbcb4d48887988a94769fcb05da7a3befc1ec77a7b8e69a6bf3bf4aa010a5', 'd68a3fa78f1bf70ea7b79615ab752f7f53e45e23'),
+        (
+            (413, 417,
+             '                                     ("remove_source", "Remove selected", self._remove_finding_source),\n'
+             '                                     ("generate_report", "Generate report", self._generate_finding_report)):\n'
+             '            self.buttons[key] = self._button(actions, label, callback, primary=key == "generate_report")\n'),
+            (421, 424,
+             '        box.grid(row=3, column=0, sticky="ew", pady=(0, 10))\n'
+             '        card = self._card(page, "Finding report")\n'
+             '        card.grid(row=4, column=0, sticky="nsew")\n'),
+            (490, 494,
+             '                             ("remove_retest", self.finding_retest_list.curselection()),\n'
+             '                             ("generate_report", snapshot["finding_sources"])):\n'
+             '            self.buttons[key].configure(state="normal" if idle and enabled else "disabled")\n'),
+            (580, 591,
+             '\n'
+             '    def _generate_finding_report(self):\n'
+             '        try:\n'
+             '            self.controller.generate_finding_report()\n'
+             '        except (ValueError, OSError, RuntimeError):\n'
+             '            self.refresh()\n'
+             '            self.error_var.set("Could not start the findings report.")\n'
+             '            return\n'),
+            (651, 654,
+             '    def _show_feedback(self, snapshot):\n'
+             '        if self.page == "findings" and snapshot["operation"] in {None, "finding_report"}:\n'
+             '            self.error_var.set("")\n'),
+        ),
+    ),
+}

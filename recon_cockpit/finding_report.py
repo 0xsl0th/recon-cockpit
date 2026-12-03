@@ -130,6 +130,20 @@ def _format_choices(choices):
     return values
 
 
+def _evidence_lines(report):
+    lines = ["", "### Evidence", ""]
+    if not report["finding"]["evidence"]:
+        lines.append("No completed execution evidence is available.")
+    for ref, row in _linked_evidence(report):
+        artifact = ref["artifact"]
+        lines.extend([f"- Execution `{ref['execution_id']}`, observation `{ref['observation_id']}`",
+                      f"  Step {row['session_step']}, execution `{row['execution_status']}`"
+                      f", observation `{row['observation']['classification']}`",
+                      f"  reference `{artifact['filename']}` ({artifact['bytes']} bytes, `{artifact['representation']}`)",
+                      f"  with SHA-256 `{artifact['sha256']}`"])
+    return lines
+
+
 def _render(groups, source_count):
     validated = sum(group.report["outcome"] == "validated" for group in groups)
     counts = [
@@ -166,16 +180,7 @@ def _render(groups, source_count):
                 later = record["follow_up"]
                 lines.append(f"| `{record['subject_id']}` | `{later['assessment_id']}` | `{later['session_id']}` | "
                              f"`{later['outcome']}` | `{later['reason']}` | `{digest}` |")
-        lines.extend(["", "### Evidence", ""])
-        if not finding["evidence"]:
-            lines.append("No completed execution evidence is available.")
-        for ref, row in _linked_evidence(report):
-            artifact = ref["artifact"]
-            lines.extend([f"- Execution `{ref['execution_id']}`, observation `{ref['observation_id']}`",
-                          f"  Step {row['session_step']}, execution `{row['execution_status']}`"
-                          f", observation `{row['observation']['classification']}`",
-                          f"  reference `{artifact['filename']}` ({artifact['bytes']} bytes, `{artifact['representation']}`)",
-                          f"  with SHA-256 `{artifact['sha256']}`"])
+        lines.extend(_evidence_lines(report))
         lines.extend(["", finding["impact"], ""])
         if report["outcome"] == "validated":
             lines.append("Suggested remediation. " + finding["remediation"])
@@ -187,20 +192,60 @@ def _render(groups, source_count):
     return "\n".join(lines) + "\n"
 
 
-def consolidate(assessments, dispositions=(), remediation_plans=(), retests=()):
-    """Read selected assessments and verify any separately supplied records."""
+def _read_groups(assessments, dispositions=(), remediation_plans=(), retests=()):
     if (not isinstance(assessments, (tuple, list)) or not 1 <= len(assessments) <= MAX_SELECTIONS
             or not isinstance(dispositions, (tuple, list)) or not isinstance(remediation_plans, (tuple, list))
             or not isinstance(retests, (tuple, list))
             or len(dispositions) + len(remediation_plans) + 2 * len(retests) > MAX_SELECTIONS):
         raise ReportError("invalid_report_selection")
     try:
-        groups = _collect(assessments, dispositions, remediation_plans, retests)
+        return _collect(assessments, dispositions, remediation_plans, retests)
     except ReportError:
         raise
     except (OSError, ValueError, TypeError, RuntimeError):
         raise ReportError("finding_report_unavailable") from None
+
+
+def consolidate(assessments, dispositions=(), remediation_plans=(), retests=()):
+    """Read selected assessments and verify any separately supplied records."""
+    groups = _read_groups(assessments, dispositions, remediation_plans, retests)
     return _render(groups, len(assessments))
+
+
+def asset_report(assessments):
+    """Show each replayed assessment's own fixture identity and observations."""
+    groups = _read_groups(assessments)
+    lines = ["# Historical asset report", "",
+             "| Selected directories | Unique source reports |", "| --- | --- |",
+             f"| {len(assessments)} | {len(groups)} |",
+             "", "Each assessment identifies its fixture independently. An endpoint can occur in many sessions."]
+    for group in groups:
+        report = group.report
+        lines.extend(["", f"## Assessment `{report['assessment_id']}`", "",
+                      "| Source | Value |", "| --- | --- |",
+                      f"| Session | `{report['session_id']}` |",
+                      f"| Workflow | `{report['workflow']}` |",
+                      f"| Configured fixture endpoint | `{report['scope']['target']}:{report['scope']['port']}` |",
+                      f"| Recorded outcome | `{report['outcome']}` |",
+                      f"| Outcome reason | `{report['reason']}` |",
+                      f"| Source copies | {group.copies} |",
+                      f"| Canonical report SHA-256 | `{group.digest}` |"])
+        lab = report.get("owned_lab")
+        if lab is None:
+            lines.append("| Fixture instance | No instance identity recorded |")
+        else:
+            identity, closure = lab["identity"], lab["closure"]
+            lines.extend([f"| Fixture instance | `{identity['instance_id']}` |",
+                          f"| Lab ID | `{identity['id']}` |",
+                          f"| Version | `{identity['version']}` |",
+                          f"| Scenario | `{identity['scenario']}` |",
+                          f"| Specification SHA-256 | `{identity['spec_sha256']}` |",
+                          f"| Recorded closure | `{closure['status']}` |",
+                          f"| Last acknowledged connections | {closure['connection_count']} |",
+                          f"| Last acknowledged requests | {closure['request_count']} |",
+                          "", "Closure totals cover acknowledged work in this session. Incomplete work can go uncounted."])
+        lines.extend(_evidence_lines(report))
+    return "\n".join(lines) + "\n"
 
 
 class _ReportParser(argparse.ArgumentParser):
@@ -211,6 +256,7 @@ class _ReportParser(argparse.ArgumentParser):
 def main(argv=None):
     parser = _ReportParser(description=__doc__)
     parser.add_argument("assessments", nargs="+", metavar="ASSESSMENT", help="Saved assessment directory")
+    parser.add_argument("--assets", action="store_true", help="Show fixture identities and their saved observations")
     parser.add_argument("--disposition", nargs=2, action="append", default=[], metavar=("ASSESSMENT", "RECORD"),
                         help="Check an external disposition for a selected assessment")
     parser.add_argument("--remediation-plan", nargs=2, action="append", default=[], metavar=("ASSESSMENT", "RECORD"),
@@ -219,8 +265,13 @@ def main(argv=None):
                         metavar=("BASELINE", "FOLLOW_UP", "DESIGNATION", "RECORD"),
                         help="Check a designated follow-up between two selected assessments")
     args = parser.parse_args(argv)
+    if args.assets and (args.disposition or args.remediation_plan or args.retest):
+        parser.error("asset report takes only assessment directories")
     try:
-        report = consolidate(args.assessments, args.disposition, args.remediation_plan, args.retest)
+        if args.assets:
+            report = asset_report(args.assessments)
+        else:
+            report = consolidate(args.assessments, args.disposition, args.remediation_plan, args.retest)
     except ReportError as error:
         print(str(error), file=sys.stderr)
         return 1

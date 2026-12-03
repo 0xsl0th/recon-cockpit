@@ -13,7 +13,7 @@ import sys
 import tempfile
 from threading import Thread
 
-from ..finding_report import MAX_SELECTIONS, consolidate
+from ..finding_report import MAX_SELECTIONS, asset_report, consolidate
 from ..secure_agent.assessment_inspection import inspect_saved_assessment
 from ..secure_agent.engagement_inspection import inspect_export
 from ..secure_agent.engagement_dispatch_inspection import inspect_export as inspect_ledger_export
@@ -193,19 +193,27 @@ class DesktopController:
         self._finding_selection_changed()
 
     def generate_finding_report(self):
-        self._idle()
-        sources = self._finding_sources
         retests = self._finding_retests
-        if not sources:
-            raise ValueError("Select a saved assessment directory first.")
-        self._finding_report = None
-        self._finding_notice = "Reading saved assessments…"
-        self._operation = "finding_report"
         failure = ("Could not build the report. Check that the selected directories are distinct, complete, "
                    "private assessment records.")
         if retests:
             failure += " Check that each private designation and completion matches its baseline and follow-up."
-        self._start_reader(lambda: consolidate(sources, retests=retests), failure)
+        self._start_saved_report("finding_report", lambda sources: consolidate(sources, retests=retests), failure)
+
+    def generate_asset_report(self):
+        self._start_saved_report("asset_report", asset_report,
+                                 "Could not build the asset report. Check that the selected directories are "
+                                 "distinct, complete, private assessment records.")
+
+    def _start_saved_report(self, operation, reader, failure):
+        self._idle()
+        sources = self._finding_sources
+        if not sources:
+            raise ValueError("Select a saved assessment directory first.")
+        self._finding_report = None
+        self._finding_notice = ("Reading saved assets…" if operation == "asset_report" else "Reading saved assessments…")
+        self._operation = operation
+        self._start_reader(lambda: reader(sources), failure)
 
     def _start_reader(self, read, failure):
         self._generation += 1
@@ -227,6 +235,8 @@ class DesktopController:
         except BaseException:
             if self._operation == "finding_report":
                 self._finding_notice = "The findings report could not start."
+            elif self._operation == "asset_report":
+                self._finding_notice = "The asset report could not start."
             elif self._operation == "engagement_inspection":
                 self._engagement_notice = "Saved engagement inspection could not start."
             else:
@@ -359,10 +369,11 @@ class DesktopController:
         if generation != self._generation or self._closing:
             return False
         self._busy = False
-        if self._operation == "finding_report":
-            self._operation = None
+        if self._operation in {"finding_report", "asset_report"}:
             self._finding_report = report
-            self._finding_notice = error or "Historical findings report ready."
+            self._finding_notice = error or ("Saved asset report ready." if self._operation == "asset_report"
+                                             else "Historical findings report ready.")
+            self._operation = None
             return True
         if self._operation == "engagement_inspection":
             self._operation = None
