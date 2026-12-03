@@ -10,6 +10,7 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, font, ttk
 
+from ..finding_report import MAX_SELECTIONS
 from .presentation import safe_text
 from .themes import palette
 
@@ -95,7 +96,7 @@ class CockpitWindow:
         content.grid(row=2, column=0, sticky="nsew", padx=18, pady=(4, 14))
         content.grid_columnconfigure(0, weight=1)
         content.grid_rowconfigure(0, weight=1)
-        for name in ("overview", "scope", "evidence", "engagement"):
+        for name in ("overview", "scope", "evidence", "engagement", "findings"):
             page = self._frame(content, color=c["background"])
             page.grid(row=0, column=0, sticky="nsew")
             self.pages[name] = page
@@ -104,6 +105,7 @@ class CockpitWindow:
         self._build_scope(self.pages["scope"])
         self._build_evidence(self.pages["evidence"])
         self._build_engagement(self.pages["engagement"])
+        self._build_findings(self.pages["findings"])
         footer = self._frame(main, border=True)
         footer.grid(row=3, column=0, sticky="ew")
         footer.grid_columnconfigure(1, weight=1)
@@ -119,7 +121,7 @@ class CockpitWindow:
         rail.grid(row=0, column=0, sticky="ns")
         rail.grid_propagate(False)
         rail.grid_columnconfigure(0, weight=1)
-        rail.grid_rowconfigure(6, weight=1)
+        rail.grid_rowconfigure(7, weight=1)
         brand = self._frame(rail, color=c["rail"])
         brand.grid(row=0, column=0, sticky="ew", padx=18, pady=(27, 5))
         mark = tk.Canvas(brand, width=27, height=36, background=c["rail"], highlightthickness=0)
@@ -133,7 +135,8 @@ class CockpitWindow:
         for row, (name, number, title) in enumerate((("overview", "01", "Overview"),
                                                    ("scope", "02", "Scope"),
                                                    ("evidence", "03", "Evidence"),
-                                                   ("engagement", "04", "Engagement")), 2):
+                                                   ("engagement", "04", "Engagement"),
+                                                   ("findings", "05", "Findings")), 2):
             button = tk.Button(rail, text=f"{number}    {title}", anchor="w",
                                command=lambda page=name: self.show_page(page),
                                font=(self.family, 11), padx=16, pady=13, relief="flat",
@@ -142,7 +145,7 @@ class CockpitWindow:
             button.grid(row=row, column=0, sticky="ew", padx=10, pady=3)
             self.nav_buttons[name] = button
         notes = self._frame(rail, color=c["rail"])
-        notes.grid(row=7, column=0, sticky="ew", padx=17, pady=22)
+        notes.grid(row=8, column=0, sticky="ew", padx=17, pady=22)
         self._label(notes, "LOCAL WORKSPACE", size=8, bold=True,
                     color=c["rail_muted"]).pack(anchor="w", pady=(0, 10))
         self._label(notes, "●  Saved evidence", size=10, color=c["rail_text"]).pack(anchor="w")
@@ -399,6 +402,95 @@ class CockpitWindow:
         self.saved_engagement_detail.configure(tabs=("180p",), takefocus=True)
         frame.grid(row=1, column=0, sticky="nsew")
 
+    def _build_findings(self, page):
+        page.grid_columnconfigure(0, weight=1)
+        page.grid_rowconfigure(3, weight=1)
+        self._heading(page, "Historical findings", "Combine saved assessments into a read-only report.").grid(
+            row=0, column=0, sticky="w", pady=(0, 10))
+        actions = self._frame(page, color=self.colors["background"])
+        actions.grid(row=1, column=0, sticky="w", pady=(0, 8))
+        for key, label, callback in (("add_source", "Add directory…", self._add_finding_source),
+                                     ("remove_source", "Remove selected", self._remove_finding_source),
+                                     ("generate_report", "Generate report", self._generate_finding_report)):
+            self.buttons[key] = self._button(actions, label, callback, primary=key == "generate_report")
+            self.buttons[key].pack(side="left", padx=(0, 8))
+
+        box = self._frame(page, border=True)
+        box.grid(row=2, column=0, sticky="ew", pady=(0, 10))
+        box.grid_columnconfigure(0, weight=1)
+        self.finding_list = tk.Listbox(box, height=3, activestyle="underline", exportselection=False,
+                                       background=self.colors["surface"], foreground=self.colors["text"],
+                                       selectbackground=self.colors["selection"], selectforeground=self.colors["text"],
+                                       highlightcolor=self.colors["accent"])
+        self.finding_list.grid(row=0, column=0, sticky="ew")
+        for axis, orientation, row, col, sticky in (("x", "horizontal", 1, 0, "ew"), ("y", "vertical", 0, 1, "ns")):
+            scroll = ttk.Scrollbar(box, orient=orientation, command=getattr(self.finding_list, axis + "view"))
+            self.finding_list.configure(**{axis + "scrollcommand": scroll.set})
+            scroll.grid(row=row, column=col, sticky=sticky)
+        self.finding_list.bind("<<ListboxSelect>>", lambda _: self._finding_buttons())
+        card = self._card(page, "Finding report")
+        card.grid(row=3, column=0, sticky="nsew")
+        card.grid_rowconfigure(1, weight=1)
+        frame, self.finding_text = self._text(card, height=8, mono=True)
+        self.finding_text.configure(takefocus=True)
+        frame.grid(row=1, column=0, sticky="nsew")
+        self._shown_sources = self._shown_finding = None
+
+    def _finding_buttons(self):
+        snapshot = self._last_snapshot
+        if snapshot is None:
+            return
+        idle = not snapshot["busy"] and not self._closing
+        for key, enabled in (("add_source", len(snapshot["finding_sources"]) < MAX_SELECTIONS),
+                             ("remove_source", self.finding_list.curselection()),
+                             ("generate_report", snapshot["finding_sources"])):
+            self.buttons[key].configure(state="normal" if idle and enabled else "disabled")
+
+    def _render_findings(self, snapshot):
+        sources = snapshot["finding_sources"]
+        if self._shown_sources != sources:
+            self.finding_list.delete(0, "end")
+            for path in sources:
+                self.finding_list.insert("end", safe_text(str(path), 4096))
+            self._shown_sources = sources
+        text = snapshot["finding_report"] or ""
+        if self._shown_finding != text:
+            self._set_text(self.finding_text, text)
+            self._shown_finding = text
+        self._finding_buttons()
+
+    def _add_finding_source(self):
+        if self._closing or self.controller.snapshot()["busy"]:
+            return
+        path = filedialog.askdirectory(parent=self.root, title="Add saved assessment directory", mustexist=True)
+        if path:
+            try:
+                sources = self.controller.snapshot()["finding_sources"]
+                self.controller.set_finding_sources((*sources, path))
+            except ValueError as error:
+                self.error_var.set(safe_text(str(error)))
+                return
+            self.refresh()
+            self.finding_list.see("end")
+
+    def _remove_finding_source(self):
+        selected = self.finding_list.curselection()
+        state = self.controller.snapshot()
+        if selected and not self._closing and not state["busy"]:
+            sources = list(state["finding_sources"])
+            del sources[selected[0]]
+            self.controller.set_finding_sources(sources)
+            self.refresh()
+
+    def _generate_finding_report(self):
+        try:
+            self.controller.generate_finding_report()
+        except (ValueError, OSError, RuntimeError):
+            self.refresh()
+            self.error_var.set("Could not start the findings report.")
+            return
+        self.refresh()
+
     def _render_engagement(self, snapshot):
         report = snapshot["engagement_report"]
         if report is None:
@@ -458,7 +550,10 @@ class CockpitWindow:
         self._last_scope = scope
 
     def _show_feedback(self, snapshot):
-        if self.page == "engagement" and snapshot["operation"] in {None, "engagement_inspection"}:
+        if self.page == "findings" and snapshot["operation"] in {None, "finding_report"}:
+            self.error_var.set("")
+            status = snapshot["finding_notice"]
+        elif self.page == "engagement" and snapshot["operation"] in {None, "engagement_inspection"}:
             self.error_var.set("")
             status = snapshot["engagement_notice"]
         else:
@@ -495,6 +590,7 @@ class CockpitWindow:
             lines += ["", "Scope digest: " + preview["scope_sha256"]]
         self._set_text(self.scope_preview, "\n".join(lines))
         report = snapshot.get("report")
+        self._render_findings(snapshot)
         self._render_engagement(snapshot)
         self._render_report(report, snapshot.get("path"))
         if report is None and session is not None:

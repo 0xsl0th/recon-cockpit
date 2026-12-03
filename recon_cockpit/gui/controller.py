@@ -13,6 +13,7 @@ import sys
 import tempfile
 from threading import Thread
 
+from ..finding_report import MAX_SELECTIONS, consolidate
 from ..secure_agent.assessment_inspection import inspect_saved_assessment
 from ..secure_agent.engagement_inspection import inspect_export
 from ..secure_agent.engagement_dispatch_inspection import inspect_export as inspect_ledger_export
@@ -51,6 +52,9 @@ class DesktopController:
         self._report = None
         self._engagement_report = None
         self._engagement_notice = "Choose a saved engagement export or ledger."
+        self._finding_sources = ()
+        self._finding_report = None
+        self._finding_notice = "Choose saved assessment directories."
         self._path = None
         self._status = "Choose saved evidence or configure an owned fixture scope."
         self._error = None
@@ -70,6 +74,8 @@ class DesktopController:
         return deepcopy({"scope": self._scope, "preview": scope_preview(self._scope),
             "report": self._report, "path": self._path, "status": self._status,
             "engagement_report": self._engagement_report, "engagement_notice": self._engagement_notice,
+            "finding_sources": self._finding_sources, "finding_report": self._finding_report,
+            "finding_notice": self._finding_notice,
             "error": self._error, "busy": self._busy, "closing": self._closing,
             "operation": self._operation, "session": self._session})
 
@@ -145,6 +151,31 @@ class DesktopController:
         self._start_reader(lambda: reader(export),
                            f"Could not read a valid {label}. Check its format and private file permissions.")
 
+    def set_finding_sources(self, paths):
+        self._idle()
+        if len(paths) > MAX_SELECTIONS:
+            raise ValueError(f"Select up to {MAX_SELECTIONS} assessment directories.")
+        sources = tuple(Path(path).absolute() for path in paths)
+        if len(set(sources)) != len(sources):
+            raise ValueError("This directory is already selected.")
+        if sources != self._finding_sources:
+            self._finding_sources = sources
+            self._finding_report = None
+            self._finding_notice = ("Generate a report for the selected directories." if sources
+                                    else "Choose saved assessment directories.")
+
+    def generate_finding_report(self):
+        self._idle()
+        sources = self._finding_sources
+        if not sources:
+            raise ValueError("Select a saved assessment directory first.")
+        self._finding_report = None
+        self._finding_notice = "Reading saved assessments…"
+        self._operation = "finding_report"
+        self._start_reader(lambda: consolidate(sources),
+                           "Could not build the report. Check that the selected directories are distinct, "
+                           "complete, private assessment records.")
+
     def _start_reader(self, read, failure):
         self._generation += 1
         generation = self._generation
@@ -163,7 +194,9 @@ class DesktopController:
             self._thread = Thread(target=inspect, name="recon-evidence-reader", daemon=False)
             self._thread.start()
         except BaseException:
-            if self._operation == "engagement_inspection":
+            if self._operation == "finding_report":
+                self._finding_notice = "The findings report could not start."
+            elif self._operation == "engagement_inspection":
                 self._engagement_notice = "Saved engagement inspection could not start."
             else:
                 self._error = "Evidence inspection could not start."
@@ -295,6 +328,11 @@ class DesktopController:
         if generation != self._generation or self._closing:
             return False
         self._busy = False
+        if self._operation == "finding_report":
+            self._operation = None
+            self._finding_report = report
+            self._finding_notice = error or "Historical findings report ready."
+            return True
         if self._operation == "engagement_inspection":
             self._operation = None
             self._engagement_report = report

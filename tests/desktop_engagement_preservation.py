@@ -214,3 +214,71 @@ LEDGER_GUI_RECIPES = {
         ),
     ),
 }
+
+
+# Recover the PR156 GUI sources before replaying the older restoration layers.
+FINDINGS_GUI_RECIPES = {
+    'recon_cockpit/gui/controller.py': (
+        (15721, '921276b125dd8a7699462b1f2dac2090a5c2f42a758e6eebee81a90bad2e740b', 'f390f3866d0a63581cb18df40426e9ce21d3d851'),
+        (17677, '9d929e8cab138c417662e8f9609aaf3a887c23e8da3e648bec139db36820f73c', 'edc99d4689be5cf6f7a55a3df01190314760538f'),
+        (
+            (14, 17,
+             '\n'
+             'from ..secure_agent.assessment_inspection import inspect_saved_assessment\n'),
+            (53, 58,
+             '        self._engagement_notice = "Choose a saved engagement export or ledger."\n'
+             '        self._path = None\n'),
+            (75, 79,
+             '            "engagement_report": self._engagement_report, "engagement_notice": self._engagement_notice,\n'
+             '            "error": self._error, "busy": self._busy, "closing": self._closing,\n'),
+            (152, 179,
+             '\n'
+             '    def _start_reader(self, read, failure):\n'),
+            (195, 200,
+             '        except BaseException:\n'
+             '            if self._operation == "engagement_inspection":\n'
+             '                self._engagement_notice = "Saved engagement inspection could not start."\n'),
+            (329, 336,
+             '        self._busy = False\n'
+             '        if self._operation == "engagement_inspection":\n'),
+        ),
+    ),
+    'recon_cockpit/gui/window.py': (
+        (45966, '034a6220e78142e1e509543869b6594d66a5f5d779fac05890d79f719eb8b351', '22e43ef75fc6b88ad16c171aba506744b4b38f15'),
+        (51068, 'cb132684641fa9e1b210ed333d0e8943dc6937c2b8341037a8b60cfd03479d59', 'b005f226abe9d27a45fb34ad3de092859ccb0f1d'),
+        (
+            (11, 14,
+             '\n'
+             'from .presentation import safe_text\n'),
+            (97, 100,
+             '        content.grid_rowconfigure(0, weight=1)\n'
+             '        for name in ("overview", "scope", "evidence", "engagement"):\n'
+             '            page = self._frame(content, color=c["background"])\n'),
+            (106, 109,
+             '        self._build_engagement(self.pages["engagement"])\n'
+             '        footer = self._frame(main, border=True)\n'),
+            (122, 125,
+             '        rail.grid_columnconfigure(0, weight=1)\n'
+             '        rail.grid_rowconfigure(6, weight=1)\n'
+             '        brand = self._frame(rail, color=c["rail"])\n'),
+            (136, 140,
+             '                                                   ("evidence", "03", "Evidence"),\n'
+             '                                                   ("engagement", "04", "Engagement")), 2):\n'
+             '            button = tk.Button(rail, text=f"{number}    {title}", anchor="w",\n'),
+            (146, 149,
+             '        notes = self._frame(rail, color=c["rail"])\n'
+             '        notes.grid(row=7, column=0, sticky="ew", padx=17, pady=22)\n'
+             '        self._label(notes, "LOCAL WORKSPACE", size=8, bold=True,\n'),
+            (403, 494,
+             '\n'
+             '    def _render_engagement(self, snapshot):\n'),
+            (551, 557,
+             '    def _show_feedback(self, snapshot):\n'
+             '        if self.page == "engagement" and snapshot["operation"] in {None, "engagement_inspection"}:\n'
+             '            self.error_var.set("")\n'),
+            (591, 594,
+             '        report = snapshot.get("report")\n'
+             '        self._render_engagement(snapshot)\n'),
+        ),
+    ),
+}
