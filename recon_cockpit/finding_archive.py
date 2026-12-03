@@ -100,7 +100,8 @@ class _Snapshot(ExitStack):
                     raise ArchiveError("archive_member_limit")
         return names
 
-    def read(self, path, limit, *, assessment=False):
+    def track(self, path, limit, *, assessment=False):
+        """Bind a selected member before delegating its read to a format-specific reader."""
         parent = self.directory(path.parent)
         info = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
         if assessment:
@@ -112,12 +113,20 @@ class _Snapshot(ExitStack):
         identity = files._file_identity(info)
         if info.st_size > limit:
             raise ArchiveError("archive_member_limit")
+        if self.members.setdefault(path, identity) != identity:
+            raise ArchiveError("archive_changed")
+        return info
+
+    def read(self, path, limit, *, assessment=False):
+        info = self.track(path, limit, assessment=assessment)
+        identity = self.members[path]
+        parent = self.directory(path.parent)
         fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=parent)
         with os.fdopen(fd, "rb") as stream:
             files._check_file(fd, parent, path.name, identity)
             raw = stream.read(limit + 1)
             files._check_file(fd, parent, path.name, identity)
-        if len(raw) != info.st_size or self.members.setdefault(path, identity) != identity:
+        if len(raw) != info.st_size:
             raise ArchiveError("archive_changed")
         return raw
 

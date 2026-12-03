@@ -386,3 +386,37 @@ def test_assets_cli_retains_unknown_and_refuses_finding_records(tmp_path, capsys
     assert finding_report.main(["--assets", str(tmp_path / "missing-private-record")]) == 1
     streams = capsys.readouterr()
     assert streams.out == "" and streams.err == "finding_report_unavailable\n"
+
+
+def test_progress_counts_only_finished_inputs_including_a_joined_retest(tmp_path):
+    from test_finding_retest import save_follow_up
+
+    source, follow = tmp_path / "baseline", tmp_path / "follow"
+    complete(source)
+    session = str(uuid4())
+    plan, completion = tmp_path / "designation", tmp_path / "completion"
+    finding_retest.designate_retest(source, plan, str(uuid4()), session)
+    save_follow_up(follow, session, "validated")
+    finding_retest.record_retest(source, follow, plan, completion)
+    record, rating, remediation = (tmp_path / name for name in ("decision", "rating", "plan"))
+    record_disposition(source, record, "disputed")
+    finding_disposition.record_severity(source, rating, "high")
+    finding_disposition.record_remediation_plan(source, remediation, "planned")
+    options = dict(dispositions=[(source, record)], remediation_plans=[(source, remediation)],
+                   severities=[(source, rating)], retests=[(source, follow, plan, completion)])
+    checked = []
+    def observe(done, total):
+        checked.append((done, total))
+
+    sources = [source, follow]
+    old = finding_report.consolidate(sources, **options)
+    assert finding_report.consolidate(sources, **options, on_progress=observe) == old
+    assert checked == [(n, 6) for n in range(7)]
+    checked.clear()
+    assert finding_report.asset_report(sources, on_progress=observe) == finding_report.asset_report(sources)
+    assert checked == [(0, 2), (1, 2), (2, 2)]
+    checked.clear()
+    completion.write_bytes(b"changed")
+    with pytest.raises(finding_report.ReportError):
+        finding_report.consolidate(sources, **options, on_progress=observe)
+    assert checked == [(n, 6) for n in range(6)]

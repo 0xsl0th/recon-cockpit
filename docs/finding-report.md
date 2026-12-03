@@ -117,3 +117,62 @@ child. Retain it for diagnosis and retry into a fresh child. Set retention and
 off-device backup according to the engagement's requirements. Recovery after
 physical media failure depends on the retained copy and digest.
 [Professional v1 release environment](professional-v1-release-environment.md)
+
+## Review membership in a saved engagement
+
+Choose a historical engagement export and the assessment directories you want to
+review. Use version 1 for an engagement records export and version 2 for a dispatch
+ledger export. Each selected assessment has its own evidence section. An assessment
+starts with **Unknown** membership, even if its endpoint or session resembles another
+entry. When you have a basis for including or excluding it, save that decision in a
+separate private file. The command creates a new file and returns its SHA-256 digest.
+
+```sh
+umask 077
+mkdir -m 700 "$MEMBERSHIP_DIR"
+python -m recon_cockpit.engagement_report record --version 1 "$ENGAGEMENT_EXPORT" \
+  "$ASSESSMENT_A" "$MEMBERSHIP_DIR/a.json" --membership included
+python -m recon_cockpit.engagement_report report --version 1 "$ENGAGEMENT_EXPORT" \
+  "$ASSESSMENT_A" "$ASSESSMENT_B" --membership "$ASSESSMENT_A" "$MEMBERSHIP_DIR/a.json"
+```
+
+To record an exclusion, use `--membership excluded` with a new record path.
+Supply each additional declaration with another `--membership ASSESSMENT RECORD`
+on the report command. Up to 32 assessment directories and 32 declarations can
+be selected. The report shows each assessment's outcome and evidence alongside
+the local judgment. Conflicting declarations give **Disputed** membership. Equal
+copies count once as an assessment, and repeated presentations of a declaration
+retain their count and digest. A declaration applies to the exact engagement
+export and canonical assessment report recorded when it was made. It does not
+authenticate its author, establish historical authorization or grant access.
+
+For recovery, retain the engagement export and selected declaration files
+privately alongside the assessment backup. The finding archive command above
+backs up the selected assessments and finding records. Keep the engagement
+export digest, declaration digests and assessment archive receipt separately.
+After restoring the assessments, select their recovered directories and the
+retained engagement files, then compare the rendered report with your saved copy.
+
+### Prepare a recipient copy
+
+Use `handoff` to generate Markdown for a recipient after reconciling the owner's
+engagement report. It includes only assessments with an explicit inclusion and
+no contrary declaration across the selected copies. The recipient sees their
+source findings, evidence, limitations, exact engagement export digest and
+inclusion references. Review the output and the recipient's authorization
+before sharing it.
+
+```sh
+python -m recon_cockpit.engagement_report handoff --version 1 "$ENGAGEMENT_EXPORT" \
+  "$ASSESSMENT_A" "$ASSESSMENT_B" --membership "$ASSESSMENT_A" "$MEMBERSHIP_DIR/a.json" \
+  --severity "$ASSESSMENT_A" "$SEVERITY_RECORD"
+```
+
+Supply all relevant membership declarations. Decisions kept elsewhere are
+unknown to this command. A deployment's elapsed time, approval status and client
+impact require their own evidence. Attach a disposition, remediation plan,
+severity or designated retest using the finding report options above. Every
+attached review must refer to an included assessment. A retest requires both
+its baseline and follow-up to be included. An empty eligible selection or a
+review outside the selected handoff stops the command. The combined limit is
+32 membership and review files, with two files per retest.
