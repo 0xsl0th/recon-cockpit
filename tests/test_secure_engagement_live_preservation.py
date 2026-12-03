@@ -607,7 +607,12 @@ def test_exact_accepted_source_and_change_allowlist():
         "tests/test_finding_disposition.py": "777050905f29c2cf8f5c4b601eaa991e9ebfd9cc728f0952ac528613bcb3c9b2",
         "docs/finding-disposition.md": "c10cea6089bdec21725b92fb9c0c41718a81d61528c4f807bef7bf9b58325429",
     }
-    for name, digest in (*desktop_files.items(), *disposition_files.items()):
+    finding_report_files = {
+        "recon_cockpit/finding_report.py": "6a748ed15379142180837cf9e33e7db2c081f7a5e8e6abb29e31acf6e525f321",
+        "tests/test_finding_report.py": "e497a95949619bb80f6543c78cd8ea8c6f4e65fe9fdcd7434815688efaf5955e",
+        "docs/finding-report.md": "e5aa93c1f1baddc10808c4e5bc2021e1e9b0d041d9c436a80b51fa2da085d46f",
+    }
+    for name, digest in (*desktop_files.items(), *disposition_files.items(), *finding_report_files.items()):
         path = ROOT / name
         assert stat.S_ISREG(path.lstat().st_mode) and not path.stat().st_mode & 0o111
         raw = path.read_bytes()
@@ -615,7 +620,7 @@ def test_exact_accepted_source_and_change_allowlist():
         blob = hashlib.sha1(b"blob " + str(len(raw)).encode("ascii") + b"\0" + raw).hexdigest()
         assert subprocess.check_output(["git", "ls-files", "--stage", "-z", "--", name], cwd=ROOT) == (
             f"100644 {blob} 0\t{name}\0".encode())
-    assert tracked <= {row['path'] for row in baseline} | _new_paths() | sync_additions | reviewed_documents.keys() | s43_codec_files.keys() | desktop_files.keys() | disposition_files.keys()
+    assert tracked <= {row['path'] for row in baseline} | _new_paths() | sync_additions | reviewed_documents.keys() | s43_codec_files.keys() | desktop_files.keys() | disposition_files.keys() | finding_report_files.keys()
     assert all((ROOT / name).is_file() for name in _new_paths())
 
 

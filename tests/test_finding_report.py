@@ -1,0 +1,149 @@
+"""Consolidation of previously recorded evidence. All inputs are local fixture files."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from uuid import uuid4
+
+import pytest
+
+from recon_cockpit import finding_report
+from recon_cockpit.finding_disposition import record_disposition
+from recon_cockpit.secure_agent.evidence import EvidenceStore
+from test_secure_assessment_evidence import complete, policy, summary
+from test_secure_discovery_evidence import complete as discovery_report
+from test_secure_owned_lab_evidence import complete as lab_report
+from test_secure_workflow_evidence import complete as workflow_report
+
+
+def test_equivalent_sources_are_grouped_and_distinct_findings_survive(tmp_path):
+    original = tmp_path / "first"
+    second = tmp_path / "second"
+    duplicate = tmp_path / "copy"
+    first_report, second_report = complete(original), complete(second)
+    shutil.copytree(original, duplicate)
+    stored = duplicate / "report.json"
+    stored.write_text(json.dumps(first_report, indent=2))
+    expected = finding_report.consolidate([original, second, duplicate])
+    assert expected == finding_report.consolidate([duplicate, original, second])
+    assert "3 selected directories" in expected and "2 unique source reports" in expected
+    assert "2 validated findings" in expected and "Source copies | 2" in expected
+    for report in (first_report, second_report):
+        assert report["assessment_id"] in expected and report["session_id"] in expected
+        for ref in report["finding"]["evidence"]:
+            assert expected.count(ref["execution_id"]) == 2  # execution field and generated artifact filename
+            assert expected.count(ref["observation_id"]) == 1
+            for key in ("filename", "sha256", "representation"):
+                assert ref["artifact"][key] in expected
+    assert str(tmp_path) not in expected and "](" not in expected
+
+
+def test_recorded_choices_remain_external_and_disagreement_is_visible(tmp_path):
+    source = tmp_path / "bundle"
+    duplicate = tmp_path / "copy"
+    complete(source)
+    shutil.copytree(source, duplicate)
+    reviews = tmp_path / "reviews"
+    reviews.mkdir(mode=0o700)
+    first, second = reviews / "a", reviews / "b"
+    record_disposition(source, first, "disputed")
+    record_disposition(duplicate, second, "needs_more_evidence")
+    selections = [(source, first), (duplicate, second)]
+    rendered = finding_report.consolidate([source, duplicate], selections)
+    assert "pending_operator_review" in rendered and "disagree" in rendered.lower()
+    assert "disputed" in rendered and "needs_more_evidence" in rendered
+    assert rendered == finding_report.consolidate([duplicate, source], list(reversed(selections)))
+
+
+def test_nonvalidated_outcomes_keep_their_scope(tmp_path):
+    absent, dry = tmp_path / "absent", tmp_path / "dry"
+    complete(absent, case="b")
+    with EvidenceStore(dry, session_id=str(uuid4()), policy=policy(), case="a") as store:
+        store.finalize(summary(store, mode="dry_run", succeeded=0))
+    text = finding_report.consolidate([absent, dry])
+    assert "0 validated findings" in text and "not_demonstrated" in text and "inconclusive" in text
+    assert "dry_run_has_no_execution_evidence" in text and "No completed execution evidence" in text
+    assert "If independently validated" in text
+
+
+def test_duplicate_directory_refuses(tmp_path):
+    source = tmp_path / "first"
+    complete(source)
+    with pytest.raises(finding_report.ReportError, match="duplicate_assessment_directory"):
+        finding_report.consolidate([source, source / "."])
+
+
+def test_same_assessment_and_inconsistent_replay_refuses(tmp_path, monkeypatch):
+    first, other = tmp_path / "first", tmp_path / "other"
+    a, b = complete(first), complete(other)
+    b["assessment_id"] = a["assessment_id"]
+    monkeypatch.setattr(finding_report, "inspect_assessment", lambda p: a if p == first else b)
+    with pytest.raises(finding_report.ReportError, match="conflicting_assessment_reports"):
+        finding_report.consolidate([first, other])
+
+
+def test_missing_or_unverified_record_is_atomic(tmp_path, capsys):
+    first, foreign = tmp_path / "first", tmp_path / "foreign"
+    complete(first)
+    complete(foreign)
+    reviews = tmp_path / "reviews"
+    reviews.mkdir(mode=0o700)
+    path = reviews / "private-marker"
+    record_disposition(foreign, path, "confirmed")
+    assert finding_report.main([str(first), "--disposition", str(first), str(path)]) == 1
+    rejected = capsys.readouterr()
+    assert rejected.out == "" and "private-marker" not in rejected.err
+    assert finding_report.main([str(first), "--disposition", str(foreign), str(path)]) == 1
+    assert "unselected_disposition_source" in capsys.readouterr().err
+    (first / "unexpected").write_bytes(b"private-marker")
+    assert finding_report.main([str(foreign), str(first)]) == 1
+    assert capsys.readouterr().out == ""
+
+
+def test_sidecar_replay_must_match_original_selection(tmp_path, monkeypatch):
+    source, other = tmp_path / "target", tmp_path / "other"
+    complete(source)
+    complete(other)
+    directory = tmp_path / "decisions"
+    directory.mkdir(mode=0o700)
+    path = directory / "choice"
+    decision = record_disposition(other, path, "confirmed")
+    monkeypatch.setattr(finding_report, "inspect_disposition", lambda *args: decision)
+    with pytest.raises(finding_report.ReportError, match="disposition_source_changed"):
+        finding_report.consolidate([source], [(source, path)])
+
+
+def test_limits_and_cli_error_are_bounded(tmp_path, monkeypatch, capsys):
+    def unexpected(*args):
+        pytest.fail("input limit must precede replay")
+    monkeypatch.setattr(finding_report, "inspect_assessment", unexpected)
+    for sources, choices in (([], []), ([tmp_path] * 33, []), ([tmp_path], [(tmp_path, tmp_path)] * 33)):
+        with pytest.raises(finding_report.ReportError, match="invalid_report_selection"):
+            finding_report.consolidate(sources, choices)
+    with pytest.raises(SystemExit) as error:
+        finding_report.main(["--unknown-private-marker"])
+    assert error.value.code == 2 and capsys.readouterr().err == "invalid_report_arguments\n"
+
+def test_cli_saves_readable_ascii_report_for_one_negative(tmp_path):
+    source = tmp_path / "bundle"
+    complete(source, case="b")
+    result = subprocess.run([sys.executable, "-m", "recon_cockpit.finding_report", str(source)],
+                            env={**os.environ, "PYTHONIOENCODING": "ascii"}, capture_output=True, timeout=10)
+    assert result.returncode == 0 and result.stderr == b""
+    text = result.stdout.decode("ascii")
+    assert "1 selected directory" in text and "1 unique source report" in text
+    assert "## Condition not demonstrated" in text and "Condition examined" in text
+    assert "If independently validated" in text
+
+
+@pytest.mark.parametrize("builder", [discovery_report, workflow_report, lab_report])
+def test_historical_workflow_and_its_source_limits_survive(tmp_path, builder):
+    source = tmp_path / "assessment"
+    original = builder(source)
+    rendered = finding_report.consolidate([source])
+    assert original["workflow"] in rendered
+    assert original["assessment_id"] in rendered
+    assert all(limit in rendered for limit in original["limitations"])
+    assert all(row["observation_id"] in rendered for row in original["finding"]["evidence"])
