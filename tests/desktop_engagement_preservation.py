@@ -603,3 +603,156 @@ SAVED_REVIEW_RECIPES = {
         ),
     ),
 }
+
+
+# Restore the previous Findings view before its saved-review layer.
+SAVED_PROGRESS_RECIPES = {
+    'docs/desktop-gui.md': (
+        (12283, 'afbbf5b364bcbe41206a71383ad2b4f940b0585a9ca70b5734f684cfd56fa3c1', 'c4d10ba90f777c453b5b25c4612d55a6e6edbd94'),
+        (12746, 'c496edf3e3dbf686fa9377ad2a329df119e98ec9ab7fda5e46ca33a90badc589', '36af7df478c04b980a6f947ef9846f7a745760c6'),
+        (
+            (94, 103,
+             '\n'
+             'Choose **View assets** to see which fixture supplied each saved observation.\n'),
+        ),
+    ),
+    'recon_cockpit/gui/controller.py': (
+        (22209, 'f1af099a5f437f65363ce2e13dc580a631df2158582ae6283fbc662255067baa', '1bc0eeeffcc8909b91c2ed4cce45754ddc24fbd3'),
+        (24065, 'd1d30b7ed451e503cb42039ce26504d3f9d2f3191a72280a7ef64fdf67b52ad5', '29726c18dcb3be4b1a672e3832df7f97c70e5601'),
+        (
+            (12, 15,
+             'import tempfile\n'
+             'from threading import Thread\n'
+             '\n'),
+            (51, 72,
+             '\n'
+             'class DesktopController:\n'),
+            (82, 85,
+             '        self._finding_report = None\n'
+             '        self._finding_notice = "Choose saved assessment directories."\n'),
+            (107, 110,
+             '            "finding_notice": self._finding_notice,\n'
+             '            "error": self._error, "busy": self._busy, "closing": self._closing,\n'),
+            (258, 264,
+             '            failure += " Check that each review file matches its selected assessment and record type."\n'
+             '        self._start_saved_report("finding_report", lambda sources: consolidate(sources, retests=retests, **reviews), failure)\n'
+             '\n'),
+            (276, 286,
+             '        self._operation = operation\n'
+             '        self._start_reader(lambda: reader(sources), failure)\n'
+             '\n'),
+            (315, 318,
+             '            self._thread = None\n'
+             '            raise\n'),
+            (418, 429,
+             '            return False\n'
+             '        if self._operation == "session" and self._busy:\n'),
+            (450, 459,
+             '        if self._operation in {"finding_report", "asset_report"}:\n'
+             '            self._finding_report = report\n'
+             '            self._finding_notice = error or ("Saved asset report ready." if self._operation == "asset_report"\n'
+             '                                             else "Historical findings report ready.")\n'
+             '            self._operation = None\n'),
+            (488, 492,
+             '                self.cancel_session()\n'
+             '            self._closing = True\n'),
+            (502, 505,
+             '        self._operation = None\n'
+             '        self._status = "Closed."\n'),
+        ),
+    ),
+    'recon_cockpit/gui/window.py': (
+        (60507, 'd323a066da41f16d73d9d98e8521e3525489a3816c245508df7da44bfb8a878f', '520bee18909a5d93aa0f7df999570e4323cd8c6c'),
+        (61267, '2b75e104d95d4985bea246de569551fa9fcf286b60f5bcfcc78429c6e8079fe1', 'c5a1fa0f197f268448b8dd1ca4690c9ab3a85bde'),
+        (
+            (35, 38,
+             '        self._retest_endpoints = (None, None)\n'
+             '        self._review_kind = tk.StringVar(root, "Severity")\n'),
+            (417, 421,
+             '                                     ("generate_report", "Generate report", self._generate_finding_report),\n'
+             '                                     ("generate_assets", "View assets", lambda: self._generate_finding_report(assets=True))):\n'
+             '            self.buttons[key] = self._button(actions, label, callback, primary=key == "generate_report")\n'),
+            (517, 523,
+             '            self.buttons[key].configure(state="normal" if idle and enabled else "disabled")\n'
+             '\n'),
+            (662, 673,
+             '            return\n'
+             '        self.refresh()\n'
+             '\n'),
+        ),
+    ),
+}
+
+
+# Restore the read-only Catalog page and guide before previous Findings changes.
+CATALOG_RECIPES = {
+    'docs/desktop-gui.md': (
+        (12746, 'c496edf3e3dbf686fa9377ad2a329df119e98ec9ab7fda5e46ca33a90badc589', '36af7df478c04b980a6f947ef9846f7a745760c6'),
+        (13235, '9dcb269587af2d5252f61d890c477f3b4e69b3f269bda3517e56700d98aa4d1c', '4deca3bf502003f94f072b0dd9fbb9596aa96cac'),
+        (
+            (143, 154,
+             '\n'
+             '## Current boundary\n'),
+        ),
+    ),
+    'recon_cockpit/gui/window.py': (
+        (61267, '2b75e104d95d4985bea246de569551fa9fcf286b60f5bcfcc78429c6e8079fe1', 'c5a1fa0f197f268448b8dd1ca4690c9ab3a85bde'),
+        (66659, 'a90c7950585b21314a83f22cfbf6a7fd915338e90ffd1e42a2659c636f90787f', '3aca8c575315300e5af985432f7f7dbdc2695831'),
+        (
+            (11, 16,
+             '\n'
+             'from ..finding_report import MAX_SELECTIONS\n'
+             'from .controller import FINDING_REVIEW_ARGUMENTS\n'
+             'from .presentation import safe_text\n'),
+            (37, 43,
+             '        self._report_origin = "generate_report"\n'
+             '        self._review_kind = tk.StringVar(root, "Severity")\n'
+             '        self.scope_fields = {name: tk.StringVar(root) for name in self.FIELD_NAMES}\n'
+             '        self.status_var = tk.StringVar(root, "Ready")\n'),
+            (49, 54,
+             '        self._configure_fonts()\n'
+             '        self._build()\n'
+             '        self.refresh()\n'
+             '        self._after_id = self.root.after(100, self._poll)\n'),
+            (104, 109,
+             '        content.grid_columnconfigure(0, weight=1)\n'
+             '        content.grid_rowconfigure(0, weight=1)\n'
+             '        for name in ("overview", "scope", "evidence", "engagement", "findings"):\n'
+             '            page = self._frame(content, color=c["background"])\n'
+             '            page.grid(row=0, column=0, sticky="nsew")\n'),
+            (114, 119,
+             '        self._build_engagement(self.pages["engagement"])\n'
+             '        self._build_findings(self.pages["findings"])\n'
+             '        footer = self._frame(main, border=True)\n'
+             '        footer.grid(row=3, column=0, sticky="ew")\n'),
+            (130, 135,
+             '        rail.grid_propagate(False)\n'
+             '        rail.grid_columnconfigure(0, weight=1)\n'
+             '        rail.grid_rowconfigure(7, weight=1)\n'
+             '        brand = self._frame(rail, color=c["rail"])\n'
+             '        brand.grid(row=0, column=0, sticky="ew", padx=18, pady=(27, 5))\n'),
+            (145, 151,
+             '                                                   ("evidence", "03", "Evidence"),\n'
+             '                                                   ("engagement", "04", "Engagement"),\n'
+             '                                                   ("findings", "05", "Findings")), 2):\n'
+             '            button = tk.Button(rail, text=f"{number}    {title}", anchor="w",\n'
+             '                               command=lambda page=name: self.show_page(page),\n'),
+            (155, 160,
+             '            self.nav_buttons[name] = button\n'
+             '        notes = self._frame(rail, color=c["rail"])\n'
+             '        notes.grid(row=8, column=0, sticky="ew", padx=17, pady=22)\n'
+             '        self._label(notes, "LOCAL WORKSPACE", size=8, bold=True,\n'
+             '                    color=c["rail_muted"]).pack(anchor="w", pady=(0, 10))\n'),
+            (411, 499,
+             '        self.saved_engagement_detail.configure(tabs=("180p",), takefocus=True)\n'
+             '        frame.grid(row=1, column=0, sticky="nsew")\n'
+             '\n'
+             '    def _build_findings(self, page):\n'),
+            (794, 801,
+             '                frame.grid_remove()\n'
+             '        self.pages[name].grid()\n'
+             '        if self._last_snapshot is not None:\n'
+             '            self._show_feedback(self._last_snapshot)\n'),
+        ),
+    ),
+}

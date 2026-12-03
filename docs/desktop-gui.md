@@ -93,6 +93,13 @@ To drop one from the list, highlight it and choose **Remove selected**.
 Choose **Generate report**. When the status reads **Historical findings report
 ready.**, you can scroll the text in **Saved report** and select it to copy.
 
+While **Generate report** or **View assets** reads the selection, the status
+shows how many saved inputs have finished checking. Each directory, review
+record and complete retest pair counts once. The assets view counts directories
+only. Once all inputs have been checked, the desktop prepares the report.
+Choose **Cancel read** to stop after the current input. The desktop discards the
+pending result, keeps your selection and lets you generate a fresh report.
+
 Choose **View assets** to see which fixture supplied each saved observation.
 When the status reads **Saved asset report ready.**, each source assessment has
 its own section with the configured endpoint and evidence references. R6 sources
@@ -134,6 +141,15 @@ private assessment records. For a retest, check that both files match the
 chosen baseline and follow-up. For a review, check the selected record type and
 source assessment. The [saved finding report command](finding-report.md) also
 accepts these files.
+
+## Browse the tool catalog
+
+Open **Catalog** and type part of a tool ID, execution profile, program name or
+declared effect in **Filter profiles**. Type `built-in` for profiles supplied by
+the application. Press Tab to enter the list, then use the arrow keys to select a
+profile. **Profile details** shows the program, execution profile, declared
+effect, runbook path and limitations. Tab into the details to scroll or copy
+text. Reopen **Catalog** to reload the list after a read error.
 
 ## Current boundary
 
