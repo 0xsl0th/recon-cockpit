@@ -558,8 +558,8 @@ def test_exact_accepted_source_and_change_allowlist():
     s43_codec_files = {
         'recon_cockpit_synthetic/__init__.py': 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
         'recon_cockpit_synthetic/contract.py': 'c2864df6eb91c56d85851af35eb9ddca036144cff1fd5063265250d2d1e3823a',
-        'recon_cockpit_synthetic/codec.py': 'ea368f78d03f5ae5ffdf9cf1bdfc93b36eab98156c0126e4cf6c508ffdf2777a',
-        'tests/test_secure_synthetic_custody_contract.py': '3db972f5d6cb614c9f86f0d2a0451f8b3fdc602314bb34611e5b0b760d9daf63',
+        'recon_cockpit_synthetic/codec.py': '8cb517d78ac0bd3a5bc95a593a3349cd93186425d5dcd84566ecf1686d05cb90',
+        'tests/test_secure_synthetic_custody_contract.py': '4283deae8bd83fd3804f96e53114cf7b130eebd26364e1f29cd9568d4f959c72',
     }
     s43_codec_imports = {
         'recon_cockpit_synthetic/__init__.py': set(),

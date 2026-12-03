@@ -10509,3 +10509,24 @@ def test_public_jsonl_member_delegation_and_precedence():
         codec.decode_public_manifest_claims = original_manifest
         (codec.decode_public_authority_jsonl, codec.decode_public_bindings_jsonl, codec.decode_public_observations_jsonl, codec.decode_public_physical_jsonl, codec.decode_progress_jsonl, codec.decode_public_transactions_jsonl) = originals
         codec.hashlib.sha256 = sha256
+
+
+def test_public_archive_selector_lengths_are_checked():
+    member = 'observations.jsonlX'
+    physical = 'recovery_fixed_failure_receiptX'
+    expected = ((physical, *_graph_closure_args()),)
+    measured = []
+
+    def record_length(value):
+        if value is member or value is physical:
+            measured.append(value)
+        return len(value)
+
+    codec.len = record_length
+    try:
+        _reject(lambda: codec.decode_public_jsonl_member(b'', b'', SUBJECT, member, ()), 'invalid_value')
+        _reject(lambda: codec.decode_public_physical_jsonl(b'', expected), 'invalid_value')
+    finally:
+        del codec.len
+
+    assert measured == [member, physical]

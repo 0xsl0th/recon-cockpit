@@ -2784,7 +2784,7 @@ def decode_public_physical_jsonl(frame: bytes, expected_records: tuple) -> list[
         selector = expected[0]
         if type(selector) is not str:
             raise ResultCodecError('invalid_shape')
-        if selector not in decoders:
+        if len(selector) > 30 or selector not in decoders:
             raise ResultCodecError('invalid_value')
         _custody_receipt_subjects(*expected[1:])
     if type(frame) is not bytes:
@@ -2827,7 +2827,7 @@ def decode_public_jsonl_member(manifest_frame: bytes, member_frame: bytes,
         'progress.jsonl': (5, decode_progress_jsonl),
         'transactions.jsonl': (7, decode_public_transactions_jsonl),
     }
-    if member_name not in members:
+    if len(member_name) > 18 or member_name not in members:
         raise ResultCodecError('invalid_value')
     index, decoder = members[member_name]
     manifest = decode_public_manifest_claims(manifest_frame, expected_bundle_id)
