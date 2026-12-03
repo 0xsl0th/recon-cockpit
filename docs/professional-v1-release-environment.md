@@ -20,6 +20,47 @@ Use an owned disposable data directory. Before each data case, record the fixtur
 
 These migration cases cover approved offline record formats only. The existing custody contract keeps legacy case data and saved credentials outside Stage 4. Restoring an archive supplies historical data and grants no permission to act. [Custody boundary](https://github.com/0xsl0th/recon-cockpit/blob/a43fe6c22258e8de0517816001df455c676b7ec3/docs/stage4-engagement-custody.md#L53-L65)
 
+## Repair a missing terminal notes dependency offline
+
+These steps apply to the Kali source-install candidate with Rich 14.3.4. Use the candidate's activated virtual environment and matching source checkout. Keep the owned notes and saved exports in place. Set `WHEELS` to the local wheel directory, `NOTES` to the directory containing the owned `notes.md` with a fenced JSON example, and `SAMPLES` to the directory holding the two rehearsal exports. Use the rehearsal account that owns the sample directory (mode `0700`) and its two singly linked regular export files (mode `0600`). Keep their expected hashes from the independent fixture baseline.
+
+From the checkout root, run the dependency check. On the candidate with Pygments missing it exits 1 and prints `rich 14.3.4 requires pygments, which is not installed.` The terminal notes display also fails to load Rich's syntax renderer with `ModuleNotFoundError: No module named 'pygments'`.
+
+```sh
+"${VIRTUAL_ENV:?Activate the candidate environment first}/bin/python" -BI -m pip --isolated --disable-pip-version-check check
+```
+
+If that check reports missing Pygments, verify the local wheel against the candidate's `uv.lock` and install it in the same environment. A failed hash check stops the install. A healthy environment can go straight to verification.
+
+```sh
+wheel=pygments-2.21.0-py3-none-any.whl
+(
+  cd "${WHEELS:?Set WHEELS to the local wheel directory}" &&
+  printf '%s  %s\n' 2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9 "$wheel" |
+    sha256sum --check --strict - &&
+  "${VIRTUAL_ENV:?Activate the candidate environment first}/bin/python" -BI -m pip --isolated --require-virtualenv --disable-pip-version-check install --no-index --no-deps --no-cache-dir "./$wheel"
+)
+```
+
+Verify the dependency check now exits 0 and prints `No broken requirements found.` Run the terminal's read-only notes display with editor selection disabled. The output should include the heading and the JSON example from the owned note.
+
+```sh
+"$VIRTUAL_ENV/bin/python" -BI -m pip --isolated --disable-pip-version-check check
+env -u VISUAL -u EDITOR "$VIRTUAL_ENV/bin/python" -BI -c \
+  'import sys; from pathlib import Path; from recon_cockpit.cli import _open_notes; _open_notes(Path(sys.argv[1]))' "${NOTES:?Set NOTES to the owned notes directory}"
+```
+
+Use the matching checkout's saved-export reader on each original file. The positive rehearsal export reports `status` as `revoked` and exits 0. The retained invalid export reports `engagement_invalid_export` and exits 2. An `engagement_invalid_input` diagnostic calls for checking the supplied path, ownership and permissions against the fixture baseline. Compare both file hashes with the independent baseline and record the actual outputs and exit codes for the operator review.
+
+```sh
+"$VIRTUAL_ENV/bin/python" -BI scripts/engagement_records.py inspect --export "${SAMPLES:?Set SAMPLES to the rehearsal exports}/positive.json"
+echo "positive exit $?"
+invalid_rc=0
+"$VIRTUAL_ENV/bin/python" -BI scripts/engagement_records.py inspect --export "$SAMPLES/retained-invalid-digest.json" || invalid_rc=$?
+echo "invalid exit $invalid_rc"
+sha256sum -- "$SAMPLES/positive.json" "$SAMPLES/retained-invalid-digest.json"
+```
+
 ## Support and release decisions
 
 The reviewer records each case as passed, failed or unverified, with the candidate identity, expected result and actual evidence. A missing observation stays unverified. A later successful attempt gets its own record. Publish a support claim only for a configuration with passing applicable cases and explicitly documented limits.
