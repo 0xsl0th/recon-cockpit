@@ -40,6 +40,50 @@ def test_equivalent_sources_are_grouped_and_distinct_findings_survive(tmp_path):
     assert str(tmp_path) not in expected and "](" not in expected
 
 
+def test_saved_fixture_context_follows_reference_order(tmp_path, monkeypatch):
+    source = tmp_path / "assessment"
+    report = complete(source)
+    records = report["records"]
+    refs = report["finding"]["evidence"]
+    # Different legacy executions can reuse the same observation ID.
+    refs[1]["observation_id"] = records[1]["observation_id"] = refs[0]["observation_id"]
+    records.reverse()
+    monkeypatch.setattr(finding_report, "inspect_assessment", lambda path: report)
+
+    text = finding_report.consolidate([source])
+    assert "| Configured fixture endpoint | `127.0.0.1:8080` |" in text
+    for index, (ref, record) in enumerate(zip(refs, reversed(records)), 1):
+        evidence_line = f"- Execution `{ref['execution_id']}`, observation `{ref['observation_id']}`"
+        context_line = (f"  Step {index}, execution `{record['execution_status']}`"
+                        f", observation `{record['observation']['classification']}`")
+        assert evidence_line + "\n" + context_line in text
+    assert text.index(refs[0]["execution_id"]) < text.index(refs[1]["execution_id"])
+
+
+@pytest.mark.parametrize("change", ["missing", "ambiguous", "extra", "repeated", "observation", "artifact"])
+def test_broken_observation_link_refuses_without_printing_source(tmp_path, monkeypatch, capsys, change):
+    source = tmp_path / "private-assessment"
+    report = complete(source)
+    records = report["records"]
+    refs = report["finding"]["evidence"]
+    if change == "missing":
+        records.pop()
+    elif change == "ambiguous":
+        records[1]["execution_id"] = records[0]["execution_id"]
+    elif change == "extra":
+        refs.pop()
+    elif change == "repeated":
+        refs[1] = refs[0]
+    elif change == "observation":
+        refs[1]["observation_id"] = refs[0]["observation_id"]
+    else:
+        refs[1]["artifact"]["representation"] = "private-marker"
+    monkeypatch.setattr(finding_report, "inspect_assessment", lambda path: report)
+    assert finding_report.main([str(source)]) == 1
+    streams = capsys.readouterr()
+    assert streams.out == "" and streams.err == "inconsistent_finding_evidence\n"
+
+
 def test_recorded_choices_remain_external_and_disagreement_is_visible(tmp_path):
     source = tmp_path / "bundle"
     duplicate = tmp_path / "copy"

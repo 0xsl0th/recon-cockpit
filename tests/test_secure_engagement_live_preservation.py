@@ -627,9 +627,9 @@ def test_exact_accepted_source_and_change_allowlist():
         "docs/finding-disposition.md": "c10cea6089bdec21725b92fb9c0c41718a81d61528c4f807bef7bf9b58325429",
     }
     finding_report_files = {
-        "recon_cockpit/finding_report.py": "6a748ed15379142180837cf9e33e7db2c081f7a5e8e6abb29e31acf6e525f321",
-        "tests/test_finding_report.py": "e497a95949619bb80f6543c78cd8ea8c6f4e65fe9fdcd7434815688efaf5955e",
-        "docs/finding-report.md": "e5aa93c1f1baddc10808c4e5bc2021e1e9b0d041d9c436a80b51fa2da085d46f",
+        "recon_cockpit/finding_report.py": "760d5339dc24dd3486ec2a55dd8bcf05c96781d15c7668dae35f4e9c5a599541",
+        "tests/test_finding_report.py": "4bdee21beee282399116f2e80a25f372b69643086081b3980531a62e8cb2cc22",
+        "docs/finding-report.md": "b03244e71f54b777d0e3b2bdd39c60b1619d2b069fc79055555dd955fa843216",
     }
     for name, digest in (*desktop_files.items(), *disposition_files.items(), *finding_report_files.items()):
         path = ROOT / name

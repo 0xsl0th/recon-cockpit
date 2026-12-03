@@ -78,6 +78,20 @@ def _collect(assessments, dispositions):
     return [groups[key] for key in sorted(groups)]
 
 
+def _linked_evidence(report):
+    references = report["finding"]["evidence"]
+    completed = [row for row in report["records"] if row["artifact"] is not None]
+    by_execution = {row["execution_id"]: row for row in completed}
+    if len(references) != len(completed) or len(by_execution) != len(completed):
+        raise ReportError("inconsistent_finding_evidence")
+    for ref in references:
+        row = by_execution.pop(ref["execution_id"], None)
+        if (row is None or row["observation_id"] != ref["observation_id"]
+                or _encode(row["artifact"]) != _encode(ref["artifact"])):
+            raise ReportError("inconsistent_finding_evidence")
+        yield ref, row
+
+
 def _render(groups, source_count):
     validated = sum(group.report["outcome"] == "validated" for group in groups)
     counts = [
@@ -100,6 +114,7 @@ def _render(groups, source_count):
                       f"| Outcome reason | `{report['reason']}` |",
                       f"| Assessment | `{report['assessment_id']}` |",
                       f"| Session | `{report['session_id']}` |",
+                      f"| Configured fixture endpoint | `{report['scope']['target']}:{report['scope']['port']}` |",
                       f"| Workflow and fixture | `{report['workflow']}` / `{report['fixture_case']}` |",
                       f"| Source copies | {group.copies} |",
                       f"| Canonical report SHA-256 | `{group.digest}` |",
@@ -108,9 +123,11 @@ def _render(groups, source_count):
                       f"| External analyst disposition | {choices} |", "", "### Evidence", ""])
         if not finding["evidence"]:
             lines.append("No completed execution evidence is available.")
-        for ref in finding["evidence"]:
+        for ref, row in _linked_evidence(report):
             artifact = ref["artifact"]
             lines.extend([f"- Execution `{ref['execution_id']}`, observation `{ref['observation_id']}`",
+                          f"  Step {row['session_step']}, execution `{row['execution_status']}`"
+                          f", observation `{row['observation']['classification']}`",
                           f"  reference `{artifact['filename']}` ({artifact['bytes']} bytes, `{artifact['representation']}`)",
                           f"  with SHA-256 `{artifact['sha256']}`"])
         lines.extend(["", finding["impact"], ""])
