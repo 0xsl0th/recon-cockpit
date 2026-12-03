@@ -22,6 +22,12 @@ To include a recorded decision about the suggested remediation, supply the saved
 python -m recon_cockpit.finding_report /path/to/assessment-a --remediation-plan /path/to/assessment-a /path/to/private-reviews/plan.json
 ```
 
+To show a locally recorded severity judgment, supply the assessment and its severity record. The optional **Locally recorded analyst severity (fixture)** row reports the supplied judgment for that fixture. An explicit `undetermined` means the analyst could not assign a level. Omitting the record omits the row. Repeat the option to show different recorded choices together. Assessing client severity requires evidence from the client environment. [Record a fixture severity assessment](finding-disposition.md#record-a-fixture-severity-assessment)
+
+```sh
+python -m recon_cockpit.finding_report /path/to/assessment-a --severity /path/to/assessment-a /path/to/private-reviews/severity.json
+```
+
 ### Include a designated follow-up
 
 For an intact validated R2 case A finding, the owner can designate a follow-up session for the same specimen and finding. Keep the designation and completion record in a separate private directory (mode 0700). Set `SUBJECT_ID` to the owner's stable UUID4 for the specimen and `FOLLOW_UP_SESSION` to the distinct UUID4 reserved for the follow-up. Keep the original record that associates that specimen with both assessments. Matching titles or loopback endpoints cannot establish this relationship.
@@ -58,5 +64,5 @@ observations without an instance identity.
 
 Different assessments can report the same endpoint or even the same instance
 identifier. Their sections stay separate. Verified archive copies of one
-assessment share a section with a copy count. To view analyst decisions,
-remediation plans or designated retests, use the ordinary finding report.
+assessment share a section with a copy count. To view analyst decisions, fixture
+severity judgments, remediation plans or designated retests, use the ordinary finding report.

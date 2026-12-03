@@ -9,7 +9,7 @@ from uuid import uuid4
 
 import pytest
 
-from recon_cockpit import finding_disposition, finding_report
+from recon_cockpit import finding_disposition, finding_report, finding_retest
 from recon_cockpit.finding_disposition import record_disposition
 from recon_cockpit.secure_agent.evidence import EvidenceStore
 from test_secure_assessment_evidence import complete, policy, summary
@@ -172,6 +172,72 @@ def test_mixed_records_share_one_limit(tmp_path, monkeypatch):
         finding_report.consolidate([source], choices, plans + [(source, plan)])
 
 
+def test_severity_stays_with_its_finding_and_coexists_with_other_records(tmp_path, capsys):
+    from test_finding_retest import save_follow_up
+
+    source, copy, follow = [tmp_path / name for name in ("original", "copy", "follow")]
+    original = complete(source)
+    shutil.copytree(source, copy)
+    session = str(uuid4())
+    designation, completion = tmp_path / "designation", tmp_path / "completion"
+    finding_retest.designate_retest(source, designation, str(uuid4()), session)
+    save_follow_up(follow, session, "not_demonstrated")
+    link = (source, follow, designation, completion)
+    finding_retest.record_retest(*link)
+    decision, plan = tmp_path / "decision", tmp_path / "plan"
+    record_disposition(source, decision, "needs_more_evidence")
+    finding_disposition.record_remediation_plan(source, plan, "deferred")
+    sources, choices, plans = [source, copy, follow], [(source, decision)], [(source, plan)]
+    before = finding_report.consolidate(sources, choices, plans, [link])
+    assets = finding_report.asset_report(sources)
+    undecided, low = tmp_path / "undecided", tmp_path / "low"
+    finding_disposition.record_severity(source, undecided, "undetermined")
+    finding_disposition.record_severity(copy, low, "low")
+    row = "| Locally recorded analyst severity (fixture) |"
+    assert row not in before
+    single = finding_report.consolidate(sources, choices, plans, [link], severities=[(source, undecided)] * 2)
+    assert single.count(row) == 1 and single.replace(f"{row} undetermined |\n", "") == before
+    ratings = [(source, undecided), (copy, low)]
+    args = [*map(str, sources), "--retest", *map(str, link), "--remediation-plan", str(source), str(plan),
+            "--disposition", str(source), str(decision), "--severity", str(source), str(undecided),
+            "--severity", str(copy), str(low)]
+    assert finding_report.main(args) == 0
+    output = capsys.readouterr()
+    assert not output.err and output.out == finding_report.consolidate(sources[::-1], choices, plans, [link],
+                                                                       severities=ratings[::-1])
+    conflict = f"{row} Recorded choices disagree (low, undetermined) |\n"
+    assert output.out.count(row) == 1 and output.out.replace(conflict, "") == before
+    section, = [part for part in output.out.split("\n## ") if original["assessment_id"] in part]
+    assert conflict in section and "### Locally designated follow-ups" in section
+    assert finding_report.asset_report(sources) == assets
+
+
+def test_severity_sources_and_combined_file_budget(tmp_path, monkeypatch, capsys):
+    source, foreign = tmp_path / "source", tmp_path / "foreign"
+    complete(source)
+    complete(foreign)
+    rating, decision, plan = tmp_path / "rating", tmp_path / "decision", tmp_path / "plan"
+    saved = finding_disposition.record_severity(source, rating, "low")
+    record_disposition(source, decision, "disputed")
+    finding_disposition.record_remediation_plan(source, plan, "planned")
+    for selected, record, error in [(foreign, rating, "unselected_severity_source"),
+                                    (source, decision, "finding_report_unavailable")]:
+        assert finding_report.main([str(source), "--severity", str(selected), str(record)]) == 1
+        streams = capsys.readouterr()
+        assert not streams.out and streams.err == error + "\n"
+    with monkeypatch.context() as patch:
+        patch.setattr(finding_report, "inspect_severity", lambda *_: saved)
+        assert finding_report.main([str(foreign), "--severity", str(foreign), str(rating)]) == 1
+        streams = capsys.readouterr()
+        assert not streams.out and streams.err == "severity_source_changed\n"
+    choices, plans, ratings = [(source, decision)], [(source, plan)], [(source, rating)] * 30
+    assert "| Locally recorded analyst severity (fixture) | low |" in finding_report.consolidate(
+        [source], choices, plans, severities=ratings)
+    monkeypatch.setattr(finding_report, "inspect_assessment", lambda *_: pytest.fail("limit must precede replay"))
+    with pytest.raises(finding_report.ReportError, match="invalid_report_selection"):
+        finding_report.consolidate([source], choices, plans, severities=ratings + [(source, rating)])
+
+
 def test_nonvalidated_outcomes_keep_their_scope(tmp_path):
     absent, dry = tmp_path / "absent", tmp_path / "dry"
     complete(absent, case="b")
@@ -311,7 +377,7 @@ def test_assets_cli_retains_unknown_and_refuses_finding_records(tmp_path, capsys
     assert "# Historical asset report" in text and "No instance identity recorded" in text
     assert original["session_id"] in text and original["finding"]["evidence"][0]["artifact"]["sha256"] in text
     assert str(source) not in text
-    for option, count in (("--disposition", 2), ("--remediation-plan", 2), ("--retest", 4)):
+    for option, count in (("--disposition", 2), ("--remediation-plan", 2), ("--retest", 4), ("--severity", 2)):
         with pytest.raises(SystemExit) as error:
             finding_report.main(["--assets", str(source), option, *[str(source)] * count])
         assert error.value.code == 2
