@@ -95,6 +95,15 @@ def _pairs(pairs):
     return result
 
 
+def _parse_integer(token):
+    # Every public integer fits in 20 decimal digits (the largest is uint64).
+    # Keep wider tokens out of range without invoking Python's configurable
+    # conversion limit. The field or shape validator still selects the error.
+    if len(token.removeprefix('-')) > 20:
+        return -(10 ** 20) if token.startswith('-') else 10 ** 20
+    return int(token)
+
+
 def _reject_number(_value):
     raise ResultCodecError('invalid_value')
 
@@ -111,7 +120,7 @@ def decode_public_result(frame: bytes, expected_operation_id: str) -> dict:
     # Raise outside the handler so raw JSONDecodeError details are not chained.
     malformed = False
     try:
-        value = json.loads(text, object_pairs_hook=_pairs,
+        value = json.loads(text, object_pairs_hook=_pairs, parse_int=_parse_integer,
                            parse_float=_reject_number, parse_constant=_reject_number)
     except json.JSONDecodeError:
         malformed = True
@@ -228,7 +237,7 @@ def decode_public_roe(frame: bytes, expected_engagement_id: str) -> dict:
     _depth(text, contract.ROE_MAX_DEPTH)
     malformed = False
     try:
-        value = json.loads(text, object_pairs_hook=_pairs,
+        value = json.loads(text, object_pairs_hook=_pairs, parse_int=_parse_integer,
                            parse_float=_reject_number, parse_constant=_reject_number)
     except json.JSONDecodeError:
         malformed = True
@@ -349,7 +358,7 @@ def decode_public_lease(frame: bytes, expected_engagement_id: str,
     _depth(text, contract.LEASE_MAX_DEPTH)
     malformed = False
     try:
-        value = json.loads(text, object_pairs_hook=_pairs,
+        value = json.loads(text, object_pairs_hook=_pairs, parse_int=_parse_integer,
                            parse_float=_reject_number, parse_constant=_reject_number)
     except json.JSONDecodeError:
         malformed = True
@@ -509,7 +518,7 @@ def decode_public_event(frame: bytes, expected_engagement_id: str,
     _depth(text, contract.EVENT_MAX_DEPTH)
     malformed = False
     try:
-        value = json.loads(text, object_pairs_hook=_pairs,
+        value = json.loads(text, object_pairs_hook=_pairs, parse_int=_parse_integer,
                            parse_float=_reject_number, parse_constant=_reject_number)
     except json.JSONDecodeError:
         malformed = True
@@ -615,7 +624,7 @@ def decode_observation_record(frame: bytes, expected_engagement_id: str,
     _depth(text, contract.OBSERVATION_MAX_DEPTH)
     malformed = False
     try:
-        value = json.loads(text, object_pairs_hook=_pairs,
+        value = json.loads(text, object_pairs_hook=_pairs, parse_int=_parse_integer,
                            parse_float=_reject_number, parse_constant=_reject_number)
     except json.JSONDecodeError:
         malformed = True
@@ -708,7 +717,7 @@ def decode_custody_receipt_record(frame: bytes, expected_subject_owner_id: str,
     _depth(text, contract.CUSTODY_RECEIPT_MAX_DEPTH)
     malformed = False
     try:
-        value = json.loads(text, object_pairs_hook=_pairs,
+        value = json.loads(text, object_pairs_hook=_pairs, parse_int=_parse_integer,
                            parse_float=_reject_number, parse_constant=_reject_number)
     except json.JSONDecodeError:
         malformed = True
@@ -787,7 +796,7 @@ def decode_descriptor_receipt_record(frame: bytes, expected_subject_owner_id: st
     _depth(text, contract.DESCRIPTOR_RECEIPT_MAX_DEPTH)
     malformed = False
     try:
-        value = json.loads(text, object_pairs_hook=_pairs,
+        value = json.loads(text, object_pairs_hook=_pairs, parse_int=_parse_integer,
                            parse_float=_reject_number, parse_constant=_reject_number)
     except json.JSONDecodeError:
         malformed = True
@@ -869,7 +878,7 @@ def decode_process_receipt_record(frame: bytes, expected_subject_owner_id: str,
     _depth(text, contract.PROCESS_RECEIPT_MAX_DEPTH)
     malformed = False
     try:
-        value = json.loads(text, object_pairs_hook=_pairs,
+        value = json.loads(text, object_pairs_hook=_pairs, parse_int=_parse_integer,
                            parse_float=_reject_number, parse_constant=_reject_number)
     except json.JSONDecodeError:
         malformed = True
@@ -950,7 +959,7 @@ def decode_termination_receipt_record(frame: bytes, expected_subject_owner_id: s
     _depth(text, contract.TERMINATION_RECEIPT_MAX_DEPTH)
     malformed = False
     try:
-        value = json.loads(text, object_pairs_hook=_pairs,
+        value = json.loads(text, object_pairs_hook=_pairs, parse_int=_parse_integer,
                            parse_float=_reject_number, parse_constant=_reject_number)
     except json.JSONDecodeError:
         malformed = True
@@ -1044,7 +1053,7 @@ def decode_graph_closure_receipt_record(frame: bytes, expected_subject_owner_id:
     _depth(text, contract.GRAPH_CLOSURE_RECEIPT_MAX_DEPTH)
     malformed = False
     try:
-        value = json.loads(text, object_pairs_hook=_pairs,
+        value = json.loads(text, object_pairs_hook=_pairs, parse_int=_parse_integer,
                            parse_float=_reject_number, parse_constant=_reject_number)
     except json.JSONDecodeError:
         malformed = True
@@ -1131,7 +1140,7 @@ def decode_recovery_closure_binding_record(frame: bytes, expected_subject_owner_
     _depth(text, contract.RECOVERY_BINDING_MAX_DEPTH)
     malformed = False
     try:
-        value = json.loads(text, object_pairs_hook=_pairs,
+        value = json.loads(text, object_pairs_hook=_pairs, parse_int=_parse_integer,
                            parse_float=_reject_number, parse_constant=_reject_number)
     except json.JSONDecodeError:
         malformed = True
@@ -1215,7 +1224,7 @@ def decode_recovery_lifecycle_record(frame: bytes, expected_subject_owner_id: st
     _depth(text, contract.RECOVERY_LIFECYCLE_MAX_DEPTH)
     malformed = False
     try:
-        value = json.loads(text, object_pairs_hook=_pairs,
+        value = json.loads(text, object_pairs_hook=_pairs, parse_int=_parse_integer,
                            parse_float=_reject_number, parse_constant=_reject_number)
     except json.JSONDecodeError:
         malformed = True
@@ -1298,7 +1307,7 @@ def decode_recovery_prepared_receipt_record(frame: bytes, expected_subject_owner
     _depth(text, contract.RECOVERY_PREPARED_MAX_DEPTH)
     malformed = False
     try:
-        value = json.loads(text, object_pairs_hook=_pairs,
+        value = json.loads(text, object_pairs_hook=_pairs, parse_int=_parse_integer,
                            parse_float=_reject_number, parse_constant=_reject_number)
     except json.JSONDecodeError:
         malformed = True
@@ -1379,7 +1388,7 @@ def decode_recovery_activate_receipt_record(frame: bytes, expected_subject_owner
     _depth(text, contract.RECOVERY_ACTIVATE_MAX_DEPTH)
     malformed = False
     try:
-        value = json.loads(text, object_pairs_hook=_pairs,
+        value = json.loads(text, object_pairs_hook=_pairs, parse_int=_parse_integer,
                            parse_float=_reject_number, parse_constant=_reject_number)
     except json.JSONDecodeError:
         malformed = True
@@ -1460,7 +1469,7 @@ def decode_recovery_challenge_receipt_record(frame: bytes, expected_subject_owne
     _depth(text, contract.RECOVERY_CHALLENGE_MAX_DEPTH)
     malformed = False
     try:
-        value = json.loads(text, object_pairs_hook=_pairs,
+        value = json.loads(text, object_pairs_hook=_pairs, parse_int=_parse_integer,
                            parse_float=_reject_number, parse_constant=_reject_number)
     except json.JSONDecodeError:
         malformed = True
@@ -1558,7 +1567,7 @@ def decode_recovery_response_receipt_record(frame: bytes, expected_subject_owner
     _depth(text, contract.RECOVERY_RESPONSE_MAX_DEPTH)
     malformed = False
     try:
-        value = json.loads(text, object_pairs_hook=_pairs,
+        value = json.loads(text, object_pairs_hook=_pairs, parse_int=_parse_integer,
                            parse_float=_reject_number, parse_constant=_reject_number)
     except json.JSONDecodeError:
         malformed = True
@@ -1645,7 +1654,7 @@ def decode_recovery_refused_receipt_record(frame: bytes, expected_subject_owner_
     _depth(text, contract.RECOVERY_REFUSED_MAX_DEPTH)
     malformed = False
     try:
-        value = json.loads(text, object_pairs_hook=_pairs,
+        value = json.loads(text, object_pairs_hook=_pairs, parse_int=_parse_integer,
                            parse_float=_reject_number, parse_constant=_reject_number)
     except json.JSONDecodeError:
         malformed = True
@@ -1733,7 +1742,7 @@ def decode_recovery_fixed_failure_receipt_record(frame: bytes, expected_subject_
     _depth(text, contract.RECOVERY_FIXED_FAILURE_MAX_DEPTH)
     malformed = False
     try:
-        value = json.loads(text, object_pairs_hook=_pairs,
+        value = json.loads(text, object_pairs_hook=_pairs, parse_int=_parse_integer,
                            parse_float=_reject_number, parse_constant=_reject_number)
     except json.JSONDecodeError:
         malformed = True
@@ -1824,7 +1833,7 @@ def decode_progress_record(frame: bytes, expected_owner_id: str, expected_operat
     _depth(text, contract.PROGRESS_MAX_DEPTH)
     malformed = False
     try:
-        value = json.loads(text, object_pairs_hook=_pairs,
+        value = json.loads(text, object_pairs_hook=_pairs, parse_int=_parse_integer,
                            parse_float=_reject_number, parse_constant=_reject_number)
     except json.JSONDecodeError:
         malformed = True
@@ -1906,7 +1915,7 @@ def decode_public_binding_record(frame: bytes, expected_subject_id: str, expecte
     _depth(text, contract.PUBLIC_BINDING_MAX_DEPTH)
     malformed = False
     try:
-        value = json.loads(text, object_pairs_hook=_pairs,
+        value = json.loads(text, object_pairs_hook=_pairs, parse_int=_parse_integer,
                            parse_float=_reject_number, parse_constant=_reject_number)
     except json.JSONDecodeError:
         malformed = True
@@ -1986,7 +1995,7 @@ def decode_lookup_observed_record(frame: bytes, expected_owner_id: str,
     _depth(text, contract.LOOKUP_OBSERVED_MAX_DEPTH)
     malformed = False
     try:
-        value = json.loads(text, object_pairs_hook=_pairs,
+        value = json.loads(text, object_pairs_hook=_pairs, parse_int=_parse_integer,
                            parse_float=_reject_number, parse_constant=_reject_number)
     except json.JSONDecodeError:
         malformed = True
@@ -2071,7 +2080,7 @@ def decode_transaction_result(frame: bytes, expected_call_id: str) -> dict:
     _depth(text, contract.TRANSACTION_RESULT_MAX_DEPTH)
     malformed = False
     try:
-        value = json.loads(text, object_pairs_hook=_pairs,
+        value = json.loads(text, object_pairs_hook=_pairs, parse_int=_parse_integer,
                            parse_float=_reject_number, parse_constant=_reject_number)
     except json.JSONDecodeError:
         malformed = True
@@ -2175,7 +2184,7 @@ def decode_transaction_witness_record(frame: bytes, expected_writer_id: str,
     _depth(text, contract.TRANSACTION_WITNESS_MAX_DEPTH)
     malformed = False
     try:
-        value = json.loads(text, object_pairs_hook=_pairs,
+        value = json.loads(text, object_pairs_hook=_pairs, parse_int=_parse_integer,
                            parse_float=_reject_number, parse_constant=_reject_number)
     except json.JSONDecodeError:
         malformed = True
@@ -2247,7 +2256,7 @@ def decode_case_context_record(frame: bytes, expected_case_id: str,
     _depth(text, contract.CASE_CONTEXT_MAX_DEPTH)
     malformed = False
     try:
-        value = json.loads(text, object_pairs_hook=_pairs,
+        value = json.loads(text, object_pairs_hook=_pairs, parse_int=_parse_integer,
                            parse_float=_reject_number, parse_constant=_reject_number)
     except json.JSONDecodeError:
         malformed = True
@@ -2336,7 +2345,7 @@ def decode_reader_receipt_record(frame: bytes, expected_bundle_id: str | None) -
     _depth(text, contract.READER_RECEIPT_MAX_DEPTH)
     malformed = False
     try:
-        value = json.loads(text, object_pairs_hook=_pairs,
+        value = json.loads(text, object_pairs_hook=_pairs, parse_int=_parse_integer,
                            parse_float=_reject_number, parse_constant=_reject_number)
     except json.JSONDecodeError:
         malformed = True
@@ -2421,7 +2430,7 @@ def decode_public_manifest_record(frame: bytes, expected_bundle_id: str) -> dict
     _depth(text, contract.PUBLIC_MANIFEST_MAX_DEPTH)
     malformed = False
     try:
-        value = json.loads(text, object_pairs_hook=_pairs,
+        value = json.loads(text, object_pairs_hook=_pairs, parse_int=_parse_integer,
                            parse_float=_reject_number, parse_constant=_reject_number)
     except json.JSONDecodeError:
         malformed = True

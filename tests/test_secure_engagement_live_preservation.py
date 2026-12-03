@@ -539,14 +539,14 @@ def test_exact_accepted_source_and_change_allowlist():
     s43_codec_files = {
         'recon_cockpit_synthetic/__init__.py': 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
         'recon_cockpit_synthetic/contract.py': 'c2864df6eb91c56d85851af35eb9ddca036144cff1fd5063265250d2d1e3823a',
-        'recon_cockpit_synthetic/codec.py': '7f796072b91ba060b44399b84711e0ab2f018a742c1a811e39cf899187983073',
-        'tests/test_secure_synthetic_custody_contract.py': '0ad39c7daff2dc6c50ebd01f522b0f39ffc480bb7ad9584877b34acff3e5e595',
+        'recon_cockpit_synthetic/codec.py': 'ea368f78d03f5ae5ffdf9cf1bdfc93b36eab98156c0126e4cf6c508ffdf2777a',
+        'tests/test_secure_synthetic_custody_contract.py': '3db972f5d6cb614c9f86f0d2a0451f8b3fdc602314bb34611e5b0b760d9daf63',
     }
     s43_codec_imports = {
         'recon_cockpit_synthetic/__init__.py': set(),
         'recon_cockpit_synthetic/contract.py': set(),
         'recon_cockpit_synthetic/codec.py': {'datetime', 'hashlib', 'json', 're', 'recon_cockpit_synthetic.contract'},
-        'tests/test_secure_synthetic_custody_contract.py': {'json', 'pytest', 'recon_cockpit_synthetic.codec'},
+        'tests/test_secure_synthetic_custody_contract.py': {'json', 'sys', 'pytest', 'recon_cockpit_synthetic.codec'},
     }
     forbidden = {'__import__', 'eval', 'exec', 'compile', 'globals', 'locals',
                  'vars', 'getattr', 'setattr', 'delattr', 'open', 'input'}
