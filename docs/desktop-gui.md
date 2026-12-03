@@ -100,16 +100,27 @@ also identify the fixture instance and give its last acknowledged connection and
 request counts. Other supported sources indicate when the instance identity is
 unavailable. Assessments can share an endpoint while referring to separate
 fixture instances. Choose **Generate report** to return to findings for the same
-directories and attached retests.
+directories, reviews and retests.
+
+To include a saved analyst review, highlight its assessment directory. Under
+**Review type**, choose **Severity**, **Disposition** or **Remediation plan**.
+Choose **Attach file…** and select the corresponding private review file.
+The attached list shows each file and its source directory. **Generate report**
+reopens the files and checks their type and source before showing their values.
+On copies of the same finding, different recorded choices appear together as a
+disagreement. **Undetermined** is an explicit fixture severity judgment.
+Select an attachment and choose **Remove review** to drop it from the report.
+To create these records, use the [finding review commands](finding-disposition.md).
 
 To view a previously designated retest, add its two assessment directories.
 Choose the original directory under **Baseline** and the later directory under
 **Follow-up**. Choose **Attach records…**, then select the saved designation
 file followed by its completion file. Cancelling either chooser keeps the
-current report and selection. Repeat for up to 16 pairs, then choose
+current report and selection. Reviews and retests share a 32-file limit. Each
+review uses one file and each retest uses two. Choose
 **Generate report** to verify the links and show each follow-up's recorded
 outcome, reason and evidence. Use **Remove link** to drop a selected pair.
-Removing a directory also drops every pair that uses it.
+Removing a directory also drops every review and retest that uses it.
 
 The report counts selected directories, unique source reports and validated
 findings separately. For example, selecting an assessment and an identical
@@ -120,8 +131,9 @@ session IDs and the ordered evidence references to distinguish them.
 Changing the selection clears the displayed report. If generation fails, the
 page asks you to check that the selected directories are distinct, complete,
 private assessment records. For a retest, check that both files match the
-chosen baseline and follow-up. To include a separately recorded analyst decision with a report,
-use the [saved finding report command](finding-report.md).
+chosen baseline and follow-up. For a review, check the selected record type and
+source assessment. The [saved finding report command](finding-report.md) also
+accepts these files.
 
 ## Current boundary
 

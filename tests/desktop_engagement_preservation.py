@@ -484,3 +484,122 @@ SAVED_ASSET_RECIPES = {
         ),
     ),
 }
+
+
+# Restore the saved review attachments before the existing asset and retest layers.
+SAVED_REVIEW_RECIPES = {
+    'docs/desktop-gui.md': (
+        (11476, '0636d0f713365c4bf93ef3397ac97655a44fd5804106a2cb16871757e3c6892d', 'e1a244fb98c98f8b0ef61f99467f0a761f92936e'),
+        (12283, 'afbbf5b364bcbe41206a71383ad2b4f940b0585a9ca70b5734f684cfd56fa3c1', 'c4d10ba90f777c453b5b25c4612d55a6e6edbd94'),
+        (
+            (101, 114,
+             'fixture instances. Choose **Generate report** to return to findings for the same\n'
+             'directories and attached retests.\n'
+             '\n'),
+            (117, 124,
+             'file followed by its completion file. Cancelling either chooser keeps the\n'
+             'current report and selection. Repeat for up to 16 pairs, then choose\n'
+             "**Generate report** to verify the links and show each follow-up's recorded\n"
+             'outcome, reason and evidence. Use **Remove link** to drop a selected pair.\n'
+             'Removing a directory also drops every pair that uses it.\n'
+             '\n'),
+            (132, 137,
+             'private assessment records. For a retest, check that both files match the\n'
+             'chosen baseline and follow-up. To include a separately recorded analyst decision with a report,\n'
+             'use the [saved finding report command](finding-report.md).\n'
+             '\n'),
+        ),
+    ),
+    'recon_cockpit/gui/controller.py': (
+        (20222, 'd73d70d9e6609c5861a3a54ee02f64c0a1056a5a7e462027f7b0191f08388914', 'd6638d4b9e00798d404a9abbc4db993b6e7e78c7'),
+        (22209, 'f1af099a5f437f65363ce2e13dc580a631df2158582ae6283fbc662255067baa', '1bc0eeeffcc8909b91c2ed4cce45754ddc24fbd3'),
+        (
+            (30, 40,
+             '}\n'
+             '\n'
+             '\n'
+             'def read_scope_file(path):\n'),
+            (60, 65,
+             '        self._finding_sources = ()\n'
+             '        self._finding_retests = ()\n'
+             '        self._finding_report = None\n'
+             '        self._finding_notice = "Choose saved assessment directories."\n'),
+            (84, 89,
+             '            "finding_sources": self._finding_sources, "finding_report": self._finding_report,\n'
+             '            "finding_retests": self._finding_retests,\n'
+             '            "finding_notice": self._finding_notice,\n'
+             '            "error": self._error, "busy": self._busy, "closing": self._closing,\n'),
+            (172, 177,
+             '            self._finding_retests = tuple(link for link in self._finding_retests\n'
+             '                                          if link[0] in sources and link[1] in sources)\n'
+             '            self._finding_selection_changed()\n'
+             '\n'),
+            (179, 207,
+             '        self._finding_notice = ("Generate a report for the selected directories." if self._finding_sources\n'
+             '                                else "Choose saved assessment directories.")\n'
+             '\n'
+             '    def add_finding_retest(self, baseline, follow_up, designation, completion):\n'),
+            (213, 219,
+             '        if link in self._finding_retests:\n'
+             '            raise ValueError("This retest is already attached.")\n'
+             '        if len(self._finding_retests) >= MAX_SELECTIONS // 2:\n'
+             '            raise ValueError(f"Attach up to {MAX_SELECTIONS // 2} retests.")\n'
+             '        self._finding_retests += (link,)\n'
+             '        self._finding_selection_changed()\n'),
+            (227, 241,
+             '    def generate_finding_report(self):\n'
+             '        retests = self._finding_retests\n'
+             '        failure = ("Could not build the report. Check that the selected directories are distinct, complete, "\n'
+             '                   "private assessment records.")\n'
+             '        if retests:\n'
+             '            failure += " Check that each private designation and completion matches its baseline and follow-up."\n'
+             '        self._start_saved_report("finding_report", lambda sources: consolidate(sources, retests=retests), failure)\n'
+             '\n'
+             '    def generate_asset_report(self):\n'),
+        ),
+    ),
+    'recon_cockpit/gui/window.py': (
+        (56979, 'fffcbcb4d48887988a94769fcb05da7a3befc1ec77a7b8e69a6bf3bf4aa010a5', 'd68a3fa78f1bf70ea7b79615ab752f7f53e45e23'),
+        (60507, 'd323a066da41f16d73d9d98e8521e3525489a3816c245508df7da44bfb8a878f', '520bee18909a5d93aa0f7df999570e4323cd8c6c'),
+        (
+            (12, 15,
+             'from ..finding_report import MAX_SELECTIONS\n'
+             'from .presentation import safe_text\n'),
+            (35, 38,
+             '        self._retest_endpoints = (None, None)\n'
+             '        self.scope_fields = {name: tk.StringVar(root) for name in self.FIELD_NAMES}\n'),
+            (408, 411,
+             '        page.grid_columnconfigure(0, weight=1)\n'
+             '        page.grid_rowconfigure(4, weight=1)\n'
+             '        self._heading(page, "Historical findings", "Combine saved assessments into a read-only report.").grid(\n'),
+            (423, 428,
+             '        box.grid(row=3, column=0, sticky="ew", pady=(0, 10))\n'
+             '        card = self._card(page, "Saved report")\n'
+             '        card.grid(row=4, column=0, sticky="nsew")\n'
+             '        card.grid_rowconfigure(1, weight=1)\n'),
+            (431, 449,
+             '        frame.grid(row=1, column=0, sticky="nsew")\n'
+             '        self._shown_sources = self._shown_retests = self._shown_finding = None\n'
+             '\n'),
+            (501, 514,
+             '        baseline, follow_up = self._retest_endpoints\n'
+             '        room = 2 * len(snapshot["finding_retests"]) < MAX_SELECTIONS\n'
+             '        for editor in (self.finding_baseline, self.finding_follow_up):\n'
+             '            editor.configure(state="readonly" if idle and room else "disabled")\n'
+             '        for key, enabled in (("add_source", len(snapshot["finding_sources"]) < MAX_SELECTIONS),\n'
+             '                             ("remove_source", self.finding_list.curselection()),\n'
+             '                             ("attach_retest", room and baseline and follow_up and baseline != follow_up),\n'
+             '                             ("remove_retest", self.finding_retest_list.curselection()),\n'
+             '                             ("generate_report", snapshot["finding_sources"]),\n'),
+            (537, 543,
+             '                self.retest_form.grid_remove()\n'
+             '        retests = snapshot["finding_retests"]\n'),
+            (553, 567,
+             '                self.retest_links.grid_remove()\n'
+             '        text = snapshot["finding_report"] or ""\n'),
+            (611, 641,
+             '        self.finding_retest_list.see("end")\n'
+             '\n'),
+        ),
+    ),
+}

@@ -11,6 +11,7 @@ import tkinter as tk
 from tkinter import filedialog, font, ttk
 
 from ..finding_report import MAX_SELECTIONS
+from .controller import FINDING_REVIEW_ARGUMENTS
 from .presentation import safe_text
 from .themes import palette
 
@@ -33,6 +34,7 @@ class CockpitWindow:
         self._selected = None
         self._last_scope = None
         self._retest_endpoints = (None, None)
+        self._review_kind = tk.StringVar(root, "Severity")
         self.scope_fields = {name: tk.StringVar(root) for name in self.FIELD_NAMES}
         self.status_var = tk.StringVar(root, "Ready")
         self.error_var = tk.StringVar(root, "")
@@ -405,7 +407,7 @@ class CockpitWindow:
 
     def _build_findings(self, page):
         page.grid_columnconfigure(0, weight=1)
-        page.grid_rowconfigure(4, weight=1)
+        page.grid_rowconfigure(5, weight=1)
         self._heading(page, "Historical findings", "Combine saved assessments into a read-only report.").grid(
             row=0, column=0, sticky="w", pady=(0, 10))
         actions = self._frame(page, color=self.colors["background"])
@@ -420,14 +422,30 @@ class CockpitWindow:
         self._build_finding_retests(page)
         box, self.finding_list = self._finding_path_list(page, height=3)
         box.grid(row=3, column=0, sticky="ew", pady=(0, 10))
+        self._build_finding_reviews(page)
         card = self._card(page, "Saved report")
-        card.grid(row=4, column=0, sticky="nsew")
+        card.grid(row=5, column=0, sticky="nsew")
         card.grid_rowconfigure(1, weight=1)
         frame, self.finding_text = self._text(card, height=8, mono=True)
         self.finding_text.configure(takefocus=True, highlightthickness=2, highlightcolor=self.colors["text"],
                                     highlightbackground=self.colors["surface"])
         frame.grid(row=1, column=0, sticky="nsew")
-        self._shown_sources = self._shown_retests = self._shown_finding = None
+        self._shown_sources = self._shown_retests = self._shown_reviews = self._shown_finding = None
+
+    def _build_finding_reviews(self, page):
+        form = self.review_form = self._frame(page, border=True)
+        form.grid(row=4, column=0, sticky="ew", pady=(0, 8))
+        form.grid_columnconfigure(3, weight=1)
+        self._label(form, "Review type").grid(row=0, column=0, padx=(8, 4))
+        self.review_kind = ttk.Combobox(form, width=15, style="Retest.TCombobox", state="readonly",
+                                        values=tuple(FINDING_REVIEW_ARGUMENTS), textvariable=self._review_kind)
+        self.review_kind.grid(row=0, column=1, sticky="w")
+        self.buttons["attach_review"] = self._button(form, "Attach file…", self._attach_finding_review)
+        self.buttons["attach_review"].grid(row=0, column=2, padx=6, pady=4)
+        self.review_links, self.finding_review_list = self._finding_path_list(form, height=2)
+        self.review_links.grid(row=0, column=3, sticky="ew")
+        self.buttons["remove_review"] = self._button(form, "Remove review", self._remove_finding_review)
+        self.buttons["remove_review"].grid(row=0, column=4, padx=6)
 
     def _finding_path_list(self, parent, *, height):
         box = self._frame(parent, border=True)
@@ -482,13 +500,17 @@ class CockpitWindow:
             return
         idle = not snapshot["busy"] and not self._closing
         baseline, follow_up = self._retest_endpoints
-        room = 2 * len(snapshot["finding_retests"]) < MAX_SELECTIONS
+        free_slots = snapshot["finding_slots_left"]
+        can_attach_review = free_slots >= 1 and self.finding_list.curselection()
+        self.review_kind.configure(state="readonly" if idle and can_attach_review else "disabled")
         for editor in (self.finding_baseline, self.finding_follow_up):
-            editor.configure(state="readonly" if idle and room else "disabled")
+            editor.configure(state="readonly" if idle and free_slots >= 2 else "disabled")
         for key, enabled in (("add_source", len(snapshot["finding_sources"]) < MAX_SELECTIONS),
                              ("remove_source", self.finding_list.curselection()),
-                             ("attach_retest", room and baseline and follow_up and baseline != follow_up),
+                             ("attach_retest", free_slots >= 2 and baseline and follow_up and baseline != follow_up),
                              ("remove_retest", self.finding_retest_list.curselection()),
+                             ("attach_review", can_attach_review),
+                             ("remove_review", self.finding_review_list.curselection()),
                              ("generate_report", snapshot["finding_sources"]),
                              ("generate_assets", snapshot["finding_sources"])):
             self.buttons[key].configure(state="normal" if idle and enabled else "disabled")
@@ -514,6 +536,10 @@ class CockpitWindow:
                 self.retest_form.grid()
             else:
                 self.retest_form.grid_remove()
+            if sources:
+                self.review_form.grid()
+            else:
+                self.review_form.grid_remove()
         retests = snapshot["finding_retests"]
         if sources_changed or self._shown_retests != retests:
             self.finding_retest_list.delete(0, "end")
@@ -526,6 +552,18 @@ class CockpitWindow:
                 self.retest_links.grid()
             else:
                 self.retest_links.grid_remove()
+        reviews = snapshot["finding_reviews"]
+        if sources_changed or self._shown_reviews != reviews:
+            self.finding_review_list.delete(0, "end")
+            for source, kind, path in reviews:
+                self.finding_review_list.insert("end", f"{kind} · {safe_text(str(path), 4096)}"
+                                                       f" · {safe_text(str(source), 4096)}")
+            self._shown_reviews = reviews
+            for widget in (self.review_links, self.buttons["remove_review"]):
+                if reviews:
+                    widget.grid()
+                else:
+                    widget.grid_remove()
         text = snapshot["finding_report"] or ""
         if self._shown_finding != text:
             self._set_text(self.finding_text, text)
@@ -572,6 +610,34 @@ class CockpitWindow:
             return
         self.refresh()
         self.finding_retest_list.see("end")
+
+    def _attach_finding_review(self):
+        state = self.controller.snapshot()
+        selection = self.finding_list.curselection()
+        if self._closing or state["busy"] or not selection:
+            return
+        source = state["finding_sources"][selection[0]]
+        kind = self._review_kind.get()
+        path = filedialog.askopenfilename(parent=self.root, title=f"Choose saved {kind.lower()} record")
+        if not path or self._closing:
+            return
+        try:
+            self.controller.add_finding_review(source, kind, path)
+        except ValueError as error:
+            self.error_var.set(safe_text(str(error)))
+            return
+        self.refresh()
+        self.finding_review_list.see("end")
+
+    def _remove_finding_review(self):
+        selected = self.finding_review_list.curselection()
+        if selected and not self._closing and not self.controller.snapshot()["busy"]:
+            self.controller.remove_finding_review(selected[0])
+            self.refresh()
+            if self.finding_review_list.size():
+                self.finding_review_list.focus_set()
+            else:
+                self.finding_list.focus_set()
 
     def _remove_finding_retest(self):
         selected = self.finding_retest_list.curselection()
