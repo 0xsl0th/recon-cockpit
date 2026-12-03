@@ -1,0 +1,16 @@
+# Record an analyst disposition
+
+Use this offline command with a saved, validated owned R2 case A assessment. The original finding stays pending in its evidence bundle. Your separate record identifies the assessment and session, the digest of the inspected report, and both supporting execution, observation and artifact references.
+
+Choose a new filename in an existing private directory you own (mode 0700), outside the assessment bundle and any engagement store. Run the command from the checkout or its installed Python environment. In this example the analyst has decided the finding needs more evidence.
+
+```sh
+python -m recon_cockpit.finding_disposition record /path/to/assessment /path/to/private-reviews/decision.json --decision needs_more_evidence
+python -m recon_cockpit.finding_disposition inspect /path/to/assessment /path/to/private-reviews/decision.json
+```
+
+Choose `confirmed` to accept the finding for this fixture, `disputed` to disagree with it, or `needs_more_evidence` to defer judgment. Recording creates a new mode-0600 file. Inspection replays the source and checks the complete record. Both commands print the matched JSON on success and return a nonzero status on refusal. An existing filename is preserved. If a write fails, keep the failed file and use a new filename for a later decision. A later successful inspection establishes current content consistency.
+
+Read `validation_status` and `source_review_status` as properties of the original report. Read `analyst_disposition` as the choice supplied when creating the external record. The report digest covers the canonical JSON values from the same replay that supplied the finding. Formatting alone can change a stored file's exact bytes while preserving those values.
+
+This is a local record for one synthetic finding. Anyone able to rewrite the private data coherently can change the recorded decision. Reviewer identity, real-world severity, remediation completion, retest and permission to act require separate evidence.
