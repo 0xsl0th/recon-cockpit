@@ -473,16 +473,24 @@ def test_findings_page_selects_displays_and_clears_full_report(tmp_path, monkeyp
                 root.update()
             assert shown() == expected and window.finding_list.get(0) == str(source)
             assert window.finding_text["state"] == "disabled"
-            window.finding_text.focus_force()
+            window.finding_list.focus_force()
+            root.update()
+            assert root.focus_get() == window.finding_list
+            window.finding_list.event_generate("<Tab>")
             root.update()
             assert root.focus_get() == window.finding_text
+            assert int(window.finding_text["highlightthickness"]) == 2
+            assert window.finding_text["highlightcolor"] == window.colors["text"]
+            assert window.finding_text["highlightbackground"] == window.colors["surface"]
             window.finding_text.tag_add("sel", "1.0", "1.end")
             assert window.finding_text.get("sel.first", "sel.last") == expected.splitlines()[0]
             window.finding_text.yview_moveto(1)
             assert window.finding_text.yview()[1] == 1
+            successor = window.finding_text.tk_focusNext()
             window.finding_text.event_generate("<Tab>")
             root.update()
-            assert root.focus_get() != window.finding_text
+            assert root.focus_get() == successor != window.finding_text
+            assert shown() == expected
         press(window.buttons["add_source"], lambda: len(chosen) == 4)
         assert shown() == ""
         press(window.buttons["generate_report"], lambda: "Could not build" in window.status_var.get())

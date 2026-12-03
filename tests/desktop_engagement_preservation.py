@@ -294,3 +294,16 @@ DESKTOP_FINDINGS_GUIDE = (
          '## Current boundary\n'),
     ),
 )
+
+
+# Restore the Findings viewer before the earlier desktop recipes.
+FINDINGS_FOCUS = (
+    (51068, 'cb132684641fa9e1b210ed333d0e8943dc6937c2b8341037a8b60cfd03479d59', 'b005f226abe9d27a45fb34ad3de092859ccb0f1d'),
+    (51206, 'ef425464053c2243bc05c7c1068b7acdeb932a12117f9be78d42ce91b4588782', '4eea20c02c0b83b2cb332ab904f5530efefe170a'),
+    (
+        (433, 437,
+         '        frame, self.finding_text = self._text(card, height=8, mono=True)\n'
+         '        self.finding_text.configure(takefocus=True)\n'
+         '        frame.grid(row=1, column=0, sticky="nsew")\n'),
+    ),
+)

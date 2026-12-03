@@ -432,7 +432,8 @@ class CockpitWindow:
         card.grid(row=3, column=0, sticky="nsew")
         card.grid_rowconfigure(1, weight=1)
         frame, self.finding_text = self._text(card, height=8, mono=True)
-        self.finding_text.configure(takefocus=True)
+        self.finding_text.configure(takefocus=True, highlightthickness=2, highlightcolor=self.colors["text"],
+                                    highlightbackground=self.colors["surface"])
         frame.grid(row=1, column=0, sticky="nsew")
         self._shown_sources = self._shown_finding = None
 
