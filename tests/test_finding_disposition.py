@@ -329,3 +329,69 @@ def test_remediation_plan_cli(sample):
     assert created.returncode == opened.returncode == 0 and created.stderr == opened.stderr == b""
     assert created.stdout == opened.stdout == path.read_bytes() + b"\n"
     assert json.loads(opened.stdout)["remediation_plan"] == "deferred"
+
+
+@pytest.mark.parametrize("severity", ["undetermined", "informational", "low", "medium", "high", "critical"])
+def test_severity_cli_and_api_bind_each_explicit_judgment(sample, severity):
+    source, report, path = sample
+    before = source_state(source)
+    command = [sys.executable, "-m", "recon_cockpit.finding_disposition"]
+    created = subprocess.run([*command, "record-severity", source, path, "--severity", severity],
+                             capture_output=True, timeout=15)
+    opened = subprocess.run([*command, "inspect-severity", source, path], capture_output=True, timeout=15)
+    expected = {
+        "schema_version": "1", "kind": "finding_severity", "analyst_severity": severity,
+        "workflow": report["workflow"], "fixture_case": "a", "assessment_id": report["assessment_id"],
+        "session_id": report["session_id"], "source_report_sha256": hashlib.sha256(canonical(report)).hexdigest(),
+        "finding_title": report["finding"]["title"], "validation_status": "validated",
+        "source_review_status": "pending_operator_review", "evidence": report["finding"]["evidence"],
+    }
+    assert created.returncode == opened.returncode == 0 and created.stderr == opened.stderr == b""
+    assert created.stdout == opened.stdout == canonical(expected) + b"\n"
+    assert review.inspect_severity(source, path) == expected and path.read_bytes() == canonical(expected)
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    with pytest.raises(review.DispositionError, match="record_already_exists"):
+        review.record_severity(source, path, severity)
+    assert review.record_severity(source, path.with_name("second"), severity) == expected
+    assert source_state(source) == before
+
+
+def test_severity_rejects_foreign_sources_and_altered_records(sample, tmp_path):
+    source, report, path = sample
+    saved = review.record_severity(source, path, "undetermined")
+    other = tmp_path / "other"
+    assert complete(other)["finding"]["title"] == report["finding"]["title"]
+    with pytest.raises(review.DispositionError, match="invalid_or_mismatched_severity"):
+        review.inspect_severity(other, path)
+    for changes in ({"kind": "finding_remediation_plan"}, {"analyst_severity": "validated"},
+                    {"extra": 1}, {"evidence": saved["evidence"][::-1]}):
+        path.write_bytes(canonical({**saved, **changes}))
+        with pytest.raises(review.DispositionError, match="invalid_or_mismatched_severity"):
+            review.inspect_severity(source, path)
+    path.write_bytes(canonical(saved))
+    member = source / "report.json"
+    member.write_bytes(b"\n" + member.read_bytes())
+    assert review.inspect_severity(source, path) == saved
+    member.write_bytes(member.read_bytes().replace(b"pending_operator_review", b"altered_review"))
+    with pytest.raises(review.DispositionError):
+        review.inspect_severity(source, path)
+
+
+def test_severity_requires_an_eligible_source_external_file_and_explicit_choice(sample, tmp_path, capsys):
+    source, _, path = sample
+    for choice in (None, "", 3, "confirmed"):
+        with pytest.raises(review.DispositionError, match="invalid_severity_choice"):
+            review.record_severity(source, path, choice)
+    for args in ([], ["--severity", "private-marker"]):
+        with pytest.raises(SystemExit) as error:
+            review.main(["record-severity", str(source), str(path), *args])
+        assert error.value.code == 2
+        captured = capsys.readouterr()
+        assert not captured.out and captured.err == "invalid_disposition_arguments\n"
+    ineligible = tmp_path / "case-b"
+    complete(ineligible, case="b")
+    with pytest.raises(review.DispositionError, match="ineligible_finding"):
+        review.record_severity(ineligible, path, "medium")
+    with pytest.raises(review.DispositionError, match="external_record_required"):
+        review.record_severity(source, source / "severity.json", "medium")
+    assert not path.exists() and not (source / "severity.json").exists()

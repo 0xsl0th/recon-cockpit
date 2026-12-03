@@ -428,6 +428,83 @@ def test_findings_retest_selections_are_bounded_and_pruned(tmp_path, monkeypatch
     assert controller.snapshot()["finding_retests"] == ()
 
 
+def test_review_records_reopen_against_their_selected_source(tmp_path):
+    import shutil
+    from recon_cockpit import finding_disposition as review
+    from test_secure_assessment_evidence import complete
+
+    source, copy, other = (tmp_path / name for name in ("source", "copy", "other"))
+    complete(source)
+    complete(other)
+    shutil.copytree(source, copy)
+    low, high, decision, plan = (tmp_path / name for name in ("low", "high", "decision", "plan"))
+    review.record_severity(source, low, "undetermined")
+    review.record_severity(copy, high, "high")
+    review.record_disposition(source, decision, "disputed")
+    review.record_remediation_plan(source, plan, "deferred")
+    controller = desktop.DesktopController()
+    controller.set_finding_sources([source, copy, other])
+    for link in ((source, "Severity", low), (copy, "Severity", high),
+                 (source, "Disposition", decision), (source, "Remediation plan", plan)):
+        controller.add_finding_review(*link)
+    controller.generate_finding_report()
+    success = settle(controller)
+    expected = success["finding_report"]
+    assert "Recorded choices disagree (high, undetermined)" in expected
+    assert "| External analyst disposition | disputed |" in expected
+    assert "| External remediation plan | deferred |" in expected
+    for link in ((source, "Severity", low), (tmp_path, "Severity", high),
+                 (source, "unknown type", low), (source, "Severity", "")):
+        with pytest.raises(ValueError):
+            controller.add_finding_review(*link)
+    for index in (-1, 4, True):
+        with pytest.raises(ValueError):
+            controller.remove_finding_review(index)
+    assert controller.snapshot() == success
+
+    other_record = tmp_path / "other-record"
+    review.record_severity(other, other_record, "high")
+    high.write_bytes(other_record.read_bytes())
+    controller.generate_finding_report()
+    assert controller.snapshot()["finding_report"] is None
+    failed = settle(controller)
+    assert failed["finding_report"] is None and "record type" in failed["finding_notice"]
+    assert str(tmp_path) not in failed["finding_notice"]
+    controller.generate_asset_report()
+    assert settle(controller)["finding_notice"] == "Saved asset report ready."
+    controller.set_finding_sources([source, other])
+    assert len(controller.snapshot()["finding_reviews"]) == 3
+    controller.generate_finding_report()
+    assert "| Locally recorded analyst severity (fixture) | undetermined |" in settle(controller)["finding_report"]
+    controller.remove_finding_review(0)
+    assert controller.snapshot()["finding_report"] is None
+    controller.add_finding_review(source, "Severity", decision)
+    controller.generate_finding_report()
+    assert settle(controller)["finding_report"] is None
+
+
+def test_reviews_and_retests_share_one_attachment_limit(tmp_path):
+    controller = desktop.DesktopController()
+    source, follow = tmp_path / "source", tmp_path / "follow"
+    controller.set_finding_sources([source, follow])
+    for index in range(desktop.MAX_SELECTIONS - 1):
+        controller.add_finding_review(source, "Severity", tmp_path / str(index))
+    link = (source, follow, tmp_path / "designation", tmp_path / "completion")
+    with pytest.raises(ValueError, match="two"):
+        controller.add_finding_retest(*link)
+    controller.remove_finding_review(0)
+    controller.add_finding_retest(*link)
+    assert controller.snapshot()["finding_slots_left"] == 0
+    with pytest.raises(ValueError, match="32"):
+        controller.add_finding_review(follow, "Disposition", tmp_path / "decision")
+    controller.remove_finding_retest(0)
+    controller.add_finding_review(follow, "Disposition", tmp_path / "decision")
+    controller.add_finding_review(follow, "Remediation plan", tmp_path / "plan")
+    assert controller.snapshot()["finding_slots_left"] == 0
+    controller.set_finding_sources([follow])
+    assert controller.snapshot()["finding_slots_left"] == desktop.MAX_SELECTIONS - 2
+
+
 @pytest.mark.parametrize("kind", ["findings", "assets"])
 def test_findings_worker_start_failure_and_close(tmp_path, monkeypatch, kind):
     controller = desktop.DesktopController()
@@ -469,6 +546,10 @@ def test_findings_worker_start_failure_and_close(tmp_path, monkeypatch, kind):
             controller.add_finding_retest(*link)
         with pytest.raises(ValueError):
             controller.remove_finding_retest(0)
+        with pytest.raises(ValueError):
+            controller.add_finding_review(first, "Severity", tmp_path / "review")
+        with pytest.raises(ValueError):
+            controller.remove_finding_review(0)
         assert controller.close() is False
     finally:
         finish.set()
@@ -643,5 +724,112 @@ def test_findings_attach_and_remove_saved_retest(tmp_path, monkeypatch):
         assert shown() == "" and window.finding_retest_list.size() == 0
         window.buttons["generate_report"].invoke()
         pump(root, lambda: shown() == "ordinary report")
+    finally:
+        window.close()
+
+
+@pytest.mark.integration
+def test_saved_review_keyboard_attachment_and_mixed_report(tmp_path, monkeypatch):
+    if os.environ.get("RECON_GUI_INTEGRATION") != "1":
+        pytest.skip("requires an opted-in private Tk display")
+    import tkinter as tk
+    from uuid import uuid4
+    from recon_cockpit import finding_disposition as review, finding_retest
+    from recon_cockpit.gui import window as ui
+    from test_finding_retest import save_follow_up
+    from test_gui_desktop import pump
+
+    source, follow = (tmp_path / name / "assessment" for name in ("first", "second"))
+    for parent in (source.parent, follow.parent):
+        parent.mkdir(mode=0o700)
+    save_follow_up(source, str(uuid4()), "validated")
+    designation, completion = tmp_path / "designation", tmp_path / "completion"
+    session = str(uuid4())
+    finding_retest.designate_retest(source, designation, str(uuid4()), session)
+    save_follow_up(follow, session, "not_demonstrated")
+    finding_retest.record_retest(source, follow, designation, completion)
+    severity, decision = (parent / "review.json" for parent in (source.parent, follow.parent))
+    review.record_severity(source, severity, "high")
+    review.record_disposition(source, decision, "confirmed")
+
+    choices = iter(("", severity, severity, decision))
+    prompts = []
+
+    def choose(*, parent, title):
+        assert parent is root
+        prompts.append(title)
+        return next(choices)
+
+    monkeypatch.setattr(ui.filedialog, "askopenfilename", choose)
+    root = tk.Tk()
+    controller = desktop.DesktopController()
+    controller.set_finding_sources([source, follow])
+    controller.add_finding_retest(source, follow, designation, completion)
+    window = ui.CockpitWindow(root, controller)
+    try:
+        window.show_page("findings")
+        root.geometry("1120x720")
+        root.update()
+
+        def shown():
+            return window.finding_text.get("1.0", "end-1c")
+
+        def tab(start, end):
+            assert root.focus_get() == start
+            start.event_generate("<Tab>")
+            root.update()
+            assert root.focus_get() == end
+
+        def press(button, until):
+            button.focus_force()
+            root.update()
+            button.event_generate("<KeyPress-space>")
+            pump(root, until)
+
+        def select_source():
+            window.finding_list.focus_force()
+            root.update()
+            window.finding_list.event_generate("<Control-Home>")
+            root.update()
+            assert window.finding_list.curselection() == (0,)
+
+        press(window.buttons["generate_report"], lambda: "Locally designated follow-ups" in shown())
+        before = shown()
+        select_source()
+        tab(window.finding_list, window.review_kind)
+        tab(window.review_kind, window.buttons["attach_review"])
+        press(window.buttons["attach_review"], lambda: len(prompts) == 1)
+        assert shown() == before and not controller.snapshot()["finding_reviews"]
+        press(window.buttons["attach_review"], lambda: len(prompts) == 2)
+        assert not shown() and window.finding_review_list.size() == 1
+        press(window.buttons["generate_report"], lambda: "severity (fixture) | high" in shown())
+        before = shown()
+        press(window.buttons["attach_review"], lambda: len(prompts) == 3)
+        assert shown() == before and "already attached" in window.error_var.get()
+        window.review_kind.set("Disposition")
+        press(window.buttons["attach_review"], lambda: len(prompts) == 4)
+        assert prompts == ["Choose saved severity record"] * 3 + ["Choose saved disposition record"]
+        assert tuple(window.finding_review_list.get(0, "end")) == (
+            f"Severity · {severity} · {source}", f"Disposition · {decision} · {source}")
+        press(window.buttons["generate_report"], lambda: "analyst disposition | confirmed" in shown())
+        for theme in ("dark", "light"):
+            if window.theme != theme:
+                window.toggle_theme()
+                root.update()
+            assert "Locally designated follow-ups" in shown() and "severity (fixture) | high" in shown()
+            assert window.finding_retest_list.winfo_viewable() and window.finding_review_list.winfo_viewable()
+            assert window.finding_text.dlineinfo("1.0") and window.finding_text.winfo_height() >= 40
+            select_source()
+            tab(window.finding_list, window.review_kind)
+            tab(window.review_kind, window.buttons["attach_review"])
+            tab(window.buttons["attach_review"], window.finding_review_list)
+            window.finding_review_list.event_generate("<Control-Home>")
+            root.update()
+            tab(window.finding_review_list, window.buttons["remove_review"])
+            tab(window.buttons["remove_review"], window.finding_text)
+        press(window.buttons["remove_review"], lambda: window.finding_review_list.size() == 1)
+        assert not shown()
+        press(window.buttons["generate_report"], lambda: "analyst disposition | confirmed" in shown())
+        assert "severity (fixture)" not in shown()
     finally:
         window.close()

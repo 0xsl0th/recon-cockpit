@@ -1,4 +1,4 @@
-"""Record or inspect an analyst disposition or remediation plan for an owned R2 case A finding."""
+"""Record or inspect a local analyst choice for a saved owned R2 case A finding."""
 
 import argparse
 import hashlib
@@ -12,9 +12,11 @@ from .secure_agent.evidence import WORKFLOW, _encode, inspect_assessment
 
 DECISIONS = ("confirmed", "disputed", "needs_more_evidence")
 REMEDIATION_PLANS = ("planned", "deferred")
+SEVERITIES = ("undetermined", "informational", "low", "medium", "high", "critical")
 _RECORD_CHOICES = {
     "disposition": ("analyst_disposition", DECISIONS),
     "remediation_plan": ("remediation_plan", REMEDIATION_PLANS),
+    "severity": ("analyst_severity", SEVERITIES),
 }
 MAX_RECORD_BYTES = 4096
 
@@ -167,6 +169,16 @@ def inspect_remediation_plan(assessment, path):
     return _review_record(assessment, path, "remediation_plan", None)
 
 
+def record_severity(assessment, path, severity):
+    if type(severity) is not str or severity not in SEVERITIES:
+        raise DispositionError("invalid_severity_choice")
+    return _review_record(assessment, path, "severity", severity)
+
+
+def inspect_severity(assessment, path):
+    return _review_record(assessment, path, "severity", None)
+
+
 class _ArgumentParser(argparse.ArgumentParser):
     def error(self, message):
         self.exit(2, "invalid_disposition_arguments\n")
@@ -179,13 +191,17 @@ def main(argv=None):
     inspect = commands.add_parser("inspect", help="Check a saved decision against its original finding")
     plan = commands.add_parser("record-plan", help="Save a decision on the suggested remediation")
     inspect_plan = commands.add_parser("inspect-plan", help="Check a saved remediation plan against its finding")
+    severity = commands.add_parser("record-severity", help="Save an explicit severity judgment for this fixture")
+    inspect_rating = commands.add_parser("inspect-severity", help="Check a saved severity judgment against its finding")
     for command, handler in ((record, record_disposition), (inspect, inspect_disposition),
-                             (plan, record_remediation_plan), (inspect_plan, inspect_remediation_plan)):
+                             (plan, record_remediation_plan), (inspect_plan, inspect_remediation_plan),
+                             (severity, record_severity), (inspect_rating, inspect_severity)):
         command.set_defaults(handler=handler)
         command.add_argument("assessment", help="Owned R2 case A assessment directory")
         command.add_argument("path", metavar="record", help="External record file in a separate private directory")
     record.add_argument("--decision", required=True, choices=DECISIONS)
     plan.add_argument("--plan", required=True, choices=REMEDIATION_PLANS)
+    severity.add_argument("--severity", required=True, choices=SEVERITIES)
     options = vars(parser.parse_args(argv))
     handler = options.pop("handler")
     try:

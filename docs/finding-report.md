@@ -22,6 +22,12 @@ To include a recorded decision about the suggested remediation, supply the saved
 python -m recon_cockpit.finding_report /path/to/assessment-a --remediation-plan /path/to/assessment-a /path/to/private-reviews/plan.json
 ```
 
+To show a locally recorded severity judgment, supply the assessment and its severity record. The optional **Locally recorded analyst severity (fixture)** row reports the supplied judgment for that fixture. An explicit `undetermined` means the analyst could not assign a level. Omitting the record omits the row. Repeat the option to show different recorded choices together. Assessing client severity requires evidence from the client environment. [Record a fixture severity assessment](finding-disposition.md#record-a-fixture-severity-assessment)
+
+```sh
+python -m recon_cockpit.finding_report /path/to/assessment-a --severity /path/to/assessment-a /path/to/private-reviews/severity.json
+```
+
 ### Include a designated follow-up
 
 For an intact validated R2 case A finding, the owner can designate a follow-up session for the same specimen and finding. Keep the designation and completion record in a separate private directory (mode 0700). Set `SUBJECT_ID` to the owner's stable UUID4 for the specimen and `FOLLOW_UP_SESSION` to the distinct UUID4 reserved for the follow-up. Keep the original record that associates that specimen with both assessments. Matching titles or loopback endpoints cannot establish this relationship.
@@ -58,5 +64,56 @@ observations without an instance identity.
 
 Different assessments can report the same endpoint or even the same instance
 identifier. Their sections stay separate. Verified archive copies of one
-assessment share a section with a copy count. To view analyst decisions,
-remediation plans or designated retests, use the ordinary finding report.
+assessment share a section with a copy count. To view analyst decisions, fixture
+severity judgments, remediation plans or designated retests, use the ordinary finding report.
+
+## Back up and reopen a selected finding report
+
+Use the private archive when you need to recover the same report after its original
+directories are unavailable. Supply the assessments and external records used in
+the finding report. Each selected source copy and each selected review file goes
+into the backup. Files left out of the selection stay outside it. A read-only,
+owner-private assessment can be backed up in place.
+
+Create a private output parent. In this example, the owner has selected one
+baseline, one follow-up, a severity record and both files for a designated retest.
+Add `--disposition` or `--remediation-plan` with their source and record to
+include those decisions.
+
+```sh
+umask 077
+mkdir -m 700 "$BACKUP_PARENT"
+python -m recon_cockpit.finding_archive export --output-parent "$BACKUP_PARENT" \
+  "$BASELINE" "$FOLLOW_UP" --severity "$BASELINE" "$SEVERITY_RECORD" \
+  --retest "$BASELINE" "$FOLLOW_UP" "$DESIGNATION" "$RECORD"
+```
+
+The success receipt contains the generated child name in `directory` and the
+SHA-256 digest of its manifest in `manifest_sha256`. Retain the digest separately
+from the backup, in a place you trust. Keep the archive private. It contains the
+original evidence and analyst records. A copied archive requires owner-private
+permissions of 0700 on directories and 0600 on regular files. Set `ARCHIVE` to
+the copied archive directory and `PIN` to the independently retained digest.
+
+```sh
+python -m recon_cockpit.finding_archive verify "$ARCHIVE" --sha256 "$PIN"
+mkdir -m 700 "$RECOVERY_PARENT"
+python -m recon_cockpit.finding_archive restore "$ARCHIVE" --sha256 "$PIN" \
+  --output-parent "$RECOVERY_PARENT"
+```
+
+Use the child name from the restore receipt to reopen the recovered report.
+The reader checks the selected bytes, their source associations and the rendered
+report. Review the resulting Markdown before sharing it with an authorized recipient.
+
+```sh
+python -m recon_cockpit.finding_archive report \
+  "$RECOVERY_PARENT/$RESTORED_CHILD" --sha256 "$PIN"
+```
+
+Each export or restore writes a fresh directory and emits a receipt only after
+copying, replay and synchronization succeed. An interruption may leave a partial
+child. Retain it for diagnosis and retry into a fresh child. Set retention and
+off-device backup according to the engagement's requirements. Recovery after
+physical media failure depends on the retained copy and digest.
+[Professional v1 release environment](professional-v1-release-environment.md)

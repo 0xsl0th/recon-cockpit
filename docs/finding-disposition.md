@@ -25,3 +25,14 @@ python -m recon_cockpit.finding_disposition inspect-plan /path/to/assessment /pa
 ```
 
 The plan records your intent for the recommendation in that exact saved report. Reopening it verifies the source and both supporting evidence references. Use a separate file for a later choice. Evidence of completed work and of a retest must be collected separately.
+
+## Record a fixture severity assessment
+
+For a validated owned R2 case A finding, you can record your judgment of the severity of the observed condition in that fixture. Choose `informational`, `low`, `medium`, `high` or `critical`. Choose `undetermined` to record that you cannot assign a level. Each choice requires a new external file in your private reviews directory.
+
+```sh
+python -m recon_cockpit.finding_disposition record-severity /path/to/assessment /path/to/private-reviews/severity.json --severity undetermined
+python -m recon_cockpit.finding_disposition inspect-severity /path/to/assessment /path/to/private-reviews/severity.json
+```
+
+Inspection binds the recorded judgment to the replayed report, assessment, session and ordered evidence. A disposition or remediation plan can be supplied separately. This local record can be rewritten by someone with access to the private data. Reviewer identity, rationale, scoring method, production impact and repair status each require separate evidence.

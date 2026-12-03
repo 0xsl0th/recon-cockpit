@@ -7,7 +7,7 @@ from pathlib import Path
 import stat
 import sys
 
-from .finding_disposition import inspect_disposition, inspect_remediation_plan
+from .finding_disposition import inspect_disposition, inspect_remediation_plan, inspect_severity
 from .finding_retest import inspect_retest
 from .secure_agent.evidence import _encode, inspect_assessment
 
@@ -27,6 +27,7 @@ class _Group:
     copies: int = 1
     decisions: set = field(default_factory=set)
     remediation_plans: set = field(default_factory=set)
+    severities: set = field(default_factory=set)
     retests: dict = field(default_factory=dict)
 
 
@@ -65,7 +66,7 @@ def _matched_record(sources, selected, record_path, inspector, kind):
     return group, record
 
 
-def _collect(assessments, dispositions, remediation_plans, retests):
+def _collect(assessments, dispositions, remediation_plans, retests, severities):
     groups = {}
     sources = {}
     for selected in assessments:
@@ -97,6 +98,9 @@ def _collect(assessments, dispositions, remediation_plans, retests):
     for selected, record_path in remediation_plans:
         group, record = _matched_record(sources, selected, record_path, inspect_remediation_plan, "remediation_plan")
         group.remediation_plans.add(record["remediation_plan"])
+    for selected, record_path in severities:
+        group, record = _matched_record(sources, selected, record_path, inspect_severity, "severity")
+        group.severities.add(record["analyst_severity"])
     for baseline, follow_up, designation, completion in retests:
         original = _selected_source(sources, baseline, "retest")
         later = _selected_source(sources, follow_up, "retest")
@@ -172,6 +176,8 @@ def _render(groups, source_count):
                       f"| External analyst disposition | {_format_choices(group.decisions)} |"])
         if group.remediation_plans:
             lines.append(f"| External remediation plan | {_format_choices(group.remediation_plans)} |")
+        if group.severities:
+            lines.append(f"| Locally recorded analyst severity (fixture) | {_format_choices(group.severities)} |")
         if group.retests:
             lines.extend(["", "### Locally designated follow-ups", "",
                           "| Declared subject | Follow-up assessment | Session | Observed outcome | Source reason | Designation SHA-256 |",
@@ -192,23 +198,23 @@ def _render(groups, source_count):
     return "\n".join(lines) + "\n"
 
 
-def _read_groups(assessments, dispositions=(), remediation_plans=(), retests=()):
+def _read_groups(assessments, dispositions=(), remediation_plans=(), retests=(), severities=()):
     if (not isinstance(assessments, (tuple, list)) or not 1 <= len(assessments) <= MAX_SELECTIONS
             or not isinstance(dispositions, (tuple, list)) or not isinstance(remediation_plans, (tuple, list))
-            or not isinstance(retests, (tuple, list))
-            or len(dispositions) + len(remediation_plans) + 2 * len(retests) > MAX_SELECTIONS):
+            or not isinstance(retests, (tuple, list)) or not isinstance(severities, (tuple, list))
+            or len(dispositions) + len(remediation_plans) + 2 * len(retests) + len(severities) > MAX_SELECTIONS):
         raise ReportError("invalid_report_selection")
     try:
-        return _collect(assessments, dispositions, remediation_plans, retests)
+        return _collect(assessments, dispositions, remediation_plans, retests, severities)
     except ReportError:
         raise
     except (OSError, ValueError, TypeError, RuntimeError):
         raise ReportError("finding_report_unavailable") from None
 
 
-def consolidate(assessments, dispositions=(), remediation_plans=(), retests=()):
+def consolidate(assessments, dispositions=(), remediation_plans=(), retests=(), *, severities=()):
     """Read selected assessments and verify any separately supplied records."""
-    groups = _read_groups(assessments, dispositions, remediation_plans, retests)
+    groups = _read_groups(assessments, dispositions, remediation_plans, retests, severities)
     return _render(groups, len(assessments))
 
 
@@ -264,14 +270,17 @@ def main(argv=None):
     parser.add_argument("--retest", nargs=4, action="append", default=[],
                         metavar=("BASELINE", "FOLLOW_UP", "DESIGNATION", "RECORD"),
                         help="Check a designated follow-up between two selected assessments")
+    parser.add_argument("--severity", nargs=2, action="append", default=[], metavar=("ASSESSMENT", "RECORD"),
+                        help="Check a locally recorded analyst severity for a selected fixture finding")
     args = parser.parse_args(argv)
-    if args.assets and (args.disposition or args.remediation_plan or args.retest):
+    if args.assets and (args.disposition or args.remediation_plan or args.retest or args.severity):
         parser.error("asset report takes only assessment directories")
     try:
         if args.assets:
             report = asset_report(args.assessments)
         else:
-            report = consolidate(args.assessments, args.disposition, args.remediation_plan, args.retest)
+            report = consolidate(args.assessments, args.disposition, args.remediation_plan, args.retest,
+                                 severities=args.severity)
     except ReportError as error:
         print(str(error), file=sys.stderr)
         return 1

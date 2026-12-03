@@ -30,6 +30,12 @@ DEFAULT_SCOPE = {
     "ssh": {"target": "10.77.0.20", "port": 2222},
 }
 
+FINDING_REVIEW_ARGUMENTS = {
+    "Severity": "severities",
+    "Disposition": "dispositions",
+    "Remediation plan": "remediation_plans",
+}
+
 
 def read_scope_file(path):
     """Read a finite regular file without following a final symlink or FIFO."""
@@ -54,6 +60,7 @@ class DesktopController:
         self._engagement_notice = "Choose a saved engagement export or ledger."
         self._finding_sources = ()
         self._finding_retests = ()
+        self._finding_reviews = ()
         self._finding_report = None
         self._finding_notice = "Choose saved assessment directories."
         self._path = None
@@ -77,6 +84,7 @@ class DesktopController:
             "engagement_report": self._engagement_report, "engagement_notice": self._engagement_notice,
             "finding_sources": self._finding_sources, "finding_report": self._finding_report,
             "finding_retests": self._finding_retests,
+            "finding_reviews": self._finding_reviews, "finding_slots_left": self._finding_slots_left(),
             "finding_notice": self._finding_notice,
             "error": self._error, "busy": self._busy, "closing": self._closing,
             "operation": self._operation, "session": self._session})
@@ -164,12 +172,37 @@ class DesktopController:
             self._finding_sources = sources
             self._finding_retests = tuple(link for link in self._finding_retests
                                           if link[0] in sources and link[1] in sources)
+            self._finding_reviews = tuple(link for link in self._finding_reviews if link[0] in sources)
             self._finding_selection_changed()
 
     def _finding_selection_changed(self):
         self._finding_report = None
         self._finding_notice = ("Generate a report for the selected directories." if self._finding_sources
                                 else "Choose saved assessment directories.")
+
+    def _finding_slots_left(self):
+        return MAX_SELECTIONS - 2 * len(self._finding_retests) - len(self._finding_reviews)
+
+    def add_finding_review(self, source, kind, path):
+        self._idle()
+        if not source or not path or type(kind) is not str or kind not in FINDING_REVIEW_ARGUMENTS:
+            raise ValueError("Choose a directory, record type and saved review file.")
+        link = (Path(source).absolute(), kind, Path(path).absolute())
+        if link[0] not in self._finding_sources:
+            raise ValueError("Choose a selected assessment directory for this record.")
+        if link in self._finding_reviews:
+            raise ValueError("This review record is already attached.")
+        if self._finding_slots_left() < 1:
+            raise ValueError(f"Attach up to {MAX_SELECTIONS} files across reviews and retests.")
+        self._finding_reviews += (link,)
+        self._finding_selection_changed()
+
+    def remove_finding_review(self, index):
+        self._idle()
+        if type(index) is not int or not 0 <= index < len(self._finding_reviews):
+            raise ValueError("Select an attached review record to remove.")
+        self._finding_reviews = self._finding_reviews[:index] + self._finding_reviews[index + 1:]
+        self._finding_selection_changed()
 
     def add_finding_retest(self, baseline, follow_up, designation, completion):
         self._idle()
@@ -180,8 +213,8 @@ class DesktopController:
             raise ValueError("Choose two distinct selected directories for this retest.")
         if link in self._finding_retests:
             raise ValueError("This retest is already attached.")
-        if len(self._finding_retests) >= MAX_SELECTIONS // 2:
-            raise ValueError(f"Attach up to {MAX_SELECTIONS // 2} retests.")
+        if self._finding_slots_left() < 2:
+            raise ValueError(f"Each retest needs two of the {MAX_SELECTIONS} attachment slots.")
         self._finding_retests += (link,)
         self._finding_selection_changed()
 
@@ -194,11 +227,16 @@ class DesktopController:
 
     def generate_finding_report(self):
         retests = self._finding_retests
+        reviews = {}
+        for source, kind, path in self._finding_reviews:
+            reviews.setdefault(FINDING_REVIEW_ARGUMENTS[kind], []).append((source, path))
         failure = ("Could not build the report. Check that the selected directories are distinct, complete, "
                    "private assessment records.")
         if retests:
             failure += " Check that each private designation and completion matches its baseline and follow-up."
-        self._start_saved_report("finding_report", lambda sources: consolidate(sources, retests=retests), failure)
+        if reviews:
+            failure += " Check that each review file matches its selected assessment and record type."
+        self._start_saved_report("finding_report", lambda sources: consolidate(sources, retests=retests, **reviews), failure)
 
     def generate_asset_report(self):
         self._start_saved_report("asset_report", asset_report,
