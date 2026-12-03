@@ -16,4 +16,10 @@ To include an existing analyst decision, select its assessment and give the sepa
 python -m recon_cockpit.finding_report /path/to/assessment-a --disposition /path/to/assessment-a /path/to/private-reviews/decision.json
 ```
 
-Select up to 32 different assessment directories and up to 32 disposition records. Selecting the same directory twice, finding different histories for one assessment ID, or failing a source or disposition check stops the report. A successful comparison confirms the selected historical evidence. Remediation completion and retesting require separately linked evidence.
+To include a recorded decision about the suggested remediation, supply the saved plan with its assessment. The **External remediation plan** row shows `planned` or `deferred`. Repeating the option displays any disagreement about that plan under the corresponding finding. You can include a plan independently of an analyst disposition. [Record a remediation plan](finding-disposition.md)
+
+```sh
+python -m recon_cockpit.finding_report /path/to/assessment-a --remediation-plan /path/to/assessment-a /path/to/private-reviews/plan.json
+```
+
+Select up to 32 different assessment directories and up to 32 external records across both options. Selecting the same directory twice, finding different histories for one assessment ID, or failing a source or record check stops the report. A successful comparison confirms the selected historical evidence. The plan describes an intention. Remediation completion and retesting require separately linked evidence.

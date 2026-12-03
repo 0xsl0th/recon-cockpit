@@ -645,14 +645,14 @@ def test_exact_accepted_source_and_change_allowlist():
         "tests/test_gui_saved_engagement.py": "867cea8088db9f38c1dd79fcd5139c099f7cc6535f6ace04532fb80ab7402c70",
     }
     disposition_files = {
-        "recon_cockpit/finding_disposition.py": "40e1f687a4c9221226f4a31d21ad3b68e82ddfd1209e592d524f667411533a41",
-        "tests/test_finding_disposition.py": "777050905f29c2cf8f5c4b601eaa991e9ebfd9cc728f0952ac528613bcb3c9b2",
-        "docs/finding-disposition.md": "c10cea6089bdec21725b92fb9c0c41718a81d61528c4f807bef7bf9b58325429",
+        "recon_cockpit/finding_disposition.py": "6313e3f8ecaaa8fb576e06e91d19fc97fa3a97fea003220eb2d569e61a6aa06f",
+        "tests/test_finding_disposition.py": "2ff31e87b419c90d6b722807ac252e8a2fc518304bd662d4c94d3503fa12c6b3",
+        "docs/finding-disposition.md": "dc544ea1dcc6cd57d5e401215c3f49c4ccf914205d6133168db557ee8cde1806",
     }
     finding_report_files = {
-        "recon_cockpit/finding_report.py": "760d5339dc24dd3486ec2a55dd8bcf05c96781d15c7668dae35f4e9c5a599541",
-        "tests/test_finding_report.py": "4bdee21beee282399116f2e80a25f372b69643086081b3980531a62e8cb2cc22",
-        "docs/finding-report.md": "b03244e71f54b777d0e3b2bdd39c60b1619d2b069fc79055555dd955fa843216",
+        "recon_cockpit/finding_report.py": "7aed3cff852c385647ce29a18338ad8fabe7a41bd24a1d4342b434d0cb4ee726",
+        "tests/test_finding_report.py": "fc9a57da0e9eb399cfe6c1d911fed40fcb5b86344cc7ca839ace1700846c2ed4",
+        "docs/finding-report.md": "99972758db01d85cd399b0590ac625bc1cf14963b45592ee603525b4f9161b72",
     }
     for name, digest in (*desktop_files.items(), *disposition_files.items(), *finding_report_files.items()):
         path = ROOT / name

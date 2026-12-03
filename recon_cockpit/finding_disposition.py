@@ -1,4 +1,4 @@
-"""Record or inspect an external analyst disposition for an owned R2 case A finding."""
+"""Record or inspect an analyst disposition or remediation plan for an owned R2 case A finding."""
 
 import argparse
 import hashlib
@@ -11,6 +11,11 @@ from .secure_agent.evidence import WORKFLOW, _encode, inspect_assessment
 
 
 DECISIONS = ("confirmed", "disputed", "needs_more_evidence")
+REMEDIATION_PLANS = ("planned", "deferred")
+_RECORD_CHOICES = {
+    "disposition": ("analyst_disposition", DECISIONS),
+    "remediation_plan": ("remediation_plan", REMEDIATION_PLANS),
+}
 MAX_RECORD_BYTES = 4096
 
 
@@ -18,7 +23,7 @@ class DispositionError(ValueError):
     """Fixed operator-facing refusal."""
 
 
-def _binding(bundle):
+def _binding(bundle, record_type):
     report = inspect_assessment(bundle)
     finding = report["finding"]
     refs = finding["evidence"]
@@ -29,7 +34,7 @@ def _binding(bundle):
             or len({r["observation_id"] for r in refs}) != 2):
         raise DispositionError("ineligible_finding")
     return {
-        "schema_version": "1", "kind": "finding_disposition",
+        "schema_version": "1", "kind": f"finding_{record_type}",
         "workflow": report["workflow"], "fixture_case": report["fixture_case"],
         "assessment_id": report["assessment_id"], "session_id": report["session_id"],
         "source_report_sha256": hashlib.sha256(_encode(report)).hexdigest(),
@@ -58,7 +63,7 @@ def _check_location(bundle, source_identity, parent_fd, parent, name, parent_ide
     raise DispositionError("external_record_required")
 
 
-def _external_bytes(bundle, source_identity, path, data):
+def _external_bytes(bundle, source_identity, path, data, invalid_code):
     """Use a held private parent and one descriptor for the selected record."""
     with files._private_parent(path) as location:
         parent_fd, _, name, _ = location
@@ -71,7 +76,7 @@ def _external_bytes(bundle, source_identity, path, data):
             fd = os.open(name, os.O_RDONLY | flags, dir_fd=parent_fd)
         else:
             if not 0 < len(data) <= MAX_RECORD_BYTES:
-                raise DispositionError("invalid_disposition")
+                raise DispositionError(invalid_code)
             try:
                 fd = os.open(name, os.O_CREAT | os.O_EXCL | os.O_RDWR | flags, 0o600, dir_fd=parent_fd)
             except FileExistsError:
@@ -98,49 +103,61 @@ def _external_bytes(bundle, source_identity, path, data):
                     raise DispositionError("record_changed")
 
             if not 0 < info.st_size <= MAX_RECORD_BYTES:
-                raise DispositionError("invalid_disposition")
+                raise DispositionError(invalid_code)
             identity = files._file_identity(info)
             files._check_file(fd, parent_fd, name, identity)
             raw = stream.read(MAX_RECORD_BYTES + 1)
             if len(raw) != info.st_size or (data is not None and data != raw):
-                raise DispositionError("invalid_disposition")
+                raise DispositionError(invalid_code)
             files._check_file(fd, parent_fd, name, identity)
             _check_location(bundle, source_identity, *location)
             return raw
 
 
-def _disposition(assessment, path, decision):
+def _review_record(assessment, path, record_type, choice):
     bundle = Path(assessment)
+    field, choices = _RECORD_CHOICES[record_type]
+    invalid_code = f"invalid_{record_type}"
     try:
         identity = _source_identity(bundle)
-        binding = _binding(bundle)
-        if decision is not None:
-            record = dict(binding, analyst_disposition=decision)
-            _external_bytes(bundle, identity, path, _encode(record))
+        binding = _binding(bundle, record_type)
+        if choice is not None:
+            record = {**binding, field: choice}
+            _external_bytes(bundle, identity, path, _encode(record), invalid_code)
             return record
-        raw = _external_bytes(bundle, identity, path, None)
+        raw = _external_bytes(bundle, identity, path, None, invalid_code)
     except DispositionError:
         raise
     except (OSError, ValueError, RuntimeError):
-        raise DispositionError("disposition_unavailable") from None
+        raise DispositionError(f"{record_type}_unavailable") from None
 
-    # The source fixes all fields except one of three decisions. Compare exact
-    # canonical candidates without interpreting any fields from the sidecar.
-    for choice in DECISIONS:
-        record = dict(binding, analyst_disposition=choice)
+    # The replay and selected record type fix every field except the choice.
+    # Compare canonical candidates without interpreting fields from the sidecar.
+    for candidate in choices:
+        record = {**binding, field: candidate}
         if raw == _encode(record):
             return record
-    raise DispositionError("invalid_or_mismatched_disposition")
+    raise DispositionError(f"invalid_or_mismatched_{record_type}")
 
 
 def record_disposition(assessment, path, decision):
     if type(decision) is not str or decision not in DECISIONS:
         raise DispositionError("invalid_disposition_choice")
-    return _disposition(assessment, path, decision)
+    return _review_record(assessment, path, "disposition", decision)
 
 
 def inspect_disposition(assessment, path):
-    return _disposition(assessment, path, None)
+    return _review_record(assessment, path, "disposition", None)
+
+
+def record_remediation_plan(assessment, path, plan):
+    if type(plan) is not str or plan not in REMEDIATION_PLANS:
+        raise DispositionError("invalid_remediation_plan_choice")
+    return _review_record(assessment, path, "remediation_plan", plan)
+
+
+def inspect_remediation_plan(assessment, path):
+    return _review_record(assessment, path, "remediation_plan", None)
 
 
 class _ArgumentParser(argparse.ArgumentParser):
@@ -150,19 +167,22 @@ class _ArgumentParser(argparse.ArgumentParser):
 
 def main(argv=None):
     parser = _ArgumentParser(description=__doc__)
-    commands = parser.add_subparsers(dest="command", required=True)
+    commands = parser.add_subparsers(required=True)
     record = commands.add_parser("record", help="Save an explicit analyst decision in a new private file")
     inspect = commands.add_parser("inspect", help="Check a saved decision against its original finding")
-    for command in (record, inspect):
+    plan = commands.add_parser("record-plan", help="Save a decision on the suggested remediation")
+    inspect_plan = commands.add_parser("inspect-plan", help="Check a saved remediation plan against its finding")
+    for command, handler in ((record, record_disposition), (inspect, inspect_disposition),
+                             (plan, record_remediation_plan), (inspect_plan, inspect_remediation_plan)):
+        command.set_defaults(handler=handler)
         command.add_argument("assessment", help="Owned R2 case A assessment directory")
-        command.add_argument("record", help="External disposition file in a separate private directory")
+        command.add_argument("path", metavar="record", help="External record file in a separate private directory")
     record.add_argument("--decision", required=True, choices=DECISIONS)
-    args = parser.parse_args(argv)
+    plan.add_argument("--plan", required=True, choices=REMEDIATION_PLANS)
+    options = vars(parser.parse_args(argv))
+    handler = options.pop("handler")
     try:
-        if args.command == "record":
-            result = record_disposition(args.assessment, args.record, args.decision)
-        else:
-            result = inspect_disposition(args.assessment, args.record)
+        result = handler(**options)
     except DispositionError as error:
         print(str(error), file=sys.stderr)
         return 1
