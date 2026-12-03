@@ -23,8 +23,7 @@ class DispositionError(ValueError):
     """Fixed operator-facing refusal."""
 
 
-def _binding(bundle, record_type):
-    report = inspect_assessment(bundle)
+def _validated_finding(report):
     finding = report["finding"]
     refs = finding["evidence"]
     if (report["workflow"] != WORKFLOW or report["fixture_case"] != "a"
@@ -33,13 +32,19 @@ def _binding(bundle, record_type):
             or len(refs) != 2 or len({r["execution_id"] for r in refs}) != 2
             or len({r["observation_id"] for r in refs}) != 2):
         raise DispositionError("ineligible_finding")
+    return finding
+
+
+def _binding(bundle, record_type):
+    report = inspect_assessment(bundle)
+    finding = _validated_finding(report)
     return {
         "schema_version": "1", "kind": f"finding_{record_type}",
         "workflow": report["workflow"], "fixture_case": report["fixture_case"],
         "assessment_id": report["assessment_id"], "session_id": report["session_id"],
         "source_report_sha256": hashlib.sha256(_encode(report)).hexdigest(),
         "finding_title": finding["title"], "validation_status": finding["validation_status"],
-        "source_review_status": finding["review_status"], "evidence": refs,
+        "source_review_status": finding["review_status"], "evidence": finding["evidence"],
     }
 
 
@@ -48,12 +53,14 @@ def _source_identity(bundle):
     return info.st_dev, info.st_ino, info.st_mode, info.st_mtime_ns, info.st_ctime_ns
 
 
-def _check_location(bundle, source_identity, parent_fd, parent, name, parent_identity):
+def _check_location(sources, parent_fd, parent, name, parent_identity):
     files._check_parent(parent_fd, parent, parent_identity)
-    if _source_identity(bundle) != source_identity:
-        raise DispositionError("assessment_changed")
-    if (name in {"manifest.json", "records.sqlite3"} or parent.is_relative_to(bundle.resolve(strict=True))
-            or parent_identity[:2] == source_identity[:2]):
+    for bundle, source_identity in sources:
+        if _source_identity(bundle) != source_identity:
+            raise DispositionError("assessment_changed")
+        if parent.is_relative_to(bundle.resolve(strict=True)) or parent_identity[:2] == source_identity[:2]:
+            raise DispositionError("external_record_required")
+    if name in {"manifest.json", "records.sqlite3"}:
         raise DispositionError("external_record_required")
     files._outside_store(parent_fd)
     try:
@@ -63,11 +70,11 @@ def _check_location(bundle, source_identity, parent_fd, parent, name, parent_ide
     raise DispositionError("external_record_required")
 
 
-def _external_bytes(bundle, source_identity, path, data, invalid_code):
+def _external_bytes(sources, path, data, invalid_code):
     """Use a held private parent and one descriptor for the selected record."""
     with files._private_parent(path) as location:
         parent_fd, _, name, _ = location
-        _check_location(bundle, source_identity, *location)
+        _check_location(sources, *location)
 
         flags = os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
         if data is None:
@@ -110,7 +117,7 @@ def _external_bytes(bundle, source_identity, path, data, invalid_code):
             if len(raw) != info.st_size or (data is not None and data != raw):
                 raise DispositionError(invalid_code)
             files._check_file(fd, parent_fd, name, identity)
-            _check_location(bundle, source_identity, *location)
+            _check_location(sources, *location)
             return raw
 
 
@@ -119,13 +126,13 @@ def _review_record(assessment, path, record_type, choice):
     field, choices = _RECORD_CHOICES[record_type]
     invalid_code = f"invalid_{record_type}"
     try:
-        identity = _source_identity(bundle)
+        sources = ((bundle, _source_identity(bundle)),)
         binding = _binding(bundle, record_type)
         if choice is not None:
             record = {**binding, field: choice}
-            _external_bytes(bundle, identity, path, _encode(record), invalid_code)
+            _external_bytes(sources, path, _encode(record), invalid_code)
             return record
-        raw = _external_bytes(bundle, identity, path, None, invalid_code)
+        raw = _external_bytes(sources, path, None, invalid_code)
     except DispositionError:
         raise
     except (OSError, ValueError, RuntimeError):
