@@ -538,7 +538,7 @@ def test_exact_accepted_source_and_change_allowlist():
     # Each reviewed design document has its own exact path and digest.
     environment_proposal = 'docs/professional-v1-release-environment.md'
     reviewed_documents = {
-        environment_proposal: '406cf7921a6b8403cd225e1af3acba816bf264cc1bf2bc4445df3bd73ce92a84',
+        environment_proposal: '512a5a37c9094c721444bed56e1e11b986c3f859a856ed1db792a94d1a95891c',
         'docs/stage4-synthetic-custody.md': 'e1f5a000104db113058ae112f3e5b25df5d17536c06b5afae4a13bbc1d8e4dd5',
         'docs/stage4-synthetic-custody-gates.json': '3602200acdc0df6304da1ac2398192605277cc5ff36cc675d3872c9a85ec2cca',
     }
@@ -550,7 +550,7 @@ def test_exact_accepted_source_and_change_allowlist():
     proposal_entry = subprocess.check_output(
         ['git', 'ls-files', '--stage', '-z', '--', environment_proposal], cwd=ROOT
     )
-    assert proposal_entry == f'100644 a0a9dda557c60a205c25864e4f438786113138e4 0\t{environment_proposal}\0'.encode()
+    assert proposal_entry == f'100644 cfbfefb8e8cc7b92c4c6729a0409d37e85cd8540 0\t{environment_proposal}\0'.encode()
     strategy = 'docs/stage4-synthetic-custody.md'
     gates = json.loads((ROOT / 'docs/stage4-synthetic-custody-gates.json').read_bytes())
     assert (gates['contract'], gates['contract_sha256']) == (strategy, reviewed_documents[strategy])
