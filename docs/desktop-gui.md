@@ -85,6 +85,26 @@ Opening saved evidence never resumes a session or restores approval. Completed
 reports contain zero useful actions for a dry run. “Approval required” in a policy
 decision is not an active human prompt, and dry-run decisions are not execution records.
 
+## Read findings from saved assessments
+
+Open **Findings** and choose **Add directory…** once for each saved assessment
+you want to include. Select between 1 and 32 distinct assessment directories.
+To drop one from the list, highlight it and choose **Remove selected**.
+Choose **Generate report**. When the status reads **Historical findings report
+ready.**, you can scroll the text in **Finding report** and select it to copy.
+
+The report counts selected directories, unique source reports and validated
+findings separately. For example, selecting an assessment and an identical
+archive copy gives two directories and one unique source report. Two distinct
+assessment histories can have the same finding title. Use the assessment and
+session IDs and the ordered evidence references to distinguish them.
+
+Changing the selection clears the displayed report. If generation fails, the
+page asks you to check that the selected directories are distinct, complete,
+private assessment records. Check the selection and the saved evidence before
+trying again. To include a separately recorded analyst decision with a report,
+use the [saved finding report command](finding-report.md).
+
 ## Current boundary
 
 **Execute owned lab** starts a fresh assessment; it approves no action. The main

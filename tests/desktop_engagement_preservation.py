@@ -282,3 +282,15 @@ FINDINGS_GUI_RECIPES = {
         ),
     ),
 }
+
+
+# Restore the original desktop guide before checking the historical manifest.
+DESKTOP_FINDINGS_GUIDE = (
+    (9113, '629b46d863db9901c4018b338fefcc76796673a863e5cd74166a7d7a25485782', '66f4650852d2e7698d66e02b0d1c44feadf045d5'),
+    (10291, '0e7257265c9c3eb9fb0c85176160104cd45b277a654a7ddb863f4d4a3f49eebb', '67af5d59ab7e5353eb4a3ced06351940bb4aef6b'),
+    (
+        (86, 108,
+         '\n'
+         '## Current boundary\n'),
+    ),
+)
