@@ -412,14 +412,15 @@ class CockpitWindow:
         actions.grid(row=1, column=0, sticky="w", pady=(0, 8))
         for key, label, callback in (("add_source", "Add directory…", self._add_finding_source),
                                      ("remove_source", "Remove selected", self._remove_finding_source),
-                                     ("generate_report", "Generate report", self._generate_finding_report)):
+                                     ("generate_report", "Generate report", self._generate_finding_report),
+                                     ("generate_assets", "View assets", lambda: self._generate_finding_report(assets=True))):
             self.buttons[key] = self._button(actions, label, callback, primary=key == "generate_report")
             self.buttons[key].pack(side="left", padx=(0, 8))
 
         self._build_finding_retests(page)
         box, self.finding_list = self._finding_path_list(page, height=3)
         box.grid(row=3, column=0, sticky="ew", pady=(0, 10))
-        card = self._card(page, "Finding report")
+        card = self._card(page, "Saved report")
         card.grid(row=4, column=0, sticky="nsew")
         card.grid_rowconfigure(1, weight=1)
         frame, self.finding_text = self._text(card, height=8, mono=True)
@@ -488,7 +489,8 @@ class CockpitWindow:
                              ("remove_source", self.finding_list.curselection()),
                              ("attach_retest", room and baseline and follow_up and baseline != follow_up),
                              ("remove_retest", self.finding_retest_list.curselection()),
-                             ("generate_report", snapshot["finding_sources"])):
+                             ("generate_report", snapshot["finding_sources"]),
+                             ("generate_assets", snapshot["finding_sources"])):
             self.buttons[key].configure(state="normal" if idle and enabled else "disabled")
 
     def _render_findings(self, snapshot):
@@ -577,12 +579,15 @@ class CockpitWindow:
             self.controller.remove_finding_retest(selected[0])
             self.refresh()
 
-    def _generate_finding_report(self):
+    def _generate_finding_report(self, *, assets=False):
         try:
-            self.controller.generate_finding_report()
+            if assets:
+                self.controller.generate_asset_report()
+            else:
+                self.controller.generate_finding_report()
         except (ValueError, OSError, RuntimeError):
             self.refresh()
-            self.error_var.set("Could not start the findings report.")
+            self.error_var.set("Could not start the asset report." if assets else "Could not start the findings report.")
             return
         self.refresh()
 
@@ -645,7 +650,7 @@ class CockpitWindow:
         self._last_scope = scope
 
     def _show_feedback(self, snapshot):
-        if self.page == "findings" and snapshot["operation"] in {None, "finding_report"}:
+        if self.page == "findings" and snapshot["operation"] in {None, "finding_report", "asset_report"}:
             self.error_var.set("")
             status = snapshot["finding_notice"]
         elif self.page == "engagement" and snapshot["operation"] in {None, "engagement_inspection"}:

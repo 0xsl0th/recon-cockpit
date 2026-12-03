@@ -364,8 +364,17 @@ def test_findings_read_isolated_and_stale_results_cleared(tmp_path):
     with pytest.raises(ValueError):
         controller.set_finding_sources([first, first])
     assert controller.snapshot()["finding_report"] == expected
+    controller.generate_asset_report()
+    assets = settle(controller)
+    assert assets["finding_report"] == finding_report.asset_report([first, copy])
+    assert assets["finding_notice"] == "Saved asset report ready."
+    assert all(assets[k] == before[k] for k in kept)
     controller.set_finding_sources([tmp_path / "private-bad-source"])
     assert controller.snapshot()["finding_report"] is None
+    controller.generate_asset_report()
+    failed_assets = settle(controller)
+    assert failed_assets["finding_report"] is None and "asset report" in failed_assets["finding_notice"]
+    assert "private-bad-source" not in failed_assets["finding_notice"]
     controller.generate_finding_report()
     failed = settle(controller)
     assert failed["finding_report"] is None and "could not" in failed["finding_notice"].lower()
@@ -380,6 +389,8 @@ def test_findings_read_isolated_and_stale_results_cleared(tmp_path):
     controller.set_finding_sources([])
     with pytest.raises(ValueError):
         controller.generate_finding_report()
+    with pytest.raises(ValueError):
+        controller.generate_asset_report()
 
 
 def test_findings_retest_selections_are_bounded_and_pruned(tmp_path, monkeypatch):
@@ -417,7 +428,8 @@ def test_findings_retest_selections_are_bounded_and_pruned(tmp_path, monkeypatch
     assert controller.snapshot()["finding_retests"] == ()
 
 
-def test_findings_worker_start_failure_and_close(tmp_path, monkeypatch):
+@pytest.mark.parametrize("kind", ["findings", "assets"])
+def test_findings_worker_start_failure_and_close(tmp_path, monkeypatch, kind):
     controller = desktop.DesktopController()
     first, follow = tmp_path / "first", tmp_path / "follow"
     link = first, follow, tmp_path / "designation", tmp_path / "completion"
@@ -425,8 +437,9 @@ def test_findings_worker_start_failure_and_close(tmp_path, monkeypatch):
     controller.add_finding_retest(*link)
     entered, finish = threading.Event(), threading.Event()
 
-    def read(paths, *, retests):
-        assert tuple(paths) == (first, follow) and retests == (link,)
+    def read(paths, **options):
+        assert tuple(paths) == (first, follow)
+        assert options == ({"retests": (link,)} if kind == "findings" else {})
         entered.set()
         assert finish.wait(5)
         return "late report"
@@ -434,21 +447,24 @@ def test_findings_worker_start_failure_and_close(tmp_path, monkeypatch):
     def fail_start(_thread):
         raise RuntimeError("private start error")
 
-    monkeypatch.setattr(desktop, "consolidate", read)
+    generate = controller.generate_finding_report if kind == "findings" else controller.generate_asset_report
+    monkeypatch.setattr(desktop, "consolidate" if kind == "findings" else "asset_report", read)
     with monkeypatch.context() as m:
         m.setattr(desktop.Thread, "start", fail_start)
         with pytest.raises(RuntimeError):
-            controller.generate_finding_report()
+            generate()
     state = controller.snapshot()
     assert not state["busy"] and state["operation"] is None and state["finding_report"] is None
     assert "could not start" in state["finding_notice"].lower() and state["error"] is None
-    controller.generate_finding_report()
+    generate()
     try:
         assert entered.wait(2)
         with pytest.raises(ValueError):
             controller.set_finding_sources([])
         with pytest.raises(ValueError):
             controller.generate_finding_report()
+        with pytest.raises(ValueError):
+            controller.generate_asset_report()
         with pytest.raises(ValueError):
             controller.add_finding_retest(*link)
         with pytest.raises(ValueError):
@@ -574,8 +590,13 @@ def test_findings_attach_and_remove_saved_retest(tmp_path, monkeypatch):
             return "linked report"
         return "ordinary report"
 
+    def read_assets(paths):
+        assert paths == (baseline, follow)
+        return "asset report"
+
     monkeypatch.setattr(ui.filedialog, "askopenfilename", choose)
     monkeypatch.setattr(desktop, "consolidate", read)
+    monkeypatch.setattr(desktop, "asset_report", read_assets)
     root = tk.Tk()
     controller = desktop.DesktopController()
     controller.set_finding_sources([baseline, follow])
@@ -607,6 +628,14 @@ def test_findings_attach_and_remove_saved_retest(tmp_path, monkeypatch):
         window.toggle_theme()
         root.update()
         assert shown() == "linked report" and window.finding_retest_list.size() == 1
+        assets = window.buttons["generate_assets"]
+        assets.focus_force()
+        root.update()
+        assets.event_generate("<KeyPress-space>")
+        pump(root, lambda: shown() == "asset report")
+        assert window.status_var.get() == "Saved asset report ready." and window.finding_retest_list.size() == 1
+        window.buttons["generate_report"].invoke()
+        pump(root, lambda: shown() == "linked report")
         window.finding_retest_list.selection_set(0)
         window.finding_retest_list.event_generate("<<ListboxSelect>>")
         root.update()

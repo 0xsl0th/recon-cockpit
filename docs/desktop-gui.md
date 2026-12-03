@@ -91,7 +91,16 @@ Open **Findings** and choose **Add directory…** once for each saved assessment
 you want to include. Select between 1 and 32 distinct assessment directories.
 To drop one from the list, highlight it and choose **Remove selected**.
 Choose **Generate report**. When the status reads **Historical findings report
-ready.**, you can scroll the text in **Finding report** and select it to copy.
+ready.**, you can scroll the text in **Saved report** and select it to copy.
+
+Choose **View assets** to see which fixture supplied each saved observation.
+When the status reads **Saved asset report ready.**, each source assessment has
+its own section with the configured endpoint and evidence references. R6 sources
+also identify the fixture instance and give its last acknowledged connection and
+request counts. Other supported sources indicate when the instance identity is
+unavailable. Assessments can share an endpoint while referring to separate
+fixture instances. Choose **Generate report** to return to findings for the same
+directories and attached retests.
 
 To view a previously designated retest, add its two assessment directories.
 Choose the original directory under **Baseline** and the later directory under
