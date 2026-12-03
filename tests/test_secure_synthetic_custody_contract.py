@@ -1,6 +1,7 @@
 """Two hundred codec unit nodes; these do not satisfy any formal S4.3 acceptance node."""
 
 import json
+import sys
 
 import pytest
 
@@ -139,6 +140,32 @@ def test_public_result_encoding_and_bounds():
     huge = READY_BYTES.replace(b'200', b'9' * 800)
     assert len(huge) <= 1024
     _reject(lambda: codec.decode_public_result(huge, SUBJECT), 'invalid_value')
+
+    original_limit = sys.get_int_max_str_digits()
+    try:
+        sys.set_int_max_str_digits(sys.int_info.str_digits_check_threshold)
+        digits = b'9' * 800
+        for frame, code in (
+            (huge, 'invalid_value'),
+            (READY_BYTES.replace(b':200', b':-' + digits), 'invalid_value'),
+            (digits, 'invalid_shape'),
+            (b'{"other":' + digits + b'}', 'invalid_shape'),
+            (b'{"n":' + digits + b',"n":0}', 'invalid_shape'),
+            (b'{"n":' + digits + b',}', 'invalid_encoding'),
+            (READY_BYTES.replace(b':200', b':0200'), 'invalid_encoding'),
+            (READY_BYTES.replace(b':200', b':-0'), 'invalid_value'),
+            (READY_BYTES.replace(b':200', b':200.0'), 'invalid_value'),
+        ):
+            error = _reject(lambda: codec.decode_public_result(frame, SUBJECT), code)
+            assert error.__cause__ is None and error.__context__ is None
+
+        record = _custody('socket_custody')
+        record['observed_monotonic_ns'] = 9223372036854775807
+        record['payload']['network_namespace_inode'] = 18446744073709551615
+        _custody_accept(record)
+        assert sys.get_int_max_str_digits() == sys.int_info.str_digits_check_threshold
+    finally:
+        sys.set_int_max_str_digits(original_limit)
     for frame in (bytearray(READY_BYTES), memoryview(READY_BYTES), READY_BYTES.decode(), None):
         _reject(lambda: codec.decode_public_result(frame, SUBJECT), 'invalid_shape')
     original_loads = json.loads
