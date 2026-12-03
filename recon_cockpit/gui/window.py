@@ -383,13 +383,17 @@ class CockpitWindow:
 
     def _build_engagement(self, page):
         page.grid_columnconfigure(0, weight=1)
-        page.grid_rowconfigure(1, weight=1)
-        self._heading(page, "Saved engagement", "Historical v1 records are read-only and grant no execution authority.").grid(
-            row=0, column=0, sticky="w", pady=(0, 15))
-        self.buttons["open_engagement"] = self._button(page, "Open v1 export…", self._choose_engagement, primary=True)
-        self.buttons["open_engagement"].grid(row=0, column=1, sticky="e", pady=(0, 15))
+        page.grid_rowconfigure(2, weight=1)
+        self._heading(page, "Saved engagement", "Historical records are read-only and grant no execution authority.").grid(
+            row=0, column=0, sticky="w", pady=(0, 12))
+        actions = self._frame(page, color=self.colors["background"])
+        actions.grid(row=1, column=0, sticky="w", pady=(0, 12))
+        self.buttons["open_engagement"] = self._button(actions, "Open v1 export…", self._choose_engagement, primary=True)
+        self.buttons["open_engagement"].pack(side="left")
+        self.buttons["open_ledger"] = self._button(actions, "Open v2 ledger…", lambda: self._choose_engagement("2"))
+        self.buttons["open_ledger"].pack(side="left", padx=(8, 0))
         card = self._card(page, "Engagement record")
-        card.grid(row=1, column=0, columnspan=2, sticky="nsew")
+        card.grid(row=2, column=0, sticky="nsew")
         card.grid_rowconfigure(1, weight=1)
         frame, self.saved_engagement_detail = self._text(card, height=14, mono=True)
         self.saved_engagement_detail.configure(tabs=("180p",), takefocus=True)
@@ -399,6 +403,19 @@ class CockpitWindow:
         report = snapshot["engagement_report"]
         if report is None:
             self._set_text(self.saved_engagement_detail, snapshot["engagement_notice"])
+            return
+        if report["schema_version"] == "2":
+            counts, outcomes = report["counts"], report["reported_outcomes"]
+            rows = (("Engagement ID", report["engagement_id"]),
+                    ("Reservations", counts["reservations"]), ("Completions", counts["completions"]),
+                    ("No completion recorded", report["uncompleted_reservations"]),
+                    ("Reported unresolved", outcomes["unresolved"]),
+                    ("Reported successes", outcomes["reported_success"]),
+                    ("Reported failures", outcomes["reported_failure"]),
+                    ("Reported cancellations", outcomes["cancelled"]),
+                    ("Physical delivery", report["physical_delivery"]), ("Execution authority", report["authority"]),
+                    ("Export SHA-256", report["export_sha256"]))
+            self._set_text(self.saved_engagement_detail, "\n".join(f"{title}\t{value}" for title, value in rows))
             return
         fields = (("Engagement ID", "engagement_id"), ("Recorded status", "status"),
                   ("Revision", "revision"), ("Generation", "generation"),
@@ -456,7 +473,7 @@ class CockpitWindow:
             self._fill_scope(snapshot["scope"])
         self._show_feedback(snapshot)
         busy = snapshot["busy"]
-        for name in ("load_evidence", "open_engagement", "start_dry_run", "start_owned_execution"):
+        for name in ("load_evidence", "open_engagement", "open_ledger", "start_dry_run", "start_owned_execution"):
             self.buttons[name].configure(state="disabled" if busy or self._closing else "normal")
         session = snapshot.get("session")
         cancellable = (snapshot.get("operation") == "session" and busy and session is not None
@@ -679,13 +696,14 @@ class CockpitWindow:
             except (ValueError, OSError) as exc:
                 self.error_var.set("Could not export scope; choose a new file. " + safe_text(str(exc)))
 
-    def _choose_engagement(self):
+    def _choose_engagement(self, version="1"):
         if self._closing or self.controller.snapshot()["busy"]:
             return
-        path = filedialog.askopenfilename(parent=self.root, title="Open saved v1 engagement export")
+        title = "Open saved v2 engagement ledger" if version == "2" else "Open saved v1 engagement export"
+        path = filedialog.askopenfilename(parent=self.root, title=title)
         if path:
             try:
-                self.controller.inspect_engagement(path)
+                self.controller.inspect_engagement(path, version=version)
             except (ValueError, OSError, RuntimeError):
                 self.refresh()
                 self.error_var.set("Saved engagement inspection could not start.")

@@ -148,3 +148,69 @@ def restore(raw, recipe):
         replay = replay.replace(old, new)
     assert replay == raw
     return restored
+
+
+# Restore the current saved-ledger UI to the exact PR151 inputs first.
+LEDGER_GUI_RECIPES = {
+    'recon_cockpit/gui/controller.py': (
+        (15327, '4fb966388eebd74d856412f2fc7c1ba29dc4f3712b03cd10eaa06152c45f4b1c', '87eb06d5e99675de1d66a94b8b5167a7897c0479'),
+        (15721, '921276b125dd8a7699462b1f2dac2090a5c2f42a758e6eebee81a90bad2e740b', 'f390f3866d0a63581cb18df40426e9ce21d3d851'),
+        (
+            (16, 19,
+             'from ..secure_agent.engagement_inspection import inspect_export\n'
+             'from ..secure_agent.configurable_scope import MAX_SCOPE_BYTES, encode, load_scope, validate_scope\n'),
+            (51, 54,
+             '        self._engagement_report = None\n'
+             '        self._engagement_notice = "Choose a saved v1 engagement export."\n'
+             '        self._path = None\n'),
+            (131, 147,
+             '\n'
+             '    def inspect_engagement(self, path):\n'
+             '        self._idle()\n'
+             '        export = Path(path).absolute()\n'
+             '        self._engagement_report = None\n'
+             '        self._engagement_notice = "Checking saved engagement…"\n'
+             '        self._operation = "engagement_inspection"\n'
+             '        self._start_reader(lambda: inspect_export(export),\n'
+             '                           "Could not read a valid v1 engagement export. Check its format and private file permissions.")\n'
+             '\n'),
+            (299, 302,
+             '            self._engagement_report = report\n'
+             '            self._engagement_notice = error or "Saved v1 engagement inspected."\n'
+             '            return True\n'),
+        ),
+    ),
+    'recon_cockpit/gui/window.py': (
+        (44593, 'ee25376293b2f6eb920006ad29da900b30d5bb6267a56db29dc3c56372f0c18b', '084caaa31a33a0b1eb506011038b279ef77ec750'),
+        (45966, '034a6220e78142e1e509543869b6594d66a5f5d779fac05890d79f719eb8b351', '22e43ef75fc6b88ad16c171aba506744b4b38f15'),
+        (
+            (384, 397,
+             '        page.grid_columnconfigure(0, weight=1)\n'
+             '        page.grid_rowconfigure(1, weight=1)\n'
+             '        self._heading(page, "Saved engagement", "Historical v1 records are read-only and grant no execution authority.").grid(\n'
+             '            row=0, column=0, sticky="w", pady=(0, 15))\n'
+             '        self.buttons["open_engagement"] = self._button(page, "Open v1 export…", self._choose_engagement, primary=True)\n'
+             '        self.buttons["open_engagement"].grid(row=0, column=1, sticky="e", pady=(0, 15))\n'
+             '        card = self._card(page, "Engagement record")\n'
+             '        card.grid(row=1, column=0, columnspan=2, sticky="nsew")\n'
+             '        card.grid_rowconfigure(1, weight=1)\n'),
+            (404, 419,
+             '            self._set_text(self.saved_engagement_detail, snapshot["engagement_notice"])\n'
+             '            return\n'),
+            (474, 477,
+             '        busy = snapshot["busy"]\n'
+             '        for name in ("load_evidence", "open_engagement", "start_dry_run", "start_owned_execution"):\n'
+             '            self.buttons[name].configure(state="disabled" if busy or self._closing else "normal")\n'),
+            (697, 707,
+             '\n'
+             '    def _choose_engagement(self):\n'
+             '        if self._closing or self.controller.snapshot()["busy"]:\n'
+             '            return\n'
+             '        path = filedialog.askopenfilename(parent=self.root, title="Open saved v1 engagement export")\n'
+             '        if path:\n'
+             '            try:\n'
+             '                self.controller.inspect_engagement(path)\n'
+             '            except (ValueError, OSError, RuntimeError):\n'),
+        ),
+    ),
+}

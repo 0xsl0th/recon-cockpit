@@ -15,6 +15,7 @@ from threading import Thread
 
 from ..secure_agent.assessment_inspection import inspect_saved_assessment
 from ..secure_agent.engagement_inspection import inspect_export
+from ..secure_agent.engagement_dispatch_inspection import inspect_export as inspect_ledger_export
 from ..secure_agent.configurable_scope import MAX_SCOPE_BYTES, encode, load_scope, validate_scope
 from ..secure_agent.configurable_contract import encode as encode_contract, policy_for_scope
 from ..secure_agent.configurable_service import ConfigurableAssessmentRequest, ConfigurableAssessmentService
@@ -49,7 +50,7 @@ class DesktopController:
         self._scope = validate_scope(DEFAULT_SCOPE)
         self._report = None
         self._engagement_report = None
-        self._engagement_notice = "Choose a saved v1 engagement export."
+        self._engagement_notice = "Choose a saved engagement export or ledger."
         self._path = None
         self._status = "Choose saved evidence or configure an owned fixture scope."
         self._error = None
@@ -129,14 +130,20 @@ class DesktopController:
         self._start_reader(read_directory, "Evidence could not be replayed. Select a private assessment directory; "
                            "native tool evidence requires the supported Linux parser environment.")
 
-    def inspect_engagement(self, path):
+    def inspect_engagement(self, path, *, version="1"):
         self._idle()
+        if version == "1":
+            reader, label = inspect_export, "v1 engagement export"
+        elif version == "2":
+            reader, label = inspect_ledger_export, "v2 engagement ledger"
+        else:
+            raise ValueError("unknown_engagement_format")
         export = Path(path).absolute()
         self._engagement_report = None
-        self._engagement_notice = "Checking saved engagement…"
+        self._engagement_notice = f"Checking saved {label}…"
         self._operation = "engagement_inspection"
-        self._start_reader(lambda: inspect_export(export),
-                           "Could not read a valid v1 engagement export. Check its format and private file permissions.")
+        self._start_reader(lambda: reader(export),
+                           f"Could not read a valid {label}. Check its format and private file permissions.")
 
     def _start_reader(self, read, failure):
         self._generation += 1
@@ -291,7 +298,7 @@ class DesktopController:
         if self._operation == "engagement_inspection":
             self._operation = None
             self._engagement_report = report
-            self._engagement_notice = error or "Saved v1 engagement inspected."
+            self._engagement_notice = error or f"Saved v{report['schema_version']} engagement inspected."
             return True
         self._operation = None
         self._report, self._error = report, error

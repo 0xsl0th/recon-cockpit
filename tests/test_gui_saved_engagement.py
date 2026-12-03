@@ -8,7 +8,7 @@ import pytest
 
 from recon_cockpit.gui import controller as desktop
 from test_gui_controller import settle
-from test_secure_engagement_dispatch_contract import history, request, roe
+from test_secure_engagement_dispatch_contract import MS, complete, history, request, requests, roe
 from test_secure_engagement_inspection import _bytes, _identity, _save, _snapshot
 
 
@@ -180,5 +180,159 @@ def test_saved_engagement_page_on_private_display(monkeypatch, exports):
                     for field in ("engagement_id", "status", "export_sha256", "roe_sha256"):
                         assert report[field] in content
                     assert "Events\t3" in content and report["execution_authority"] is False
+    finally:
+        window.close()
+
+
+@pytest.fixture
+def ledgers(tmp_path):
+    original = requests()
+    histories = {
+        "outstanding": original[:3],
+        "unresolved": original[:3] + [complete(outcome="unresolved", observation=False)],
+        "mixed": original[:5] + [complete(6, 4 * MS, 5, outcome="reported_failure", observation=False)],
+        "cancelled": original[:3] + [complete(outcome="cancelled", observation=False)],
+    }
+    paths = {key: _save(tmp_path / key, _bytes(history(items))) for key, items in histories.items()}
+    corrupt = history(original[:3])
+    corrupt["events"][0]["request_sha256"] = "0" * 64
+    paths["invalid"] = _save(tmp_path / "private-ledger-name", _bytes(corrupt))
+    identities = {key: _identity(path) for key, path in paths.items()}
+    yield paths
+    assert {key: _identity(path) for key, path in paths.items()} == identities
+
+
+def test_ledger_inspection_uses_only_selected_format(ledgers, exports, monkeypatch):
+    controller = desktop.DesktopController()
+    controller._report = {"old": True}
+    controller._path = "earlier assessment"
+    controller._session = {"phase": "failed"}
+    controller._error = controller._status = "Previous diagnostic"
+    original = controller.snapshot()
+    fields = ("scope", "report", "path", "session", "status", "error")
+    chosen = []
+
+    def watch(inspector, version):
+        def inspect(path):
+            chosen.append(version)
+            return inspector(path)
+        return inspect
+
+    monkeypatch.setattr(desktop, "inspect_export", watch(desktop.inspect_export, "1"))
+    monkeypatch.setattr(desktop, "inspect_ledger_export", watch(desktop.inspect_ledger_export, "2"))
+    for version, path, valid in [
+        ("1", exports[0], True), ("2", ledgers["outstanding"], True),
+        ("2", exports[0], False), ("1", ledgers["unresolved"], False),
+        ("2", ledgers["unresolved"], True), ("2", ledgers["invalid"], False),
+    ]:
+        chosen.clear()
+        controller.inspect_engagement(path, version=version)
+        assert controller.snapshot()["engagement_report"] is None
+        end = settle(controller)
+        assert chosen == [version] and all(end[key] == original[key] for key in fields)
+        assert f"v{version}" in end["engagement_notice"] and path.name not in end["engagement_notice"]
+        report = end["engagement_report"]
+        if valid:
+            assert report["export_sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
+            if version == "2":
+                assert report["authority"] == "none" and report["physical_delivery"] == "unverified"
+                assert report["uncompleted_reservations"] == int(path == ledgers["outstanding"])
+                assert report["reported_outcomes"]["unresolved"] == int(path == ledgers["unresolved"])
+        else:
+            assert report is None
+    chosen.clear()
+    with pytest.raises(ValueError):
+        controller.inspect_engagement(exports[0], version="unexpected")
+    assert not chosen and not controller.snapshot()["busy"]
+
+
+def test_closing_during_v2_inspection_discards_the_result(monkeypatch, ledgers):
+    entered, release = threading.Event(), threading.Event()
+    inspect = desktop.inspect_ledger_export
+
+    def wait_for_close(path):
+        entered.set()
+        assert release.wait(5)
+        return inspect(path)
+
+    monkeypatch.setattr(desktop, "inspect_ledger_export", wait_for_close)
+    controller = desktop.DesktopController()
+    controller.inspect_engagement(ledgers["outstanding"], version="2")
+    try:
+        assert entered.wait(3)
+        with pytest.raises(ValueError, match="desktop_operation_running"):
+            controller.inspect_engagement(ledgers["unresolved"])
+        assert controller.close() is False
+    finally:
+        release.set()
+        controller._thread.join(5)
+    assert controller.close() and controller.snapshot()["engagement_report"] is None
+
+
+@pytest.mark.integration
+def test_keyboard_opens_saved_ledger_and_displays_reported_counts(monkeypatch, ledgers):
+    if os.environ.get("RECON_GUI_INTEGRATION") != "1":
+        pytest.skip("requires an opted-in private Tk display")
+    import tkinter as tk
+    from recon_cockpit.gui import window as ui
+    from test_gui_desktop import pump
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("A historical ledger view attempted another operation")
+
+    monkeypatch.setattr(desktop, "inspect_export", forbidden)
+    monkeypatch.setattr(desktop, "inspect_saved_assessment", forbidden)
+    monkeypatch.setattr(desktop.DesktopController, "_start_session", forbidden)
+    monkeypatch.setattr(desktop.ConfigurableAssessmentService, "__init__", forbidden)
+    root = tk.Tk()
+    controller = desktop.DesktopController()
+    window = ui.CockpitWindow(root, controller)
+    try:
+        root.geometry("1120x720")
+        for theme in ("dark", "light"):
+            if window.theme != theme:
+                window.buttons["theme"].invoke()
+            window.show_page("engagement")
+            window.buttons["open_engagement"].focus_force()
+            root.update()
+            window.buttons["open_engagement"].event_generate("<KeyPress-Tab>")
+            root.update()
+            opener = window.buttons["open_ledger"]
+            assert root.focus_get() == opener and opener.winfo_viewable()
+            prior = None
+            for key, counts in (
+                ("outstanding", (1, 0, 1, 0, 0, 0, 0)), ("unresolved", (1, 1, 0, 1, 0, 0, 0)),
+                ("mixed", (2, 2, 0, 0, 1, 1, 0)), ("cancelled", (1, 1, 0, 0, 0, 0, 1)),
+                (None, None), ("invalid", None),
+            ):
+                chosen = []
+                def choose(**kwargs):
+                    chosen.append(kwargs["title"])
+                    return str(ledgers[key]) if key else ""
+                monkeypatch.setattr(ui.filedialog, "askopenfilename", choose)
+                opener.focus_set()
+                root.update()
+                opener.event_generate("<KeyPress-space>")
+                pump(root, lambda: chosen and not controller.snapshot()["busy"])
+                assert "v2" in chosen[0]
+                detail = window.saved_engagement_detail
+                content = detail.get("1.0", "end-1c")
+                if counts:
+                    labels = ("Reservations", "Completions", "No completion recorded", "Reported unresolved",
+                              "Reported successes", "Reported failures", "Reported cancellations")
+                    lines = content.splitlines()
+                    for label, count in zip(labels, counts, strict=True):
+                        assert f"{label}\t{count}" in lines
+                    assert "Physical delivery\tunverified" in lines and "Execution authority\tnone" in lines
+                    assert hashlib.sha256(ledgers[key].read_bytes()).hexdigest() in content
+                elif key is None:
+                    assert content == prior
+                else:
+                    assert "valid v2" in content and "Reservations" not in content
+                    assert ledgers[key].name not in content
+                prior = content
+            opener.event_generate("<KeyPress-Tab>")
+            root.update()
+            assert root.focus_get() == window.saved_engagement_detail
     finally:
         window.close()
