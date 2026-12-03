@@ -8,6 +8,8 @@ python -m recon_cockpit.finding_report /path/to/assessment-a /path/to/archive-co
 
 Each entry gives the source outcome and reason, original review state, assessment and session IDs, canonical report digest, and ordered evidence references. Separate directories with identical replayed reports count as source copies. Distinct assessments with the same finding title have separate entries. The report preserves inconclusive and not-demonstrated outcomes and labels suggested remediation accordingly.
 
+The configured fixture endpoint gives the target and port recorded for that assessment, including dry runs. Each evidence reference shows its session step, execution status and observation classification. Read those values within their assessment. Separate fixture runs can reuse the same address and port.
+
 To include an existing analyst decision, select its assessment and give the separate record. You can repeat the option. The report displays different verified choices as a disagreement. The source review state stays visible. A recorded choice carries no authenticated reviewer identity.
 
 ```sh
