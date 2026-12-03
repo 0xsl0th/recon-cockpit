@@ -14,6 +14,7 @@ import tempfile
 from threading import Thread
 
 from ..secure_agent.assessment_inspection import inspect_saved_assessment
+from ..secure_agent.engagement_inspection import inspect_export
 from ..secure_agent.configurable_scope import MAX_SCOPE_BYTES, encode, load_scope, validate_scope
 from ..secure_agent.configurable_contract import encode as encode_contract, policy_for_scope
 from ..secure_agent.configurable_service import ConfigurableAssessmentRequest, ConfigurableAssessmentService
@@ -47,6 +48,8 @@ class DesktopController:
     def __init__(self):
         self._scope = validate_scope(DEFAULT_SCOPE)
         self._report = None
+        self._engagement_report = None
+        self._engagement_notice = "Choose a saved v1 engagement export."
         self._path = None
         self._status = "Choose saved evidence or configure an owned fixture scope."
         self._error = None
@@ -65,6 +68,7 @@ class DesktopController:
     def snapshot(self):
         return deepcopy({"scope": self._scope, "preview": scope_preview(self._scope),
             "report": self._report, "path": self._path, "status": self._status,
+            "engagement_report": self._engagement_report, "engagement_notice": self._engagement_notice,
             "error": self._error, "busy": self._busy, "closing": self._closing,
             "operation": self._operation, "session": self._session})
 
@@ -109,9 +113,6 @@ class DesktopController:
     def inspect_directory(self, path):
         self._idle()
         directory = Path(path).absolute()
-        self._generation += 1
-        generation = self._generation
-        self._busy = True
         self._error = None
         # Do not display old successful evidence while a different directory is
         # being checked, or after that inspection fails.
@@ -122,25 +123,47 @@ class DesktopController:
         self._service = self._session = self._session_dir = None
         self._session_mode = None
 
+        def read_directory():
+            return present_report(inspect_saved_assessment(directory), directory)
+
+        self._start_reader(read_directory, "Evidence could not be replayed. Select a private assessment directory; "
+                           "native tool evidence requires the supported Linux parser environment.")
+
+    def inspect_engagement(self, path):
+        self._idle()
+        export = Path(path).absolute()
+        self._engagement_report = None
+        self._engagement_notice = "Checking saved engagement…"
+        self._operation = "engagement_inspection"
+        self._start_reader(lambda: inspect_export(export),
+                           "Could not read a valid v1 engagement export. Check its format and private file permissions.")
+
+    def _start_reader(self, read, failure):
+        self._generation += 1
+        generation = self._generation
+        self._busy = True
+
         def inspect():
             try:
-                result = present_report(inspect_saved_assessment(directory), directory)
+                result = read()
                 error = None
             except BaseException:
                 result = None
-                error = ("Evidence could not be replayed. Select a private assessment directory; "
-                         "native tool evidence requires the supported Linux parser environment.")
+                error = failure
             self._results.put((generation, result, error, None))
 
-        self._thread = Thread(target=inspect, name="recon-evidence-reader", daemon=False)
         try:
+            self._thread = Thread(target=inspect, name="recon-evidence-reader", daemon=False)
             self._thread.start()
         except BaseException:
+            if self._operation == "engagement_inspection":
+                self._engagement_notice = "Saved engagement inspection could not start."
+            else:
+                self._error = "Evidence inspection could not start."
+                self._status = self._error
             self._busy = False
             self._operation = None
             self._thread = None
-            self._error = "Evidence inspection could not start."
-            self._status = self._error
             raise
 
     def start_dry_run(self, parent):
@@ -265,6 +288,11 @@ class DesktopController:
         if generation != self._generation or self._closing:
             return False
         self._busy = False
+        if self._operation == "engagement_inspection":
+            self._operation = None
+            self._engagement_report = report
+            self._engagement_notice = error or "Saved v1 engagement inspected."
+            return True
         self._operation = None
         self._report, self._error = report, error
         if phase is not None:

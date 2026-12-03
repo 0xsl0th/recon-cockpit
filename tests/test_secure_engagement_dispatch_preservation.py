@@ -28,10 +28,19 @@ def _digest(value):
 
 def _pin(paths):
     manifest = {r["path"]: r for r in _gates()["source_baseline"]["complete_tracked_manifest"]}
+    fixture = ROOT / "tests/desktop_engagement_preservation.py"
+    assert fixture.is_file() and not fixture.is_symlink() and not fixture.stat().st_mode & 0o111
+    assert hashlib.sha256(fixture.read_bytes()).hexdigest() == "24ea974bbba5cb895c2a6dc1ae1739b22ac17abf9e4b9c6302dd4f8e8c9370e6"
+    from importlib.util import find_spec
+    assert Path(find_spec("desktop_engagement_preservation").origin).resolve() == fixture
+    from desktop_engagement_preservation import GUI_RECIPES, restore
+    assert set(GUI_RECIPES) == {"recon_cockpit/gui/controller.py", "recon_cockpit/gui/window.py"}
     for name in paths:
         path, expected = ROOT / name, manifest[name]
         assert path.is_file() and not path.is_symlink(), name
         raw = path.read_bytes()
+        if name in GUI_RECIPES:
+            raw = restore(raw, GUI_RECIPES[name])
         exact_dependency_changes = {'pyproject.toml': ('3989fe11357acb3144ea7c5e0dc87aebe970e325f32e1a9fbbb1f82954574832',
                             b'test = ["pytest>=8"]\n',
                             b'test = ["pytest==9.1.1"]\n'),
