@@ -8,6 +8,7 @@ import stat
 import sys
 
 from .finding_disposition import inspect_disposition, inspect_remediation_plan
+from .finding_retest import inspect_retest
 from .secure_agent.evidence import _encode, inspect_assessment
 
 
@@ -26,6 +27,7 @@ class _Group:
     copies: int = 1
     decisions: set = field(default_factory=set)
     remediation_plans: set = field(default_factory=set)
+    retests: dict = field(default_factory=dict)
 
 
 def _stamp(path):
@@ -35,7 +37,7 @@ def _stamp(path):
     return info.st_dev, info.st_ino, info.st_mode, info.st_mtime_ns, info.st_ctime_ns
 
 
-def _matched_record(sources, selected, record_path, inspector, kind):
+def _selected_source(sources, selected, kind):
     path = Path(selected)
     stamp = _stamp(path)
     if stamp[:2] not in sources:
@@ -43,16 +45,27 @@ def _matched_record(sources, selected, record_path, inspector, kind):
     original, group = sources[stamp[:2]]
     if stamp != original:
         raise ReportError("assessment_changed")
-    record = inspector(path, record_path)
+    return path, original, group
+
+
+def _check_binding(source, record, kind):
+    path, original, group = source
     if (_stamp(path) != original or record["source_report_sha256"] != group.digest
             or record["assessment_id"] != group.report["assessment_id"]
             or record["session_id"] != group.report["session_id"]
             or record["evidence"] != group.report["finding"]["evidence"]):
         raise ReportError(f"{kind}_source_changed")
+
+
+def _matched_record(sources, selected, record_path, inspector, kind):
+    source = _selected_source(sources, selected, kind)
+    path, _, group = source
+    record = inspector(path, record_path)
+    _check_binding(source, record, kind)
     return group, record
 
 
-def _collect(assessments, dispositions, remediation_plans):
+def _collect(assessments, dispositions, remediation_plans, retests):
     groups = {}
     sources = {}
     for selected in assessments:
@@ -84,6 +97,15 @@ def _collect(assessments, dispositions, remediation_plans):
     for selected, record_path in remediation_plans:
         group, record = _matched_record(sources, selected, record_path, inspect_remediation_plan, "remediation_plan")
         group.remediation_plans.add(record["remediation_plan"])
+    for baseline, follow_up, designation, completion in retests:
+        original = _selected_source(sources, baseline, "retest")
+        later = _selected_source(sources, follow_up, "retest")
+        record = inspect_retest(original[0], later[0], designation, completion)
+        _check_binding(original, record["baseline"], "retest")
+        _check_binding(later, record["follow_up"], "retest")
+        links = original[2].retests
+        if links.setdefault(record["designation_sha256"], record) != record:
+            raise ReportError("conflicting_retest_completions")
     return [groups[key] for key in sorted(groups)]
 
 
@@ -136,6 +158,14 @@ def _render(groups, source_count):
                       f"| External analyst disposition | {_format_choices(group.decisions)} |"])
         if group.remediation_plans:
             lines.append(f"| External remediation plan | {_format_choices(group.remediation_plans)} |")
+        if group.retests:
+            lines.extend(["", "### Locally designated follow-ups", "",
+                          "| Declared subject | Follow-up assessment | Session | Observed outcome | Source reason | Designation SHA-256 |",
+                          "| --- | --- | --- | --- | --- | --- |"])
+            for digest, record in sorted(group.retests.items()):
+                later = record["follow_up"]
+                lines.append(f"| `{record['subject_id']}` | `{later['assessment_id']}` | `{later['session_id']}` | "
+                             f"`{later['outcome']}` | `{later['reason']}` | `{digest}` |")
         lines.extend(["", "### Evidence", ""])
         if not finding["evidence"]:
             lines.append("No completed execution evidence is available.")
@@ -157,14 +187,15 @@ def _render(groups, source_count):
     return "\n".join(lines) + "\n"
 
 
-def consolidate(assessments, dispositions=(), remediation_plans=()):
-    """Read selected directories and optional (assessment, external record) pairs."""
+def consolidate(assessments, dispositions=(), remediation_plans=(), retests=()):
+    """Read selected assessments and verify any separately supplied records."""
     if (not isinstance(assessments, (tuple, list)) or not 1 <= len(assessments) <= MAX_SELECTIONS
             or not isinstance(dispositions, (tuple, list)) or not isinstance(remediation_plans, (tuple, list))
-            or len(dispositions) + len(remediation_plans) > MAX_SELECTIONS):
+            or not isinstance(retests, (tuple, list))
+            or len(dispositions) + len(remediation_plans) + 2 * len(retests) > MAX_SELECTIONS):
         raise ReportError("invalid_report_selection")
     try:
-        groups = _collect(assessments, dispositions, remediation_plans)
+        groups = _collect(assessments, dispositions, remediation_plans, retests)
     except ReportError:
         raise
     except (OSError, ValueError, TypeError, RuntimeError):
@@ -184,9 +215,12 @@ def main(argv=None):
                         help="Check an external disposition for a selected assessment")
     parser.add_argument("--remediation-plan", nargs=2, action="append", default=[], metavar=("ASSESSMENT", "RECORD"),
                         help="Check a remediation plan for a selected assessment")
+    parser.add_argument("--retest", nargs=4, action="append", default=[],
+                        metavar=("BASELINE", "FOLLOW_UP", "DESIGNATION", "RECORD"),
+                        help="Check a designated follow-up between two selected assessments")
     args = parser.parse_args(argv)
     try:
-        report = consolidate(args.assessments, args.disposition, args.remediation_plan)
+        report = consolidate(args.assessments, args.disposition, args.remediation_plan, args.retest)
     except ReportError as error:
         print(str(error), file=sys.stderr)
         return 1

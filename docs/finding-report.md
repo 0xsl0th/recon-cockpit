@@ -22,4 +22,21 @@ To include a recorded decision about the suggested remediation, supply the saved
 python -m recon_cockpit.finding_report /path/to/assessment-a --remediation-plan /path/to/assessment-a /path/to/private-reviews/plan.json
 ```
 
-Select up to 32 different assessment directories and up to 32 external records across both options. Selecting the same directory twice, finding different histories for one assessment ID, or failing a source or record check stops the report. A successful comparison confirms the selected historical evidence. The plan describes an intention. Remediation completion and retesting require separately linked evidence.
+### Include a designated follow-up
+
+For an intact validated R2 case A finding, the owner can designate a follow-up session for the same specimen and finding. Keep the designation and completion record in a separate private directory (mode 0700). Set `SUBJECT_ID` to the owner's stable UUID4 for the specimen and `FOLLOW_UP_SESSION` to the distinct UUID4 reserved for the follow-up. Keep the original record that associates that specimen with both assessments. Matching titles or loopback endpoints cannot establish this relationship.
+
+Before the follow-up, create the designation from the saved baseline. Once the follow-up is available, record and inspect the two saved assessments.
+
+```sh
+python -m recon_cockpit.finding_retest designate "$BASELINE" "$DESIGNATION" \
+  --subject-id "$SUBJECT_ID" --follow-up-session "$FOLLOW_UP_SESSION"
+python -m recon_cockpit.finding_retest record "$BASELINE" "$FOLLOW_UP" "$DESIGNATION" "$RECORD"
+python -m recon_cockpit.finding_retest inspect "$BASELINE" "$FOLLOW_UP" "$DESIGNATION" "$RECORD"
+python -m recon_cockpit.finding_report "$BASELINE" "$FOLLOW_UP" \
+  --retest "$BASELINE" "$FOLLOW_UP" "$DESIGNATION" "$RECORD"
+```
+
+The completion record binds the designation to the actual follow-up assessment, session, report digest and ordered evidence. Inspection checks both saved assessments and refuses a follow-up that reuses a baseline execution ID. The report places the declared link under the baseline and retains the follow-up's own outcome, reason and evidence. A negative finding applies to that observation. An inconclusive result can have no completed evidence. These local records do not authenticate the declarant, prove creation time or certify a repair.
+
+Select up to 32 different assessment directories and up to 32 external record files across all options. Each `--retest` uses two files, the designation and the completion. Selecting the same directory twice, finding different histories for one assessment ID, supplying contradictory completions for one designation, or failing a source or record check stops the report.
