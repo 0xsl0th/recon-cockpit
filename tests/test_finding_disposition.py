@@ -1,0 +1,263 @@
+"""Independently stored analyst choices for one replayed, data-only R2 finding."""
+
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import json
+import os
+import stat
+import subprocess
+import sys
+
+import pytest
+
+from recon_cockpit import finding_disposition as review
+from test_secure_assessment_evidence import complete
+
+
+def canonical(value):
+    return json.dumps(value, sort_keys=True, ensure_ascii=True, allow_nan=False, separators=(",", ":")).encode("ascii")
+
+
+@pytest.fixture
+def sample(tmp_path):
+    source = tmp_path / "bundle"
+    report = complete(source)
+    directory = tmp_path / "reviews"
+    directory.mkdir(mode=0o700)
+    return source, report, directory / "decision.json"
+
+
+def source_state(path):
+    return {p.name: (p.read_bytes(), p.stat().st_ino, p.stat().st_mode, p.stat().st_mtime_ns) for p in path.iterdir()}
+
+
+@pytest.mark.parametrize("decision", ["confirmed", "disputed", "needs_more_evidence"])
+def test_external_record_and_fresh_inspection(sample, decision, monkeypatch):
+    source, report, path = sample
+    before = source_state(source)
+    calls = []
+    inspector = review.inspect_assessment
+
+    def replay(directory):
+        result = inspector(directory)
+        calls.append(result)
+        return result
+
+    monkeypatch.setattr(review, "inspect_assessment", replay)
+    record = review.record_disposition(source, path, decision)
+    expected = {
+        "schema_version": "1", "kind": "finding_disposition", "workflow": "owned-http-assessment-v1",
+        "fixture_case": "a", "assessment_id": report["assessment_id"], "session_id": report["session_id"],
+        "source_report_sha256": hashlib.sha256(canonical(report)).hexdigest(),
+        "finding_title": report["finding"]["title"], "validation_status": "validated",
+        "source_review_status": "pending_operator_review", "analyst_disposition": decision,
+        "evidence": report["finding"]["evidence"],
+    }
+    assert record == expected and path.read_bytes() == canonical(expected)
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600 and calls == [report]
+    assert review.inspect_disposition(source, path) == expected and calls == [report, report]
+    assert source_state(source) == before
+    with pytest.raises(review.DispositionError):
+        review.record_disposition(source, path, decision)
+    assert path.read_bytes() == canonical(expected)
+
+
+def test_equal_title_foreign_source_and_representation(sample, tmp_path):
+    source, report, path = sample
+    expected = review.record_disposition(source, path, "disputed")
+    other = tmp_path / "other"
+    second = complete(other)
+    assert second["finding"]["title"] == report["finding"]["title"]
+    assert second["assessment_id"] != report["assessment_id"]
+    with pytest.raises(review.DispositionError):
+        review.inspect_disposition(other, path)
+    member = source / "report.json"
+    member.write_bytes(b"\n" + member.read_bytes() + b"\n")
+    assert review.inspect_disposition(source, path) == expected
+    member.write_bytes(member.read_bytes().replace(b"pending_operator_review", b"altered_source_review"))
+    with pytest.raises(review.DispositionError):
+        review.inspect_disposition(source, path)
+    with pytest.raises(review.DispositionError):
+        review.record_disposition(source, path.with_name("new"), "confirmed")
+    assert not path.with_name("new").exists()
+
+
+def test_refused_material_and_no_default(sample, tmp_path):
+    source, _, path = sample
+    other = tmp_path / "case-b"
+    complete(other, case="b")
+    for bad in (other, tmp_path / "missing"):
+        with pytest.raises(review.DispositionError):
+            review.record_disposition(bad, path, "confirmed")
+        assert not path.exists()
+    for decision in ("", None, "unexpected", "pending_operator_review"):
+        with pytest.raises(review.DispositionError):
+            review.record_disposition(source, path, decision)
+    original = review.record_disposition(source, path, "needs_more_evidence")
+    raw = path.read_bytes()
+    for altered in (raw[:65], raw+b"\n", raw.replace(b"validated", b"disputed"), b"x"*4097,
+                    canonical(dict(original, finding_title="untrusted")), canonical(dict(original, evidence=original["evidence"][::-1]))):
+        path.write_bytes(altered)
+        with pytest.raises(review.DispositionError):
+            review.inspect_disposition(source, path)
+        assert path.read_bytes() == altered
+
+
+def test_private_location_and_aliases(sample, tmp_path):
+    source, _, path = sample
+    before = source_state(source)
+    alias = tmp_path / "alias"
+    alias.symlink_to(source, target_is_directory=True)
+    foreign = tmp_path / "other-bundle"
+    complete(foreign)
+    store = tmp_path / "store"
+    store.mkdir(mode=0o700)
+    (store / "records.sqlite3").touch(mode=0o600)
+    public = tmp_path / "public"
+    public.mkdir(mode=0o700)
+    public.chmod(0o755)
+    for output in (source / "extra", alias / "extra", foreign / "extra", store / "extra", public / "extra",
+                   path.with_name("records.sqlite3")):
+        with pytest.raises(review.DispositionError):
+            review.record_disposition(source, output, "confirmed")
+        assert not output.exists()
+    path.symlink_to(source/"report.json")
+    with pytest.raises(review.DispositionError):
+        review.record_disposition(source, path, "confirmed")
+    with pytest.raises(review.DispositionError):
+        review.inspect_disposition(source, path)
+    assert source_state(source) == before
+
+
+def test_hardlinks_permissions_and_special_input(sample):
+    source, _, path = sample
+    review.record_disposition(source, path, "confirmed")
+    second = path.with_name("alias")
+    os.link(path, second)
+    with pytest.raises(review.DispositionError):
+        review.inspect_disposition(source, second)
+    second.unlink()
+    path.chmod(0o644)
+    with pytest.raises(review.DispositionError):
+        review.inspect_disposition(source, path)
+    fifo = path.with_name("fifo")
+    os.mkfifo(fifo, 0o600)
+    with pytest.raises(review.DispositionError):
+        review.inspect_disposition(source, fifo)
+
+
+def test_failed_partial_write_is_preserved(sample, monkeypatch):
+    source, _, path = sample
+    write = os.write
+    calls = []
+    def short_write(fd, data):
+        calls.append(len(data))
+        if len(calls) == 1:
+            return write(fd, data[:17])
+        raise OSError("synthetic interrupted write")
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "write", short_write)
+        with pytest.raises(review.DispositionError):
+            review.record_disposition(source, path, "confirmed")
+    prefix = path.read_bytes()
+    assert len(prefix) == 17 and len(calls) == 2
+    with pytest.raises(review.DispositionError):
+        review.inspect_disposition(source, path)
+    with pytest.raises(review.DispositionError):
+        review.record_disposition(source, path, "confirmed")
+    assert path.read_bytes() == prefix
+
+
+def test_concurrent_choices_never_overwrite(sample):
+    source, _, path = sample
+    def apply(choice):
+        try:
+            return review.record_disposition(source, path, choice)["analyst_disposition"]
+        except review.DispositionError:
+            return None
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(apply, ("confirmed", "disputed")))
+    assert results.count(None) == 1
+    assert review.inspect_disposition(source, path)["analyst_disposition"] == next(r for r in results if r)
+
+
+def test_module_cli_requires_explicit_choice(sample):
+    source, _, path = sample
+    def cli(*args):
+        return subprocess.run([sys.executable, "-m", "recon_cockpit.finding_disposition", *map(str, args)],
+                              text=True, capture_output=True, timeout=15)
+    assert cli("--help").returncode == 0
+    assert cli("record", source, path).returncode != 0 and not path.exists()
+    saved = cli("record", source, path, "--decision", "disputed")
+    read = cli("inspect", source, path)
+    assert saved.returncode == read.returncode == 0 and saved.stdout == read.stdout
+    assert json.loads(read.stdout)["analyst_disposition"] == "disputed"
+    bad = cli("inspect", source, path.with_name("private-marker"))
+    assert bad.returncode != 0 and not bad.stdout and "private-marker" not in bad.stderr
+
+
+def test_source_path_switched_after_replay_refuses_new_record(sample, tmp_path, monkeypatch):
+    source, _, path = sample
+    replacement = tmp_path / "replacement"
+    complete(replacement)
+    replay = review.inspect_assessment
+
+    def switch_after_inspection(directory):
+        result = replay(directory)
+        source.rename(tmp_path / "retained-source")
+        replacement.rename(source)
+        return result
+
+    monkeypatch.setattr(review, "inspect_assessment", switch_after_inspection)
+    with pytest.raises(review.DispositionError):
+        review.record_disposition(source, path, "confirmed")
+    assert not path.exists()
+
+
+def test_mode_change_during_write_cannot_pass_as_private(sample, monkeypatch):
+    source, _, path = sample
+    write = os.write
+
+    def change_mode(fd, data):
+        size = write(fd, data)
+        os.fchmod(fd, 0o644)
+        return size
+
+    monkeypatch.setattr(os, "write", change_mode)
+    with pytest.raises(review.DispositionError):
+        review.record_disposition(source, path, "confirmed")
+    assert path.exists()
+    with pytest.raises(review.DispositionError):
+        review.inspect_disposition(source, path)
+
+@pytest.mark.parametrize("marker", ["manifest.json", "records.sqlite3"])
+@pytest.mark.parametrize("operation", ["record", "inspect"])
+def test_parent_becoming_protected_is_refused(sample, monkeypatch, marker, operation):
+    source, _, path = sample
+    if operation == "inspect":
+        review.record_disposition(source, path, "confirmed")
+    check_file = review.files._check_file
+    def mark_parent(*args):
+        check_file(*args)
+        (path.parent / marker).touch(mode=0o600, exist_ok=True)
+
+    monkeypatch.setattr(review.files, "_check_file", mark_parent)
+    with pytest.raises(review.DispositionError):
+        if operation == "record":
+            review.record_disposition(source, path, "confirmed")
+        else:
+            review.inspect_disposition(source, path)
+    assert path.exists()
+
+
+def test_invalid_arguments_have_a_bounded_diagnostic(sample, capsys):
+    source, _, path = sample
+    marker = "private-marker-" * 450
+    for args in ([marker], ["record", str(source), str(path), "--decision", marker],
+                 ["inspect", str(source), str(path), marker]):
+        with pytest.raises(SystemExit) as exc:
+            review.main(args)
+        captured = capsys.readouterr()
+        assert exc.value.code == 2 and not captured.out
+        assert 0 < len(captured.err) <= 80 and "private-marker" not in captured.err
+        assert not path.exists()

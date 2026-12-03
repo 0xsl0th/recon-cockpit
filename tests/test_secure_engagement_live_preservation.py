@@ -602,7 +602,12 @@ def test_exact_accepted_source_and_change_allowlist():
         "tests/desktop_engagement_preservation.py": "f338b468abe3b78942418a12f71fd4f2ad6255e550024580b96010cd90b603d8",
         "tests/test_gui_saved_engagement.py": "8b4d752d146bd0115563f55819d613ec8cefd535c60a389198d677fbbfb96f4b",
     }
-    for name, digest in desktop_files.items():
+    disposition_files = {
+        "recon_cockpit/finding_disposition.py": "40e1f687a4c9221226f4a31d21ad3b68e82ddfd1209e592d524f667411533a41",
+        "tests/test_finding_disposition.py": "777050905f29c2cf8f5c4b601eaa991e9ebfd9cc728f0952ac528613bcb3c9b2",
+        "docs/finding-disposition.md": "c10cea6089bdec21725b92fb9c0c41718a81d61528c4f807bef7bf9b58325429",
+    }
+    for name, digest in (*desktop_files.items(), *disposition_files.items()):
         path = ROOT / name
         assert stat.S_ISREG(path.lstat().st_mode) and not path.stat().st_mode & 0o111
         raw = path.read_bytes()
@@ -610,7 +615,7 @@ def test_exact_accepted_source_and_change_allowlist():
         blob = hashlib.sha1(b"blob " + str(len(raw)).encode("ascii") + b"\0" + raw).hexdigest()
         assert subprocess.check_output(["git", "ls-files", "--stage", "-z", "--", name], cwd=ROOT) == (
             f"100644 {blob} 0\t{name}\0".encode())
-    assert tracked <= {row['path'] for row in baseline} | _new_paths() | sync_additions | reviewed_documents.keys() | s43_codec_files.keys() | desktop_files.keys()
+    assert tracked <= {row['path'] for row in baseline} | _new_paths() | sync_additions | reviewed_documents.keys() | s43_codec_files.keys() | desktop_files.keys() | disposition_files.keys()
     assert all((ROOT / name).is_file() for name in _new_paths())
 
 
