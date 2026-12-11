@@ -11,7 +11,7 @@ from queue import Empty, Queue
 import stat
 import sys
 import tempfile
-from threading import Thread
+from threading import Event, Lock, Thread
 
 from ..finding_report import MAX_SELECTIONS, asset_report, consolidate
 from ..secure_agent.assessment_inspection import inspect_saved_assessment
@@ -50,6 +50,25 @@ def read_scope_file(path):
         os.close(descriptor)
 
 
+class _SavedReportRead:
+    """One worker publishes input counts for its own read; only the UI publishes results."""
+
+    def __init__(self):
+        self.cancelled = Event()
+        self._lock = Lock()
+        self._checked = None
+
+    def checkpoint(self, checked, total):
+        if self.cancelled.is_set():
+            raise InterruptedError("saved_read_cancelled")
+        with self._lock:
+            self._checked = (checked, total)
+
+    def counts(self):
+        with self._lock:
+            return self._checked
+
+
 class DesktopController:
     """A draft and a saved session stay separate; neither authorizes execution."""
 
@@ -62,6 +81,7 @@ class DesktopController:
         self._finding_retests = ()
         self._finding_reviews = ()
         self._finding_report = None
+        self._saved_read = None
         self._finding_notice = "Choose saved assessment directories."
         self._path = None
         self._status = "Choose saved evidence or configure an owned fixture scope."
@@ -86,6 +106,7 @@ class DesktopController:
             "finding_retests": self._finding_retests,
             "finding_reviews": self._finding_reviews, "finding_slots_left": self._finding_slots_left(),
             "finding_notice": self._finding_notice,
+            "finding_can_cancel": self._saved_read is not None and not self._saved_read.cancelled.is_set(),
             "error": self._error, "busy": self._busy, "closing": self._closing,
             "operation": self._operation, "session": self._session})
 
@@ -236,7 +257,10 @@ class DesktopController:
             failure += " Check that each private designation and completion matches its baseline and follow-up."
         if reviews:
             failure += " Check that each review file matches its selected assessment and record type."
-        self._start_saved_report("finding_report", lambda sources: consolidate(sources, retests=retests, **reviews), failure)
+        def read(sources, *, on_progress):
+            return consolidate(sources, retests=retests, on_progress=on_progress, **reviews)
+
+        self._start_saved_report("finding_report", read, failure)
 
     def generate_asset_report(self):
         self._start_saved_report("asset_report", asset_report,
@@ -251,7 +275,14 @@ class DesktopController:
         self._finding_report = None
         self._finding_notice = ("Reading saved assets…" if operation == "asset_report" else "Reading saved assessments…")
         self._operation = operation
-        self._start_reader(lambda: reader(sources), failure)
+        progress = self._saved_read = _SavedReportRead()
+        self._start_reader(lambda: reader(sources, on_progress=progress.checkpoint), failure)
+
+    def cancel_saved_read(self):
+        self._open()
+        if self._saved_read is not None:
+            self._saved_read.cancelled.set()
+            self._finding_notice = "Cancelling saved report…"
 
     def _start_reader(self, read, failure):
         self._generation += 1
@@ -283,6 +314,7 @@ class DesktopController:
             self._busy = False
             self._operation = None
             self._thread = None
+            self._saved_read = None
             raise
 
     def start_dry_run(self, parent):
@@ -385,6 +417,15 @@ class DesktopController:
         changed = False
         if self._closing:
             return False
+        if self._saved_read is not None and not self._saved_read.cancelled.is_set():
+            counts = self._saved_read.counts()
+            if counts is not None:
+                checked, total = counts
+                notice = f"Checked {checked} of {total} saved inputs."
+                if checked == total:
+                    notice += " Preparing report…"
+                changed = self._finding_notice != notice
+                self._finding_notice = notice
         if self._operation == "session" and self._busy:
             state = self._service.snapshot()["state"]
             current = self._session_view("running" if state in {"ready", "running"} else "replaying")
@@ -408,9 +449,13 @@ class DesktopController:
             return False
         self._busy = False
         if self._operation in {"finding_report", "asset_report"}:
-            self._finding_report = report
-            self._finding_notice = error or ("Saved asset report ready." if self._operation == "asset_report"
-                                             else "Historical findings report ready.")
+            if self._saved_read.cancelled.is_set():
+                self._finding_notice = "Saved report cancelled."
+            else:
+                self._finding_report = report
+                self._finding_notice = error or ("Saved asset report ready." if self._operation == "asset_report"
+                                                 else "Historical findings report ready.")
+            self._saved_read = None
             self._operation = None
             return True
         if self._operation == "engagement_inspection":
@@ -442,6 +487,8 @@ class DesktopController:
         if not self._closing:
             if self._operation == "session" and self._busy:
                 self.cancel_session()
+            if self._saved_read is not None:
+                self.cancel_saved_read()
             self._closing = True
             self._generation += 1
         if self._thread is not None and self._thread.is_alive():
@@ -454,5 +501,6 @@ class DesktopController:
                 break
         self._busy = False
         self._operation = None
+        self._saved_read = None
         self._status = "Closed."
         return True

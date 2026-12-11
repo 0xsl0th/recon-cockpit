@@ -66,10 +66,23 @@ def _matched_record(sources, selected, record_path, inspector, kind):
     return group, record
 
 
-def _collect(assessments, dispositions, remediation_plans, retests, severities):
+def _collect(assessments, dispositions, remediation_plans, retests, severities, on_progress):
+    total = sum(map(len, (assessments, dispositions, remediation_plans, retests, severities)))
+    checked = 0
+
+    def inputs(selection):
+        nonlocal checked
+        for item in selection:
+            yield item
+            checked += 1
+            if on_progress is not None:
+                on_progress(checked, total)
+
+    if on_progress is not None:
+        on_progress(0, total)
     groups = {}
     sources = {}
-    for selected in assessments:
+    for selected in inputs(assessments):
         path = Path(selected)
         stamp = _stamp(path)
         key = stamp[:2]
@@ -92,16 +105,16 @@ def _collect(assessments, dispositions, remediation_plans, retests, severities):
             group.copies += 1
         sources[key] = stamp, group
 
-    for selected, record_path in dispositions:
+    for selected, record_path in inputs(dispositions):
         group, record = _matched_record(sources, selected, record_path, inspect_disposition, "disposition")
         group.decisions.add(record["analyst_disposition"])
-    for selected, record_path in remediation_plans:
+    for selected, record_path in inputs(remediation_plans):
         group, record = _matched_record(sources, selected, record_path, inspect_remediation_plan, "remediation_plan")
         group.remediation_plans.add(record["remediation_plan"])
-    for selected, record_path in severities:
+    for selected, record_path in inputs(severities):
         group, record = _matched_record(sources, selected, record_path, inspect_severity, "severity")
         group.severities.add(record["analyst_severity"])
-    for baseline, follow_up, designation, completion in retests:
+    for baseline, follow_up, designation, completion in inputs(retests):
         original = _selected_source(sources, baseline, "retest")
         later = _selected_source(sources, follow_up, "retest")
         record = inspect_retest(original[0], later[0], designation, completion)
@@ -198,29 +211,29 @@ def _render(groups, source_count):
     return "\n".join(lines) + "\n"
 
 
-def _read_groups(assessments, dispositions=(), remediation_plans=(), retests=(), severities=()):
+def _read_groups(assessments, dispositions=(), remediation_plans=(), retests=(), severities=(), on_progress=None):
     if (not isinstance(assessments, (tuple, list)) or not 1 <= len(assessments) <= MAX_SELECTIONS
             or not isinstance(dispositions, (tuple, list)) or not isinstance(remediation_plans, (tuple, list))
             or not isinstance(retests, (tuple, list)) or not isinstance(severities, (tuple, list))
             or len(dispositions) + len(remediation_plans) + 2 * len(retests) + len(severities) > MAX_SELECTIONS):
         raise ReportError("invalid_report_selection")
     try:
-        return _collect(assessments, dispositions, remediation_plans, retests, severities)
+        return _collect(assessments, dispositions, remediation_plans, retests, severities, on_progress)
     except ReportError:
         raise
     except (OSError, ValueError, TypeError, RuntimeError):
         raise ReportError("finding_report_unavailable") from None
 
 
-def consolidate(assessments, dispositions=(), remediation_plans=(), retests=(), *, severities=()):
-    """Read selected assessments and verify any separately supplied records."""
-    groups = _read_groups(assessments, dispositions, remediation_plans, retests, severities)
+def consolidate(assessments, dispositions=(), remediation_plans=(), retests=(), *, severities=(), on_progress=None):
+    """Read selected assessments and records, optionally reporting (inputs checked, total)."""
+    groups = _read_groups(assessments, dispositions, remediation_plans, retests, severities, on_progress)
     return _render(groups, len(assessments))
 
 
-def asset_report(assessments):
+def asset_report(assessments, *, on_progress=None):
     """Show each replayed assessment's own fixture identity and observations."""
-    groups = _read_groups(assessments)
+    groups = _read_groups(assessments, on_progress=on_progress)
     lines = ["# Historical asset report", "",
              "| Selected directories | Unique source reports |", "| --- | --- |",
              f"| {len(assessments)} | {len(groups)} |",

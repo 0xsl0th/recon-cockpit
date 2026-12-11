@@ -11,6 +11,7 @@ import tkinter as tk
 from tkinter import filedialog, font, ttk
 
 from ..finding_report import MAX_SELECTIONS
+from ..secure_agent import tool_catalog
 from .controller import FINDING_REVIEW_ARGUMENTS
 from .presentation import safe_text
 from .themes import palette
@@ -34,7 +35,10 @@ class CockpitWindow:
         self._selected = None
         self._last_scope = None
         self._retest_endpoints = (None, None)
+        self._report_origin = "generate_report"
         self._review_kind = tk.StringVar(root, "Severity")
+        self._catalog_filter = tk.StringVar(root)
+        self._catalog_id = None
         self.scope_fields = {name: tk.StringVar(root) for name in self.FIELD_NAMES}
         self.status_var = tk.StringVar(root, "Ready")
         self.error_var = tk.StringVar(root, "")
@@ -45,6 +49,7 @@ class CockpitWindow:
         self.root.protocol("WM_DELETE_WINDOW", self.close)
         self._configure_fonts()
         self._build()
+        self._catalog_filter.trace_add("write", self._filter_catalog)
         self.refresh()
         self._after_id = self.root.after(100, self._poll)
 
@@ -99,7 +104,7 @@ class CockpitWindow:
         content.grid(row=2, column=0, sticky="nsew", padx=18, pady=(4, 14))
         content.grid_columnconfigure(0, weight=1)
         content.grid_rowconfigure(0, weight=1)
-        for name in ("overview", "scope", "evidence", "engagement", "findings"):
+        for name in ("overview", "scope", "evidence", "engagement", "findings", "catalog"):
             page = self._frame(content, color=c["background"])
             page.grid(row=0, column=0, sticky="nsew")
             self.pages[name] = page
@@ -109,6 +114,7 @@ class CockpitWindow:
         self._build_evidence(self.pages["evidence"])
         self._build_engagement(self.pages["engagement"])
         self._build_findings(self.pages["findings"])
+        self._build_catalog(self.pages["catalog"])
         footer = self._frame(main, border=True)
         footer.grid(row=3, column=0, sticky="ew")
         footer.grid_columnconfigure(1, weight=1)
@@ -124,7 +130,7 @@ class CockpitWindow:
         rail.grid(row=0, column=0, sticky="ns")
         rail.grid_propagate(False)
         rail.grid_columnconfigure(0, weight=1)
-        rail.grid_rowconfigure(7, weight=1)
+        rail.grid_rowconfigure(8, weight=1)
         brand = self._frame(rail, color=c["rail"])
         brand.grid(row=0, column=0, sticky="ew", padx=18, pady=(27, 5))
         mark = tk.Canvas(brand, width=27, height=36, background=c["rail"], highlightthickness=0)
@@ -139,7 +145,8 @@ class CockpitWindow:
                                                    ("scope", "02", "Scope"),
                                                    ("evidence", "03", "Evidence"),
                                                    ("engagement", "04", "Engagement"),
-                                                   ("findings", "05", "Findings")), 2):
+                                                   ("findings", "05", "Findings"),
+                                                   ("catalog", "06", "Catalog")), 2):
             button = tk.Button(rail, text=f"{number}    {title}", anchor="w",
                                command=lambda page=name: self.show_page(page),
                                font=(self.family, 11), padx=16, pady=13, relief="flat",
@@ -148,7 +155,7 @@ class CockpitWindow:
             button.grid(row=row, column=0, sticky="ew", padx=10, pady=3)
             self.nav_buttons[name] = button
         notes = self._frame(rail, color=c["rail"])
-        notes.grid(row=8, column=0, sticky="ew", padx=17, pady=22)
+        notes.grid(row=9, column=0, sticky="ew", padx=17, pady=22)
         self._label(notes, "LOCAL WORKSPACE", size=8, bold=True,
                     color=c["rail_muted"]).pack(anchor="w", pady=(0, 10))
         self._label(notes, "●  Saved evidence", size=10, color=c["rail_text"]).pack(anchor="w")
@@ -405,6 +412,90 @@ class CockpitWindow:
         self.saved_engagement_detail.configure(tabs=("180p",), takefocus=True)
         frame.grid(row=1, column=0, sticky="nsew")
 
+    def _build_catalog(self, page):
+        page.grid_columnconfigure(0, weight=2, uniform="catalog")
+        page.grid_columnconfigure(1, weight=3, uniform="catalog")
+        page.grid_rowconfigure(2, weight=1)
+        self._heading(page, "Tool catalog", "Browse the accepted profiles and their declared effects.").grid(
+            row=0, column=0, columnspan=2, sticky="w", pady=(0, 10))
+        search = self._frame(page)
+        search.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(0, 8))
+        search.grid_columnconfigure(1, weight=1)
+        self._label(search, "Filter profiles").grid(row=0, column=0, padx=8)
+        self.catalog_search = tk.Entry(search, textvariable=self._catalog_filter, background=self.colors["input"],
+                                     foreground=self.colors["text"], insertbackground=self.colors["text"])
+        self.catalog_search.grid(row=0, column=1, sticky="ew", padx=(0, 8), pady=6)
+        card = self._card(page, "Profiles")
+        card.grid(row=2, column=0, sticky="nsew", padx=(0, 6))
+        card.grid_rowconfigure(1, weight=1)
+        self.catalog_list = tk.Listbox(card, width=1, height=6, exportselection=False,
+                                       background=self.colors["input"], foreground=self.colors["text"],
+                                       selectbackground=self.colors["selection"], selectforeground=self.colors["text"],
+                                       highlightcolor=self.colors["text"])
+        self.catalog_list.grid(row=1, column=0, sticky="nsew")
+        scroll = ttk.Scrollbar(card, orient="vertical", command=self.catalog_list.yview)
+        self.catalog_list.configure(yscrollcommand=scroll.set)
+        scroll.grid(row=1, column=1, sticky="ns")
+        self.catalog_list.bind("<<ListboxSelect>>", self._show_catalog_detail)
+        card = self._card(page, "Profile details")
+        card.grid(row=2, column=1, sticky="nsew", padx=(6, 0))
+        card.grid_rowconfigure(1, weight=1)
+        frame, self.catalog_detail = self._text(card)
+        self.catalog_detail.configure(takefocus=True, highlightthickness=2, highlightcolor=self.colors["text"],
+                                      highlightbackground=self.colors["surface"])
+        frame.grid(row=1, column=0, sticky="nsew")
+
+    def _load_catalog(self):
+        try:
+            rows = tool_catalog.list_tools()["tools"]
+            self._catalog_rows = [
+                (row["tool_id"], tuple(value.casefold() for value in (
+                    row["tool_id"], row["execution_profile"], row["external_program"] or "Built-in", row["effect"])))
+                for row in rows]
+        except (AttributeError, ImportError, KeyError, OSError, TypeError, ValueError, RuntimeError):
+            self._catalog_rows = None
+        self._filter_catalog()
+
+    def _filter_catalog(self, *_):
+        if self.page != "catalog":
+            return
+        self.catalog_list.delete(0, "end")
+        self._catalog_matches = []
+        if self._catalog_rows is None:
+            self._set_text(self.catalog_detail, "The tool catalog could not be loaded.")
+            return
+        query = self._catalog_filter.get().strip().casefold()
+        for tool_id, fields in self._catalog_rows:
+            if any(query in field for field in fields):
+                self._catalog_matches.append(tool_id)
+                self.catalog_list.insert("end", safe_text(tool_id))
+        if not self._catalog_matches:
+            self._set_text(self.catalog_detail, "No matching profiles." if query else "No profiles available.")
+            return
+        index = self._catalog_matches.index(self._catalog_id) if self._catalog_id in self._catalog_matches else 0
+        self.catalog_list.selection_set(index)
+        self.catalog_list.activate(index)
+        self.catalog_list.see(index)
+        self._show_catalog_detail()
+
+    def _show_catalog_detail(self, _event=None):
+        selected = self.catalog_list.curselection()
+        if not selected:
+            return
+        tool_id = self._catalog_matches[selected[0]]
+        self._catalog_id = tool_id
+        try:
+            detail = tool_catalog.describe_tool(tool_id)
+            runbook = detail["run"]["runbook"] if detail["run"] is not None else detail["runbook"]
+            fields = (("Tool", detail["tool_id"]), ("Execution profile", detail["execution_profile"]),
+                      ("Program", detail["external_program"] or "Built-in"), ("Declared effect", detail["effect"]),
+                      ("Runbook", runbook))
+            lines = [f"{label}  {safe_text(value)}" for label, value in fields]
+            lines.extend(("", "Limitations", *(f"• {safe_text(item)}" for item in detail["limitations"])))
+            self._set_text(self.catalog_detail, "\n".join(lines))
+        except (ImportError, KeyError, OSError, TypeError, ValueError, RuntimeError):
+            self._set_text(self.catalog_detail, "The selected profile could not be loaded.")
+
     def _build_findings(self, page):
         page.grid_columnconfigure(0, weight=1)
         page.grid_rowconfigure(5, weight=1)
@@ -415,7 +506,8 @@ class CockpitWindow:
         for key, label, callback in (("add_source", "Add directory…", self._add_finding_source),
                                      ("remove_source", "Remove selected", self._remove_finding_source),
                                      ("generate_report", "Generate report", self._generate_finding_report),
-                                     ("generate_assets", "View assets", lambda: self._generate_finding_report(assets=True))):
+                                     ("generate_assets", "View assets", lambda: self._generate_finding_report(assets=True)),
+                                     ("cancel_read", "Cancel read", self._cancel_saved_read)):
             self.buttons[key] = self._button(actions, label, callback, primary=key == "generate_report")
             self.buttons[key].pack(side="left", padx=(0, 8))
 
@@ -514,6 +606,10 @@ class CockpitWindow:
                              ("generate_report", snapshot["finding_sources"]),
                              ("generate_assets", snapshot["finding_sources"])):
             self.buttons[key].configure(state="normal" if idle and enabled else "disabled")
+        cancel = self.buttons["cancel_read"]
+        cancel.configure(state="normal" if snapshot["finding_can_cancel"] and not self._closing else "disabled")
+        if idle and str(self.root.tk.call("focus")) == str(cancel):
+            self.buttons[self._report_origin].focus_set()
 
     def _render_findings(self, snapshot):
         sources = snapshot["finding_sources"]
@@ -655,7 +751,15 @@ class CockpitWindow:
             self.refresh()
             self.error_var.set("Could not start the asset report." if assets else "Could not start the findings report.")
             return
+        self._report_origin = "generate_assets" if assets else "generate_report"
         self.refresh()
+        if self.controller.snapshot()["finding_can_cancel"]:
+            self.buttons["cancel_read"].focus_set()
+
+    def _cancel_saved_read(self):
+        if not self._closing:
+            self.controller.cancel_saved_read()
+            self.refresh()
 
     def _render_engagement(self, snapshot):
         report = snapshot["engagement_report"]
@@ -690,6 +794,9 @@ class CockpitWindow:
             if page_name != name:
                 frame.grid_remove()
         self.pages[name].grid()
+        if name == "catalog":
+            self._load_catalog()
+            self.catalog_search.focus_set()
         if self._last_snapshot is not None:
             self._show_feedback(self._last_snapshot)
         for page, button in self.nav_buttons.items():

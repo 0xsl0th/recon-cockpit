@@ -402,7 +402,7 @@ def test_findings_retest_selections_are_bounded_and_pruned(tmp_path, monkeypatch
     for link in links:
         controller.add_finding_retest(*link)
 
-    def read(paths, *, retests):
+    def read(paths, *, retests, on_progress):
         assert paths == (baseline, follow, other) and retests == tuple(links)
         return "saved report"
 
@@ -516,6 +516,7 @@ def test_findings_worker_start_failure_and_close(tmp_path, monkeypatch, kind):
 
     def read(paths, **options):
         assert tuple(paths) == (first, follow)
+        assert callable(options.pop("on_progress"))
         assert options == ({"retests": (link,)} if kind == "findings" else {})
         entered.set()
         assert finish.wait(5)
@@ -664,14 +665,14 @@ def test_findings_attach_and_remove_saved_retest(tmp_path, monkeypatch):
         prompts.append(title)
         return next(choices)
 
-    def read(paths, *, retests):
+    def read(paths, *, retests, on_progress):
         assert paths == (baseline, follow)
         if retests:
             assert retests == ((baseline, follow, plan, record),)
             return "linked report"
         return "ordinary report"
 
-    def read_assets(paths):
+    def read_assets(paths, *, on_progress):
         assert paths == (baseline, follow)
         return "asset report"
 
@@ -831,5 +832,247 @@ def test_saved_review_keyboard_attachment_and_mixed_report(tmp_path, monkeypatch
         assert not shown()
         press(window.buttons["generate_report"], lambda: "analyst disposition | confirmed" in shown())
         assert "severity (fixture)" not in shown()
+    finally:
+        window.close()
+
+
+@pytest.mark.parametrize("kind", ["findings", "assets"])
+@pytest.mark.parametrize("when", ["in_progress", "before_poll"])
+def test_cancel_saved_report_is_sticky_until_worker_exits(tmp_path, monkeypatch, kind, when):
+    from recon_cockpit import finding_report
+    from test_secure_assessment_evidence import complete
+
+    sources = [tmp_path / name for name in ("first", "second", "third")]
+    for source in sources:
+        complete(source)
+    started, finish = threading.Event(), threading.Event()
+    visited = []
+    original = finding_report.inspect_assessment
+    def bounded(path):
+        visited.append(path)
+        if path == sources[1] and when == "in_progress":
+            started.set()
+            assert finish.wait(3)
+        return original(path)
+
+    controller = desktop.DesktopController()
+    controller.set_finding_sources(sources)
+    generate = controller.generate_finding_report if kind == "findings" else controller.generate_asset_report
+    with monkeypatch.context() as scoped:
+        scoped.setattr(finding_report, "inspect_assessment", bounded)
+        generate()
+        try:
+            if when == "in_progress":
+                assert started.wait(2)
+                controller.poll()
+                assert controller.snapshot()["finding_notice"] == "Checked 1 of 3 saved inputs."
+            else:
+                controller._thread.join(3)
+                assert not controller._thread.is_alive()
+            assert controller.snapshot()["finding_can_cancel"]
+            controller.cancel_saved_read()
+            controller.cancel_saved_read()
+            state = controller.snapshot()
+            assert state["busy"] and not state["finding_can_cancel"] and state["finding_report"] is None
+            with pytest.raises(ValueError):
+                generate()
+        finally:
+            finish.set()
+        end = settle(controller)
+    assert end["finding_notice"] == "Saved report cancelled." and end["finding_report"] is None
+    assert visited == (sources[:2] if when == "in_progress" else sources)
+    assert end["finding_sources"] == tuple(sources) and end["operation"] is None
+    generate()
+    report = finding_report.consolidate(sources) if kind == "findings" else finding_report.asset_report(sources)
+    assert settle(controller)["finding_report"] == report
+
+
+@pytest.mark.integration
+def test_cancel_saved_read_with_keyboard_and_generate_again(tmp_path, monkeypatch):
+    if os.environ.get("RECON_GUI_INTEGRATION") != "1":
+        pytest.skip("requires an opted-in private Tk display")
+    import tkinter as tk
+    from recon_cockpit import finding_report
+    from recon_cockpit.gui import window as ui
+    from test_gui_desktop import pump
+    from test_secure_assessment_evidence import complete
+
+    sources = [tmp_path / "first", tmp_path / "second"]
+    for source in sources:
+        complete(source)
+    original = finding_report.inspect_assessment
+    controller = desktop.DesktopController()
+    controller.set_finding_sources(sources)
+    root = tk.Tk()
+    window = ui.CockpitWindow(root, controller)
+    try:
+        root.geometry("1120x720")
+        window.show_page("findings")
+        root.update()
+        for theme, action in (("dark", "generate_report"), ("light", "generate_assets")):
+            if window.theme != theme:
+                window.toggle_theme()
+                root.update()
+            finish = threading.Event()
+            def bounded(path):
+                if path == sources[1]:
+                    assert finish.wait(5)
+                return original(path)
+            with monkeypatch.context() as scoped:
+                scoped.setattr(finding_report, "inspect_assessment", bounded)
+                start = window.buttons[action]
+                start.focus_force()
+                root.update()
+                start.event_generate("<KeyPress-space>")
+                try:
+                    pump(root, lambda: window.status_var.get() == "Checked 1 of 2 saved inputs.")
+                    cancel = window.buttons["cancel_read"]
+                    assert root.focus_get() == cancel and cancel.winfo_viewable()
+                    assert not window.finding_text.get("1.0", "end-1c")
+                    cancel.event_generate("<KeyPress-space>")
+                    pump(root, lambda: window.status_var.get() == "Cancelling saved report…")
+                    assert str(cancel["state"]) == str(start["state"]) == "disabled"
+                finally:
+                    finish.set()
+                pump(root, lambda: window.status_var.get() == "Saved report cancelled.")
+                assert root.focus_get() == start and not window.finding_text.get("1.0", "end-1c")
+            start.event_generate("<KeyPress-space>")
+            pump(root, lambda: window.status_var.get().endswith("report ready."))
+            expected = (finding_report.consolidate(sources) if action == "generate_report"
+                        else finding_report.asset_report(sources))
+            assert window.finding_text.get("1.0", "end-1c") == expected
+    finally:
+        window.close()
+
+
+def test_close_stops_saved_read_after_current_input(tmp_path, monkeypatch):
+    from recon_cockpit import finding_report
+    from test_secure_assessment_evidence import complete
+
+    sources = [tmp_path / "first", tmp_path / "second"]
+    for source in sources:
+        complete(source)
+    original = finding_report.inspect_assessment
+    entered, finish = threading.Event(), threading.Event()
+    visits = []
+    def read(path):
+        visits.append(path)
+        entered.set()
+        assert finish.wait(3)
+        return original(path)
+
+    controller = desktop.DesktopController()
+    controller.set_finding_sources(sources)
+    monkeypatch.setattr(finding_report, "inspect_assessment", read)
+    controller.generate_asset_report()
+    try:
+        assert entered.wait(2)
+        assert controller.close() is False and controller.close() is False
+        assert controller.snapshot()["busy"] and not controller.snapshot()["finding_can_cancel"]
+    finally:
+        finish.set()
+        controller._thread.join(3)
+    assert controller.close() is True
+    assert controller.snapshot()["finding_report"] is None and visits == sources[:1]
+
+
+@pytest.mark.integration
+def test_catalog_browses_bundled_metadata_with_keyboard(tmp_path, monkeypatch):
+    if os.environ.get("RECON_GUI_INTEGRATION") != "1":
+        pytest.skip("requires an opted-in private Tk display")
+    import tkinter as tk
+    import subprocess
+    from recon_cockpit.gui import window as ui
+    from recon_cockpit.secure_agent import tool_catalog
+
+    rows = tool_catalog.list_tools()["tools"]
+    ids = [row["tool_id"] for row in rows]
+    details = {tool_id: tool_catalog.describe_tool(tool_id) for tool_id in ids}
+    calls = []
+    def forbidden(*args, **kwargs):
+        pytest.fail("Catalog browsing invoked execution")
+
+    def describe(tool_id):
+        calls.append(tool_id)
+        return details[tool_id]
+    monkeypatch.setattr(tool_catalog, "describe_tool", describe)
+    monkeypatch.setattr(desktop.ConfigurableAssessmentService, "__init__", forbidden)
+    monkeypatch.setattr(subprocess, "Popen", forbidden)
+    root = tk.Tk()
+    controller = desktop.DesktopController()
+    before = controller.snapshot()
+    window = ui.CockpitWindow(root, controller)
+    try:
+        root.geometry("1120x720")
+        nav = window.nav_buttons["catalog"]
+        nav.focus_force()
+        root.update()
+        nav.event_generate("<KeyPress-space>")
+        from test_gui_desktop import pump
+        pump(root, lambda: window.page == "catalog")
+        assert root.focus_get() == window.catalog_search
+        assert window.catalog_list.get(0, "end") == tuple(ids)
+        for index, tool_id in enumerate(ids):
+            window.catalog_list.selection_clear(0, "end")
+            window.catalog_list.selection_set(index)
+            window.catalog_list.event_generate("<<ListboxSelect>>")
+            root.update()
+            text = window.catalog_detail.get("1.0", "end-1c")
+            detail = details[tool_id]
+            expected_book = detail.get("runbook") or detail["run"]["runbook"]
+            for value in (tool_id, detail["execution_profile"], detail["effect"],
+                          detail["external_program"] or "Built-in", expected_book, *detail["limitations"]):
+                assert value in text
+        assert set(calls) == set(ids)
+        for theme in ("dark", "light"):
+            if window.theme != theme:
+                selected = window._catalog_id
+                window.toggle_theme()
+                root.update()
+                assert window._catalog_id == selected and window.catalog_search.get() == "NMAP"
+            window.catalog_search.focus_force()
+            root.update()
+            window.catalog_search.delete(0, "end")
+            window.catalog_search.insert(0, "NMAP")
+            expected = [r["tool_id"] for r in rows if "nmap" in " ".join(
+                (r["tool_id"], r["execution_profile"], r["external_program"] or "Built-in", r["effect"])).lower()]
+            assert window.catalog_list.get(0, "end") == tuple(expected)
+            window.catalog_search.event_generate("<Tab>")
+            root.update()
+            assert root.focus_get() == window.catalog_list
+            window.catalog_list.event_generate("<Control-Home>")
+            window.catalog_list.event_generate("<Down>")
+            root.update()
+            assert window.catalog_list.curselection() == (1,)
+            assert expected[1] in window.catalog_detail.get("1.0", "end-1c")
+            window.catalog_list.event_generate("<Tab>")
+            root.update()
+            assert root.focus_get() == window.catalog_detail and window.catalog_detail.winfo_height() > 100
+            assert window.catalog_detail.dlineinfo("1.0") and window.catalog_detail["state"] == "disabled"
+            window.catalog_detail.event_generate("<Tab>")
+            root.update()
+            assert root.focus_get() != window.catalog_detail
+        window.catalog_search.delete(0, "end")
+        window.catalog_search.insert(0, "not present in the catalog")
+        assert window.catalog_list.size() == 0 and window.catalog_detail.get("1.0", "end-1c") == "No matching profiles."
+        window.catalog_search.delete(0, "end")
+        def fail(*_):
+            raise ValueError("private diagnostic")
+        with monkeypatch.context() as scoped:
+            scoped.setattr(tool_catalog, "describe_tool", fail)
+            window.catalog_list.event_generate("<<ListboxSelect>>")
+            root.update()
+            assert window.catalog_detail.get("1.0", "end-1c") == "The selected profile could not be loaded."
+            scoped.setattr(tool_catalog, "list_tools", fail)
+            window.show_page("overview")
+            window.show_page("catalog")
+            assert window.catalog_list.size() == 0 and window.catalog_detail.get("1.0", "end-1c") == "The tool catalog could not be loaded."
+            scoped.setattr(tool_catalog, "list_tools", lambda: {"tools": []})
+            window.show_page("catalog")
+            assert window.catalog_detail.get("1.0", "end-1c") == "No profiles available."
+        window.show_page("overview")
+        window.show_page("catalog")
+        assert window.catalog_list.get(0, "end") == tuple(ids)
+        assert controller.snapshot() == before
     finally:
         window.close()
