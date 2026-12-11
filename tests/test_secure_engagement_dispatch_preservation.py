@@ -30,11 +30,11 @@ def _pin(paths):
     manifest = {r["path"]: r for r in _gates()["source_baseline"]["complete_tracked_manifest"]}
     fixture = ROOT / "tests/desktop_engagement_preservation.py"
     assert fixture.is_file() and not fixture.is_symlink() and not fixture.stat().st_mode & 0o111
-    assert hashlib.sha256(fixture.read_bytes()).hexdigest() == "6eb269365d10d0b8b9b46b1f67a58355f38a1c47c026a8230c71b94f77a4fa73"
+    assert hashlib.sha256(fixture.read_bytes()).hexdigest() == "a67f03f78bca6932bd8474f105c9e0075bcf20547cfcdb011e2d67e7c8ea78f7"
     from importlib.util import find_spec
     assert Path(find_spec("desktop_engagement_preservation").origin).resolve() == fixture
     from desktop_engagement_preservation import (
-        CATALOG_RECIPES, DESKTOP_FINDINGS_GUIDE, FINDINGS_FOCUS, FINDINGS_GUI_RECIPES, GUI_RECIPES, LEDGER_GUI_RECIPES,
+        ARCHIVE_GUI_RECIPES, CATALOG_RECIPES, DESKTOP_FINDINGS_GUIDE, FINDINGS_FOCUS, FINDINGS_GUI_RECIPES, GUI_RECIPES, LEDGER_GUI_RECIPES,
         SAVED_ASSET_RECIPES, SAVED_PROGRESS_RECIPES, SAVED_RETEST_RECIPES, SAVED_REVIEW_RECIPES, restore,
     )
     assert set(FINDINGS_GUI_RECIPES) == set(LEDGER_GUI_RECIPES) == set(GUI_RECIPES) == {"recon_cockpit/gui/controller.py", "recon_cockpit/gui/window.py"}
@@ -42,6 +42,8 @@ def _pin(paths):
         path, expected = ROOT / name, manifest[name]
         assert path.is_file() and not path.is_symlink(), name
         raw = path.read_bytes()
+        if name in ARCHIVE_GUI_RECIPES:
+            raw = restore(raw, ARCHIVE_GUI_RECIPES[name])
         if name in CATALOG_RECIPES:
             raw = restore(raw, CATALOG_RECIPES[name])
         if name in SAVED_PROGRESS_RECIPES:

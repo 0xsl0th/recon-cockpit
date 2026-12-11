@@ -1076,3 +1076,157 @@ def test_catalog_browses_bundled_metadata_with_keyboard(tmp_path, monkeypatch):
         assert controller.snapshot() == before
     finally:
         window.close()
+
+
+def test_open_verified_archive_separates_local_selection_and_hides_stale_result(tmp_path, capsys):
+    import json
+    from recon_cockpit import finding_archive, finding_disposition, finding_report
+    from test_secure_assessment_evidence import complete
+
+    archived, local = tmp_path / "saved", tmp_path / "working"
+    complete(archived)
+    complete(local)
+    expected = finding_report.consolidate([archived])
+    assert finding_archive.main(["export", str(archived), "--output-parent", str(tmp_path)]) == 0
+    receipt = json.loads(capsys.readouterr().out)
+    root, digest = tmp_path / receipt["directory"], receipt["manifest_sha256"]
+    archived.rename(tmp_path / "offline")
+    controller = desktop.DesktopController()
+    controller.open_archive(root, "  " + digest.upper() + "\n", "Findings")
+    state = settle(controller)
+    assert state["finding_report"] == expected and state["displayed_archive_view"] == "Findings"
+    assert not state["finding_sources"]
+
+    severity = tmp_path / "severity"
+    finding_disposition.record_severity(local, severity, "high")
+    controller.set_finding_sources([local])
+    controller.add_finding_review(local, "Severity", severity)
+    controller.generate_finding_report()
+    original = settle(controller)
+    assert "high" in original["finding_report"]
+    for wrong, view, expected_error in [("", "Findings", "64 hexadecimal"),
+                                        ("0" * 64, "Findings", "does not match"),
+                                        (digest, "Recipient handoff", "does not contain")]:
+        controller.open_archive(root, wrong, view)
+        state = settle(controller)
+        assert state["finding_report"] is None and state["displayed_archive_view"] is None
+        assert str(root) not in state["finding_notice"] and digest not in state["finding_notice"]
+        assert expected_error in state["finding_notice"]
+    controller.open_archive(root, digest, "Findings")
+    assert settle(controller)["finding_report"] == expected
+    controller.generate_finding_report()
+    assert settle(controller) == original
+
+
+@pytest.mark.parametrize("when", ["reading", "queued"])
+def test_archive_cancel_discards_result_and_preserves_current_work(monkeypatch, tmp_path, when):
+    entered, release = threading.Event(), threading.Event()
+    controller = desktop.DesktopController()
+    controller.set_finding_sources([tmp_path / "local"])
+    previous = controller.snapshot()
+    archive = tmp_path / "private"
+
+    def read(directory, digest, *, view, on_progress):
+        assert directory == archive and digest == "a" * 64 and view == "handoff"
+        on_progress(1, 2)
+        entered.set()
+        assert release.wait(5)
+        on_progress(2, 2)
+        return "pending handoff"
+
+    monkeypatch.setattr(desktop, "archive_report", read)
+    controller.open_archive(archive, "a" * 64, "Recipient handoff")
+    try:
+        assert entered.wait(3)
+        controller.poll()
+        assert controller.snapshot()["finding_notice"] == "Checked 1 of 2 saved inputs."
+        if when == "queued":
+            release.set()
+            controller._thread.join(5)
+            assert not controller._thread.is_alive()
+        controller.cancel_saved_read()
+        with pytest.raises(ValueError, match="desktop_operation_running"):
+            controller.open_archive(archive, "", "Findings")
+        assert controller.snapshot()["finding_report"] is None
+    finally:
+        release.set()
+    state = settle(controller)
+    assert state["finding_notice"] == "Saved report cancelled."
+    assert state["finding_report"] is None and state["displayed_archive_view"] is None
+    for key in ("finding_sources", "finding_reviews", "finding_retests", "session", "scope"):
+        assert state[key] == previous[key]
+
+
+@pytest.mark.integration
+def test_keyboard_opens_archived_views_and_returns_to_local_selection(tmp_path, monkeypatch, capsys):
+    if os.environ.get("RECON_GUI_INTEGRATION") != "1":
+        pytest.skip("requires an opted-in private Tk display")
+    import json
+    import tkinter as tk
+    from recon_cockpit import engagement_report, finding_archive, finding_report
+    from recon_cockpit.gui import window as ui
+    from test_gui_desktop import pump
+    from test_secure_assessment_evidence import complete
+
+    first, other = tmp_path / "included", tmp_path / "undeclared"
+    included = complete(first)
+    omitted = complete(other)
+    export = _save(tmp_path / "historical", _bytes(_snapshot()))
+    decision = tmp_path / "membership"
+    engagement_report.record("1", export, first, decision, "included")
+    assert finding_archive.main(["export", str(first), str(other), "--output-parent", str(tmp_path),
+                                 "--engagement", "1", str(export), "--membership", str(first), str(decision),
+                                 "--include-handoff"]) == 0
+    receipt = json.loads(capsys.readouterr().out)
+    directory, digest = tmp_path / receipt["directory"], receipt["manifest_sha256"]
+    monkeypatch.setattr(ui.filedialog, "askdirectory", lambda **kwargs: str(directory))
+    pins = iter([digest, digest, None, "0" * 64])
+    monkeypatch.setattr("tkinter.simpledialog.askstring", lambda *args, **kwargs: next(pins))
+    expected_local = finding_report.consolidate([other])
+    controller = desktop.DesktopController()
+    controller.set_finding_sources([other])
+    root = tk.Tk()
+    window = ui.CockpitWindow(root, controller)
+
+    def shown():
+        return window.finding_text.get("1.0", "end-1c")
+
+    try:
+        root.geometry("1120x720")
+        window.show_page("findings")
+        root.update()
+        for theme, view in (("dark", "Engagement"), ("light", "Recipient handoff")):
+            if window.theme != theme:
+                window.toggle_theme()
+                root.update()
+            chooser = window.archive_view
+            chooser.focus_force()
+            root.update()
+            chooser.event_generate("<Down>")
+            root.update()
+            popup_list = chooser.tk.call("focus")
+            chooser.tk.call("event", "generate", popup_list, "<Down>")
+            root.update()
+            chooser.tk.call("event", "generate", popup_list, "<Return>")
+            pump(root, lambda: chooser.get() == view)
+            chooser.event_generate("<Tab>")
+            root.update()
+            button = window.buttons["open_archive"]
+            assert root.focus_get() == button
+            assert button.winfo_rootx() + button.winfo_width() <= root.winfo_rootx() + root.winfo_width()
+            button.event_generate("<KeyPress-space>")
+            pump(root, lambda: window.archive_label.cget("text") == "Verified archive · " + view)
+            assert included["assessment_id"] in shown()
+            assert (omitted["assessment_id"] in shown()) == (view == "Engagement")
+            assert controller.snapshot()["finding_sources"] == (other,)
+        handoff = shown()
+        button.invoke()  # Cancelled digest prompt
+        assert shown() == handoff
+        button.invoke()  # A different digest must clear the earlier success
+        pump(root, lambda: "does not match" in window.status_var.get())
+        assert not shown() and not window.archive_label.cget("text")
+        window.buttons["generate_report"].invoke()
+        pump(root, lambda: shown() == expected_local)
+        assert not window.archive_label.cget("text")
+    finally:
+        window.close()

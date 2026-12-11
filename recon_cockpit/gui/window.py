@@ -12,7 +12,7 @@ from tkinter import filedialog, font, ttk
 
 from ..finding_report import MAX_SELECTIONS
 from ..secure_agent import tool_catalog
-from .controller import FINDING_REVIEW_ARGUMENTS
+from .controller import ARCHIVE_VIEWS, FINDING_REVIEW_ARGUMENTS
 from .presentation import safe_text
 from .themes import palette
 
@@ -37,6 +37,7 @@ class CockpitWindow:
         self._retest_endpoints = (None, None)
         self._report_origin = "generate_report"
         self._review_kind = tk.StringVar(root, "Severity")
+        self._archive_view = tk.StringVar(root, "Findings")
         self._catalog_filter = tk.StringVar(root)
         self._catalog_id = None
         self.scope_fields = {name: tk.StringVar(root) for name in self.FIELD_NAMES}
@@ -499,8 +500,15 @@ class CockpitWindow:
     def _build_findings(self, page):
         page.grid_columnconfigure(0, weight=1)
         page.grid_rowconfigure(5, weight=1)
-        self._heading(page, "Historical findings", "Combine saved assessments into a read-only report.").grid(
-            row=0, column=0, sticky="w", pady=(0, 10))
+        heading = self._frame(page, color=self.colors["background"])
+        heading.grid(row=0, column=0, sticky="ew", pady=(0, 10))
+        self._heading(heading, "Historical findings", "Combine saved assessments into a read-only report.").pack(side="left")
+        self.archive_view = ttk.Combobox(heading, width=17, style="Retest.TCombobox", state="readonly",
+                                         values=tuple(ARCHIVE_VIEWS), textvariable=self._archive_view)
+        self.buttons["open_archive"] = self._button(heading, "Open archive…", self._open_archive)
+        self.buttons["open_archive"].pack(side="right")
+        self.archive_view.pack(side="right", padx=8)
+        self._label(heading, "Archive view").pack(side="right")
         actions = self._frame(page, color=self.colors["background"])
         actions.grid(row=1, column=0, sticky="w", pady=(0, 8))
         for key, label, callback in (("add_source", "Add directory…", self._add_finding_source),
@@ -517,6 +525,8 @@ class CockpitWindow:
         self._build_finding_reviews(page)
         card = self._card(page, "Saved report")
         card.grid(row=5, column=0, sticky="nsew")
+        self.archive_label = self._label(card, size=9, bold=True, padx=13)
+        self.archive_label.grid(row=0, column=0, sticky="e")
         card.grid_rowconfigure(1, weight=1)
         frame, self.finding_text = self._text(card, height=8, mono=True)
         self.finding_text.configure(takefocus=True, highlightthickness=2, highlightcolor=self.colors["text"],
@@ -591,13 +601,15 @@ class CockpitWindow:
         if snapshot is None:
             return
         idle = not snapshot["busy"] and not self._closing
+        self.archive_view.configure(state="readonly" if idle else "disabled")
         baseline, follow_up = self._retest_endpoints
         free_slots = snapshot["finding_slots_left"]
         can_attach_review = free_slots >= 1 and self.finding_list.curselection()
         self.review_kind.configure(state="readonly" if idle and can_attach_review else "disabled")
         for editor in (self.finding_baseline, self.finding_follow_up):
             editor.configure(state="readonly" if idle and free_slots >= 2 else "disabled")
-        for key, enabled in (("add_source", len(snapshot["finding_sources"]) < MAX_SELECTIONS),
+        for key, enabled in (("open_archive", True),
+                             ("add_source", len(snapshot["finding_sources"]) < MAX_SELECTIONS),
                              ("remove_source", self.finding_list.curselection()),
                              ("attach_retest", free_slots >= 2 and baseline and follow_up and baseline != follow_up),
                              ("remove_retest", self.finding_retest_list.curselection()),
@@ -661,6 +673,8 @@ class CockpitWindow:
                 else:
                     widget.grid_remove()
         text = snapshot["finding_report"] or ""
+        view = snapshot["displayed_archive_view"]
+        self.archive_label.configure(text=f"Verified archive · {view}" if view else "")
         if self._shown_finding != text:
             self._set_text(self.finding_text, text)
             self._shown_finding = text
@@ -741,6 +755,28 @@ class CockpitWindow:
             self.controller.remove_finding_retest(selected[0])
             self.refresh()
 
+    def _open_archive(self):
+        if self._closing or self.controller.snapshot()["busy"]:
+            return
+        view = self._archive_view.get()
+        path = filedialog.askdirectory(parent=self.root, title="Open private report archive", mustexist=True)
+        if not path or self._closing:
+            return
+        from tkinter import simpledialog
+
+        digest = simpledialog.askstring(f"Open archive · {view}",
+                                        "Enter the manifest SHA-256 from your separately saved receipt.",
+                                        parent=self.root)
+        if digest is None or self._closing:
+            return
+        try:
+            self.controller.open_archive(path, digest, view)
+        except (ValueError, OSError, RuntimeError):
+            self.refresh()
+            self.error_var.set("Could not start the archive verification.")
+            return
+        self._focus_saved_read("open_archive")
+
     def _generate_finding_report(self, *, assets=False):
         try:
             if assets:
@@ -751,7 +787,10 @@ class CockpitWindow:
             self.refresh()
             self.error_var.set("Could not start the asset report." if assets else "Could not start the findings report.")
             return
-        self._report_origin = "generate_assets" if assets else "generate_report"
+        self._focus_saved_read("generate_assets" if assets else "generate_report")
+
+    def _focus_saved_read(self, origin):
+        self._report_origin = origin
         self.refresh()
         if self.controller.snapshot()["finding_can_cancel"]:
             self.buttons["cancel_read"].focus_set()

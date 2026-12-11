@@ -1,6 +1,13 @@
 # Consolidate historical findings
 
-Select saved assessments to produce one Markdown report. The command reads the owned HTTP, discovery, versioned workflow and owned-lab assessment formats supported by the finding inspector. Review the output in the terminal or redirect it to a new file outside your evidence directories.
+Select saved assessments to produce one Markdown report. The command reads the owned HTTP, discovery, versioned workflow, owned-lab and configurable desktop assessment formats. Review the output in the terminal or redirect it to a new file outside your evidence directories.
+
+For a saved desktop session, select its `evidence/` directory. The report shows
+both configured endpoints, the session outcome and any recorded steps, execution
+statuses and artifact digests. Dry runs and incomplete sessions retain their
+recorded outcomes. These observations do not count as validated findings and
+cannot receive finding reviews or retests. Reopening successful tool artifacts
+requires the original isolated Linux parser. No session resumes during replay.
 
 ```sh
 python -m recon_cockpit.finding_report /path/to/assessment-a /path/to/archive-copy /path/to/assessment-b
@@ -66,6 +73,45 @@ Different assessments can report the same endpoint or even the same instance
 identifier. Their sections stay separate. Verified archive copies of one
 assessment share a section with a copy count. To view analyst decisions, fixture
 severity judgments, remediation plans or designated retests, use the ordinary finding report.
+
+## Identify the installed reader before recovery
+
+Use the Python interpreter from your installed environment. The check works
+without a backup, a display or a running session.
+
+```sh
+python -BI -m recon_cockpit.install_check
+python -BI -m recon_cockpit.install_check --feature all
+python -m pip check
+```
+
+The default check identifies the saved report reader and its archive formats.
+Two builds marked `0.1.0` can support different archives. If an older reader
+reports `invalid_archive_manifest`, retain the original backup and digest.
+Check the installed build before attempting recovery with the matching reader.
+If Python cannot find `recon_cockpit.install_check`, check that you selected the
+intended environment and that its build includes this command.
+
+To check a particular reader, set `READER_SHA256` to the SHA-256 of
+`recon_cockpit/finding_archive.py` from an independently verified build.
+Use the separate `manifest_sha256` from your backup receipt only for archive
+verification. A reader hash identifies one source file. Verifying an entire
+installation or a backup requires separate checks.
+
+```sh
+python -BI -m recon_cockpit.install_check --archive-sha256 "$READER_SHA256"
+```
+
+Select `--feature notes` for the terminal Markdown renderer, `--feature desktop`
+for Tk imports or `--feature parser` for the unprivileged Linux user and system
+files needed to replay successful desktop observations. The notes check expects a
+stable Rich release in the project's declared range. Use `pip check` to check
+dependency versions. [Repair missing notes dependencies offline](professional-v1-release-environment.md#repair-a-missing-terminal-notes-dependency-offline).
+
+Exit 0 means the selected checks passed. Exit 1 identifies a problem with a
+selected component or digest. Exit 2 means the arguments were invalid. These
+checks leave all evidence unopened. A working display and actual isolation
+are checked by the corresponding applications when used.
 
 ## Back up and reopen a selected finding report
 
@@ -146,12 +192,9 @@ retain their count and digest. A declaration applies to the exact engagement
 export and canonical assessment report recorded when it was made. It does not
 authenticate its author, establish historical authorization or grant access.
 
-For recovery, retain the engagement export and selected declaration files
-privately alongside the assessment backup. The finding archive command above
-backs up the selected assessments and finding records. Keep the engagement
-export digest, declaration digests and assessment archive receipt separately.
-After restoring the assessments, select their recovered directories and the
-retained engagement files, then compare the rendered report with your saved copy.
+For recovery, [back up the engagement and its declarations together](#recover-an-engagement-and-its-reports).
+Keep previous finding-only archives with any separately retained engagement
+files and their independent digests.
 
 ### Prepare a recipient copy
 
@@ -176,3 +219,42 @@ attached review must refer to an included assessment. A retest requires both
 its baseline and follow-up to be included. An empty eligible selection or a
 review outside the selected handoff stops the command. The combined limit is
 32 membership and review files, with two files per retest.
+
+
+### Recover an engagement and its reports
+
+Use the same assessment directories, engagement export, membership declarations
+and reviews you selected for the report. The following example preserves two
+assessments, a declaration for the first and its severity. The optional
+`--include-handoff` also binds the recipient copy to this selection.
+
+```sh
+python -m recon_cockpit.finding_archive export --output-parent "$BACKUP_PARENT" \
+  --engagement 1 "$ENGAGEMENT_EXPORT" --membership "$ASSESSMENT_A" "$MEMBERSHIP_DIR/a.json" \
+  --severity "$ASSESSMENT_A" "$SEVERITY_RECORD" --include-handoff \
+  "$ASSESSMENT_A" "$ASSESSMENT_B"
+```
+
+Use `--engagement 2` for a saved dispatch ledger. Both engagement formats use
+the version 2 archive. Selecting a configurable desktop assessment also uses
+version 2, even without an engagement export. You can include up to 32 assessments, one export and 32
+combined membership and review files. Retests use two files each. Omit
+`--include-handoff` to keep the owner's evidence and disagreements for review
+when recipient selection is unresolved. A handoff requires at least one
+uncontested inclusion and checks the scope of every supplied review and retest.
+
+Keep the complete archive private, including evidence excluded from the
+recipient copy. Store the receipt's `manifest_sha256` independently. Use the
+[verification and restore commands](#back-up-and-reopen-a-selected-finding-report)
+above. Set `RECOVERED` to the fresh directory named by the restore receipt.
+These commands reopen the owner report and the explicitly included handoff.
+
+```sh
+python -m recon_cockpit.finding_archive report "$RECOVERED" --sha256 "$PIN" --view engagement
+python -m recon_cockpit.finding_archive report "$RECOVERED" --sha256 "$PIN" --view handoff
+```
+
+The default `findings` view lists the complete selected evidence. Each read
+checks the archive against the retained digest and reconstructs all recorded
+views. A request for an unavailable view fails. Earlier version 1 archives
+support the findings view. You can also [open the archive on the desktop](desktop-gui.md).

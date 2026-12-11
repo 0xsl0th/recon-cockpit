@@ -109,6 +109,10 @@ unavailable. Assessments can share an endpoint while referring to separate
 fixture instances. Choose **Generate report** to return to findings for the same
 directories, reviews and retests.
 
+Both views accept saved `configurable-owned-http-ssh-v1` sessions as recorded
+endpoint observations. These observations do not establish validated findings.
+Replaying successful results requires the existing isolated Linux parser.
+
 To include a saved analyst review, highlight its assessment directory. Under
 **Review type**, choose **Severity**, **Disposition** or **Remediation plan**.
 Choose **Attach file…** and select the corresponding private review file.
@@ -141,6 +145,21 @@ private assessment records. For a retest, check that both files match the
 chosen baseline and follow-up. For a review, check the selected record type and
 source assessment. The [saved finding report command](finding-report.md) also
 accepts these files.
+
+### Open a private report archive
+
+On **Findings**, choose **Findings**, **Engagement** or **Recipient handoff** under
+**Archive view**. Press Tab to reach **Open archive…**. Choose the archive directory
+and enter the 64 hexadecimal digits of `manifest_sha256` from the receipt you
+kept separately. The desktop checks the saved files and displays the selected
+report with a **Verified archive** label. A findings-only backup supports the
+Findings view. The recipient view requires a backup created with a handoff.
+Changing the view selector takes effect the next time you open an archive.
+
+If verification fails, check the receipt, private file permissions and available
+views. Use **Cancel read** to discard a pending result. You can return to your
+selected local directories, reviews and retests with **Generate report**.
+[Back up and recover a report](finding-report.md#back-up-and-reopen-a-selected-finding-report)
 
 ## Browse the tool catalog
 

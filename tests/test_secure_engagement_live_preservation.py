@@ -444,14 +444,31 @@ def test_exact_accepted_source_and_change_allowlist():
     lock_fixture_checked = set()
     fixture = ROOT / "tests/desktop_engagement_preservation.py"
     assert fixture.is_file() and not fixture.is_symlink() and not fixture.stat().st_mode & 0o111
-    assert hashlib.sha256(fixture.read_bytes()).hexdigest() == "6eb269365d10d0b8b9b46b1f67a58355f38a1c47c026a8230c71b94f77a4fa73"
+    assert hashlib.sha256(fixture.read_bytes()).hexdigest() == "a67f03f78bca6932bd8474f105c9e0075bcf20547cfcdb011e2d67e7c8ea78f7"
     from importlib.util import find_spec
     assert Path(find_spec("desktop_engagement_preservation").origin).resolve() == fixture
     from desktop_engagement_preservation import (
-        CATALOG_RECIPES, DESKTOP_FINDINGS_GUIDE, FINDINGS_FOCUS, FINDINGS_GUI_RECIPES, GUI_RECIPES, LEDGER_GUI_RECIPES,
+        ARCHIVE_GUI_RECIPES, CATALOG_RECIPES, DESKTOP_FINDINGS_GUIDE, FINDINGS_FOCUS, FINDINGS_GUI_RECIPES, GUI_RECIPES, LEDGER_GUI_RECIPES,
         SAVED_ASSET_RECIPES, SAVED_PROGRESS_RECIPES, SAVED_RETEST_RECIPES, SAVED_REVIEW_RECIPES, restore,
     )
     assert set(FINDINGS_GUI_RECIPES) == set(LEDGER_GUI_RECIPES) == set(GUI_RECIPES) == {"recon_cockpit/gui/controller.py", "recon_cockpit/gui/window.py"}
+    dispatch_archive_edit = (
+        (16438, '8f011ff114ed8d1be75698b599cf592055fd51aee47121892ca89fbbb41ee26c', 'c7a6845fb5cabee29a2fbd35c9f3ce1c60e03542'),
+        (16557, '9e14da57d239000188f14cbf0809e71d513d6d5a3068ed4998636f714726b7cc', '4635309c47e2975f923498bf73c9ee1a29ed7c13'),
+        (
+            (31, 34,
+             '    assert fixture.is_file() and not fixture.is_symlink() and not fixture.stat().st_mode & 0o111\n'
+             '    assert hashlib.sha256(fixture.read_bytes()).hexdigest() == "6eb269365d10d0b8b9b46b1f67a58355f38a1c47c026a8230c71b94f77a4fa73"\n'
+             '    from importlib.util import find_spec\n'),
+            (35, 38,
+             '    from desktop_engagement_preservation import (\n'
+             '        CATALOG_RECIPES, DESKTOP_FINDINGS_GUIDE, FINDINGS_FOCUS, FINDINGS_GUI_RECIPES, GUI_RECIPES, LEDGER_GUI_RECIPES,\n'
+             '        SAVED_ASSET_RECIPES, SAVED_PROGRESS_RECIPES, SAVED_RETEST_RECIPES, SAVED_REVIEW_RECIPES, restore,\n'),
+            (43, 47,
+             '        raw = path.read_bytes()\n'
+             '        if name in CATALOG_RECIPES:\n'),
+        ),
+    )
     dispatch_catalog_edit = (
         (16331, 'aefd14d68525d9b148e8511da13cdbc81b68dd06ec9ba5c187eda5da779a1ee4', '61444dfd36daa97feb7365c71079db51ca07e11b'),
         (16438, '8f011ff114ed8d1be75698b599cf592055fd51aee47121892ca89fbbb41ee26c', 'c7a6845fb5cabee29a2fbd35c9f3ce1c60e03542'),
@@ -616,7 +633,8 @@ def test_exact_accepted_source_and_change_allowlist():
              "        exact_dependency_changes = {'pyproject.toml': ('3989fe11357acb3144ea7c5e0dc87aebe970e325f32e1a9fbbb1f82954574832',\n"),
         ),
     )
-    desktop_restorations = {**SAVED_PROGRESS_RECIPES, **CATALOG_RECIPES, dispatch_change["path"]: dispatch_catalog_edit}
+    desktop_restorations = {**SAVED_PROGRESS_RECIPES, **CATALOG_RECIPES, **ARCHIVE_GUI_RECIPES,
+                            dispatch_change["path"]: dispatch_archive_edit}
     for row in baseline:
         path = ROOT / row['path']
         info = path.lstat()
@@ -629,6 +647,11 @@ def test_exact_accepted_source_and_change_allowlist():
                 raw = restore(raw, recipe)
                 staged = subprocess.check_output(["git", "ls-files", "--stage", "-z", "--", row["path"]], cwd=ROOT)
                 assert staged == f"100644 {recipe[1][2]} 0\t{row['path']}\0".encode()
+            if row["path"] in ARCHIVE_GUI_RECIPES:
+                previous = CATALOG_RECIPES.get(row["path"]) or SAVED_PROGRESS_RECIPES[row["path"]]
+                raw = restore(raw, previous)
+            if row["path"] == dispatch_change["path"]:
+                raw = restore(raw, dispatch_catalog_edit)
             if row["path"] in CATALOG_RECIPES:
                 raw = restore(raw, SAVED_PROGRESS_RECIPES[row["path"]])
             if row["path"] == dispatch_change["path"]:
@@ -768,8 +791,8 @@ def test_exact_accepted_source_and_change_allowlist():
             assert raw == b''
     tracked = set(subprocess.check_output(['git', 'ls-files', '-z'], cwd=ROOT).decode().rstrip('\0').split('\0'))
     desktop_files = {
-        "tests/desktop_engagement_preservation.py": "6eb269365d10d0b8b9b46b1f67a58355f38a1c47c026a8230c71b94f77a4fa73",
-        "tests/test_gui_saved_engagement.py": "80e949dbf2daf900435eef31d66dcbb728da21d23611af0593b2ef29d19ba1a9",
+        "tests/desktop_engagement_preservation.py": "a67f03f78bca6932bd8474f105c9e0075bcf20547cfcdb011e2d67e7c8ea78f7",
+        "tests/test_gui_saved_engagement.py": "2ff9526ecbc9190f98ad69beffab5343f4db7cdc172ff8847caf003124cd8006",
     }
     disposition_files = {
         "recon_cockpit/finding_disposition.py": "fb3f4d8d739e16aa998b23ff82a0cb9763ed4d176aea0ea4e6eddb590c1cbcac",
@@ -777,15 +800,18 @@ def test_exact_accepted_source_and_change_allowlist():
         "docs/finding-disposition.md": "ed56d76ad64776253a5e3d99c3ae99eca8f0e29c8f0ac3e0d5e918f453f79b23",
     }
     finding_report_files = {
-        "recon_cockpit/engagement_report.py": "c1c0fb3e3f07756af18cb3ff721cdeef4301d92291d1a25c3c567a2f2c08b4c2",
+        "tests/test_install_check.py": "f6d2cf1302901668235b12987c6d6235576e2ad2b89c09b4f4ecfe493d28b8ab",
+        "recon_cockpit/install_check.py": "74ed05719f611bd441f6dd0209974277d60c250e6d038c1ce9b8e8f0a9b3e839",
+        "recon_cockpit/_saved_files.py": "66086ba70327691c869a9ebc42ba99da50fc0a9e812c1834f9c38588fa239f58",
+        "recon_cockpit/engagement_report.py": "70ce1e873da99b0da8cae2929b2c66f1ee28723fa95443c48d2dc772474809fa",
         "tests/test_engagement_report.py": "6b81572ceb04008658c14450406da5c3c08799c39397866efd349320f008de73",
         "recon_cockpit/finding_retest.py": "10ace436169d6cb75e9630037f4a5558a2b4fbaff022e96399c5382be20a0992",
         "tests/test_finding_retest.py": "b187ca43117ba7f75e8657d93a0e03f2d990138c8e95eb269a1bf68123ea78f9",
-        "recon_cockpit/finding_report.py": "fa2a1d4939e135bfeb1edc8760219d21e2c68f2d79b723cb1d07315cf4cdd5a7",
-        "tests/test_finding_report.py": "30864be300e4374685947bf3280b2f65c0c75b35f7548c99b1b0a11945668bf6",
-        "recon_cockpit/finding_archive.py": "e04661283d6dbe9aad32b5496ee22d568f6fb460f2ebc237c978379e42ae5c06",
-        "tests/test_finding_archive.py": "58891d26f5ba814490c2b00b2d3e716dc146dd986d23507c3665eab1738b53c0",
-        "docs/finding-report.md": "a6ff7ca2d09d31d1ea745c024d74b2239210da8736bec5394f28dc6fddc897e0",
+        "recon_cockpit/finding_report.py": "4eab333d33c68c98a69a475bc72ebb0d56ff075fb2de8d19eb80fe0417fbece2",
+        "tests/test_finding_report.py": "b77a6c622f1f29de02be9958164d4d8c6b36984f7f5b916e29b6d3910db5668d",
+        "recon_cockpit/finding_archive.py": "d0a550734adcad0c2b3714b95fedd19248a75fea4accdb7e5ff6cf07b0425beb",
+        "tests/test_finding_archive.py": "eb30077da7e772e617fb4e942a40bfc7dbe278d26bae706c903d40bde1f01f88",
+        "docs/finding-report.md": "49c6f86241456514586020eb1be286207a07da6b6334cdaf11a10c1982860a99",
     }
     for name, digest in (*desktop_files.items(), *disposition_files.items(), *finding_report_files.items()):
         path = ROOT / name

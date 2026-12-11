@@ -8,11 +8,13 @@ from copy import deepcopy
 import os
 from pathlib import Path
 from queue import Empty, Queue
+import re
 import stat
 import sys
 import tempfile
 from threading import Event, Lock, Thread
 
+from ..finding_archive import ArchiveError, archive_report
 from ..finding_report import MAX_SELECTIONS, asset_report, consolidate
 from ..secure_agent.assessment_inspection import inspect_saved_assessment
 from ..secure_agent.engagement_inspection import inspect_export
@@ -35,6 +37,8 @@ FINDING_REVIEW_ARGUMENTS = {
     "Disposition": "dispositions",
     "Remediation plan": "remediation_plans",
 }
+
+ARCHIVE_VIEWS = {"Findings": "findings", "Engagement": "engagement", "Recipient handoff": "handoff"}
 
 
 def read_scope_file(path):
@@ -81,6 +85,7 @@ class DesktopController:
         self._finding_retests = ()
         self._finding_reviews = ()
         self._finding_report = None
+        self._archive_view = None
         self._saved_read = None
         self._finding_notice = "Choose saved assessment directories."
         self._path = None
@@ -106,6 +111,7 @@ class DesktopController:
             "finding_retests": self._finding_retests,
             "finding_reviews": self._finding_reviews, "finding_slots_left": self._finding_slots_left(),
             "finding_notice": self._finding_notice,
+            "displayed_archive_view": self._archive_view if self._finding_report is not None else None,
             "finding_can_cancel": self._saved_read is not None and not self._saved_read.cancelled.is_set(),
             "error": self._error, "busy": self._busy, "closing": self._closing,
             "operation": self._operation, "session": self._session})
@@ -247,6 +253,7 @@ class DesktopController:
         self._finding_selection_changed()
 
     def generate_finding_report(self):
+        sources = self._finding_sources
         retests = self._finding_retests
         reviews = {}
         for source, kind, path in self._finding_reviews:
@@ -257,26 +264,52 @@ class DesktopController:
             failure += " Check that each private designation and completion matches its baseline and follow-up."
         if reviews:
             failure += " Check that each review file matches its selected assessment and record type."
-        def read(sources, *, on_progress):
+        def read(on_progress):
             return consolidate(sources, retests=retests, on_progress=on_progress, **reviews)
 
         self._start_saved_report("finding_report", read, failure)
 
     def generate_asset_report(self):
-        self._start_saved_report("asset_report", asset_report,
+        sources = self._finding_sources
+
+        def read(on_progress):
+            return asset_report(sources, on_progress=on_progress)
+
+        self._start_saved_report("asset_report", read,
                                  "Could not build the asset report. Check that the selected directories are "
                                  "distinct, complete, private assessment records.")
 
-    def _start_saved_report(self, operation, reader, failure):
+    def open_archive(self, path, digest, view):
+        """Verify the selected archive independently of the working selection."""
         self._idle()
-        sources = self._finding_sources
-        if not sources:
+        if view not in ARCHIVE_VIEWS:
+            raise ValueError("Select an archive view.")
+        pin = digest.strip().lower()
+        if not re.fullmatch(r"[0-9a-f]{64}", pin):
+            self._finding_report = None
+            self._finding_notice = "Enter the 64 hexadecimal digits of the saved manifest SHA-256."
+            return
+        directory = Path(path).absolute()
+
+        def read(on_progress):
+            return archive_report(directory, pin, view=ARCHIVE_VIEWS[view], on_progress=on_progress)
+
+        failure = "Could not verify the archive. Check private file permissions and backup contents."
+        self._start_saved_report("archive_report", read, failure, archive_view=view)
+
+    def _start_saved_report(self, operation, reader, failure, *, archive_view=None):
+        self._idle()
+        if not self._finding_sources and archive_view is None:
             raise ValueError("Select a saved assessment directory first.")
         self._finding_report = None
-        self._finding_notice = ("Reading saved assets…" if operation == "asset_report" else "Reading saved assessments…")
+        self._archive_view = archive_view
+        if archive_view:
+            self._finding_notice = "Verifying private archive…"
+        else:
+            self._finding_notice = ("Reading saved assets…" if operation == "asset_report" else "Reading saved assessments…")
         self._operation = operation
         progress = self._saved_read = _SavedReportRead()
-        self._start_reader(lambda: reader(sources, on_progress=progress.checkpoint), failure)
+        self._start_reader(lambda: reader(progress.checkpoint), failure)
 
     def cancel_saved_read(self):
         self._open()
@@ -293,6 +326,12 @@ class DesktopController:
             try:
                 result = read()
                 error = None
+            except ArchiveError as exc:
+                result = None
+                error = {
+                    "archive_manifest_mismatch": "The archive does not match the saved manifest SHA-256.",
+                    "archive_view_unavailable": "This archive does not contain the requested view.",
+                }.get(str(exc), failure)
             except BaseException:
                 result = None
                 error = failure
@@ -306,6 +345,8 @@ class DesktopController:
                 self._finding_notice = "The findings report could not start."
             elif self._operation == "asset_report":
                 self._finding_notice = "The asset report could not start."
+            elif self._operation == "archive_report":
+                self._finding_notice = "The archive verification could not start."
             elif self._operation == "engagement_inspection":
                 self._engagement_notice = "Saved engagement inspection could not start."
             else:
@@ -448,13 +489,16 @@ class DesktopController:
         if generation != self._generation or self._closing:
             return False
         self._busy = False
-        if self._operation in {"finding_report", "asset_report"}:
+        if self._saved_read is not None:
             if self._saved_read.cancelled.is_set():
                 self._finding_notice = "Saved report cancelled."
             else:
                 self._finding_report = report
-                self._finding_notice = error or ("Saved asset report ready." if self._operation == "asset_report"
-                                                 else "Historical findings report ready.")
+                if self._archive_view:
+                    self._finding_notice = error or "Archived report ready."
+                else:
+                    self._finding_notice = error or ("Saved asset report ready." if self._operation == "asset_report"
+                                                     else "Historical findings report ready.")
             self._saved_read = None
             self._operation = None
             return True

@@ -756,3 +756,141 @@ CATALOG_RECIPES = {
         ),
     ),
 }
+
+
+# Restore the desktop before opening private archive views.
+ARCHIVE_GUI_RECIPES = {
+    'docs/desktop-gui.md': (
+        (13235, '9dcb269587af2d5252f61d890c477f3b4e69b3f269bda3517e56700d98aa4d1c', '4deca3bf502003f94f072b0dd9fbb9596aa96cac'),
+        (14389, '0e0882da54ab62c59b65cb708799286d129b0cbcb3dbf9896fd521b008169d77', 'b41a98f49afef20879c65b48884675f13ec0c06d'),
+        (
+            (110, 116,
+             '\n'
+             'To include a saved analyst review, highlight its assessment directory. Under\n'),
+            (146, 163,
+             'accepts these files.\n'
+             '\n'),
+        ),
+    ),
+    'recon_cockpit/gui/controller.py': (
+        (24065, 'd1d30b7ed451e503cb42039ce26504d3f9d2f3191a72280a7ef64fdf67b52ad5', '29726c18dcb3be4b1a672e3832df7f97c70e5601'),
+        (26143, 'c145548ffde2c4153bc783fed610e4b47cda6070bcec48bb4a785584bfac95de', '13b937af87ac3ebe89ac34ed4a32dca7966cce35'),
+        (
+            (8, 13,
+             'from pathlib import Path\n'
+             'from queue import Empty, Queue\n'
+             'import stat\n'
+             'import sys\n'),
+            (14, 19,
+             'from threading import Event, Lock, Thread\n'
+             '\n'
+             'from ..finding_report import MAX_SELECTIONS, asset_report, consolidate\n'
+             'from ..secure_agent.assessment_inspection import inspect_saved_assessment\n'),
+            (37, 43,
+             '    "Remediation plan": "remediation_plans",\n'
+             '}\n'
+             '\n'
+             '\n'),
+            (85, 90,
+             '        self._finding_reviews = ()\n'
+             '        self._finding_report = None\n'
+             '        self._saved_read = None\n'
+             '        self._finding_notice = "Choose saved assessment directories."\n'),
+            (111, 116,
+             '            "finding_reviews": self._finding_reviews, "finding_slots_left": self._finding_slots_left(),\n'
+             '            "finding_notice": self._finding_notice,\n'
+             '            "finding_can_cancel": self._saved_read is not None and not self._saved_read.cancelled.is_set(),\n'
+             '            "error": self._error, "busy": self._busy, "closing": self._closing,\n'),
+            (253, 258,
+             '\n'
+             '    def generate_finding_report(self):\n'
+             '        retests = self._finding_retests\n'
+             '        reviews = {}\n'),
+            (264, 269,
+             '        if reviews:\n'
+             '            failure += " Check that each review file matches its selected assessment and record type."\n'
+             '        def read(sources, *, on_progress):\n'
+             '            return consolidate(sources, retests=retests, on_progress=on_progress, **reviews)\n'
+             '\n'),
+            (270, 314,
+             '\n'
+             '    def generate_asset_report(self):\n'
+             '        self._start_saved_report("asset_report", asset_report,\n'
+             '                                 "Could not build the asset report. Check that the selected directories are "\n'
+             '                                 "distinct, complete, private assessment records.")\n'
+             '\n'
+             '    def _start_saved_report(self, operation, reader, failure):\n'
+             '        self._idle()\n'
+             '        sources = self._finding_sources\n'
+             '        if not sources:\n'
+             '            raise ValueError("Select a saved assessment directory first.")\n'
+             '        self._finding_report = None\n'
+             '        self._finding_notice = ("Reading saved assets…" if operation == "asset_report" else "Reading saved assessments…")\n'
+             '        self._operation = operation\n'
+             '        progress = self._saved_read = _SavedReportRead()\n'
+             '        self._start_reader(lambda: reader(sources, on_progress=progress.checkpoint), failure)\n'
+             '\n'
+             '    def cancel_saved_read(self):\n'),
+            (326, 336,
+             '                result = read()\n'
+             '                error = None\n'
+             '            except BaseException:\n'
+             '                result = None\n'),
+            (345, 351,
+             '            elif self._operation == "asset_report":\n'
+             '                self._finding_notice = "The asset report could not start."\n'
+             '            elif self._operation == "engagement_inspection":\n'
+             '                self._engagement_notice = "Saved engagement inspection could not start."\n'),
+            (489, 503,
+             '            return False\n'
+             '        self._busy = False\n'
+             '        if self._operation in {"finding_report", "asset_report"}:\n'
+             '            if self._saved_read.cancelled.is_set():\n'
+             '                self._finding_notice = "Saved report cancelled."\n'
+             '            else:\n'
+             '                self._finding_report = report\n'
+             '                self._finding_notice = error or ("Saved asset report ready." if self._operation == "asset_report"\n'
+             '                                                 else "Historical findings report ready.")\n'
+             '            self._saved_read = None\n'
+             '            self._operation = None\n'),
+        ),
+    ),
+    'recon_cockpit/gui/window.py': (
+        (66659, 'a90c7950585b21314a83f22cfbf6a7fd915338e90ffd1e42a2659c636f90787f', '3aca8c575315300e5af985432f7f7dbdc2695831'),
+        (68746, 'e2482bc752177a5ba339287b362910a9436d5823328a2eb27d33935fc5053310', 'd5eae6b291963d28768c17468f9d511c16ebca51'),
+        (
+            (13, 16,
+             'from ..secure_agent import tool_catalog\n'
+             'from .controller import FINDING_REVIEW_ARGUMENTS\n'
+             'from .presentation import safe_text\n'),
+            (38, 41,
+             '        self._review_kind = tk.StringVar(root, "Severity")\n'
+             '        self._catalog_filter = tk.StringVar(root)\n'),
+            (501, 512,
+             '        page.grid_rowconfigure(5, weight=1)\n'
+             '        self._heading(page, "Historical findings", "Combine saved assessments into a read-only report.").grid(\n'
+             '            row=0, column=0, sticky="w", pady=(0, 10))\n'
+             '        actions = self._frame(page, color=self.colors["background"])\n'),
+            (526, 530,
+             '        card.grid(row=5, column=0, sticky="nsew")\n'
+             '        card.grid_rowconfigure(1, weight=1)\n'),
+            (602, 605,
+             '        idle = not snapshot["busy"] and not self._closing\n'
+             '        baseline, follow_up = self._retest_endpoints\n'),
+            (609, 613,
+             '            editor.configure(state="readonly" if idle and free_slots >= 2 else "disabled")\n'
+             '        for key, enabled in (("add_source", len(snapshot["finding_sources"]) < MAX_SELECTIONS),\n'
+             '                             ("remove_source", self.finding_list.curselection()),\n'),
+            (674, 678,
+             '        text = snapshot["finding_report"] or ""\n'
+             '        if self._shown_finding != text:\n'),
+            (756, 780,
+             '\n'
+             '    def _generate_finding_report(self, *, assets=False):\n'),
+            (788, 794,
+             '            return\n'
+             '        self._report_origin = "generate_assets" if assets else "generate_report"\n'
+             '        self.refresh()\n'),
+        ),
+    ),
+}

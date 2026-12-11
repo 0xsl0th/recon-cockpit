@@ -7,6 +7,8 @@ from pathlib import Path
 import stat
 import sys
 
+from ._saved_files import DESKTOP_WORKFLOW, _Snapshot
+from .secure_agent import configurable_evidence
 from .finding_disposition import inspect_disposition, inspect_remediation_plan, inspect_severity
 from .finding_retest import inspect_retest
 from .secure_agent.evidence import _encode, inspect_assessment
@@ -29,6 +31,14 @@ class _Group:
     remediation_plans: set = field(default_factory=set)
     severities: set = field(default_factory=set)
     retests: dict = field(default_factory=dict)
+
+    @property
+    def desktop(self):
+        return self.report["workflow"] == DESKTOP_WORKFLOW
+
+    @property
+    def session_id(self):
+        return self.report["summary"]["session_id"] if self.desktop else self.report["session_id"]
 
 
 def _stamp(path):
@@ -88,7 +98,18 @@ def _collect(assessments, dispositions, remediation_plans, retests, severities, 
         key = stamp[:2]
         if key in sources:
             raise ReportError("duplicate_assessment_directory")
-        report = inspect_assessment(path)
+        with _Snapshot() as snapshot:
+            # The legacy inspector diagnoses missing reports during replay.
+            # Requiring archive completeness for it would hide reconciliation errors.
+            manifest = snapshot.manifest(path)
+            if manifest["workflow"] == DESKTOP_WORKFLOW:
+                snapshot.inventory(path, DESKTOP_WORKFLOW)
+                report = configurable_evidence.inspect_assessment(path)
+            else:
+                report = inspect_assessment(path)
+            snapshot.check()
+        if report.get("workflow") != manifest["workflow"]:
+            raise ReportError("assessment_workflow_mismatch")
         if _stamp(path) != stamp:
             raise ReportError("assessment_changed")
         if report["integrity_issues"]:
@@ -161,6 +182,35 @@ def _evidence_lines(report):
     return lines
 
 
+def _desktop_lines(group, *, membership_rows=()):
+    """Show only the two configured endpoints and evidence references from the saved session."""
+    report = group.report
+    summary = report["summary"]
+    lines = ["", f"## Assessment `{report['assessment_id']}`", "",
+             "| Source | Value |", "| --- | --- |", *membership_rows,
+             f"| Session | `{group.session_id}` |",
+             f"| Workflow | `{report['workflow']}` |",
+             f"| Recorded mode | `{summary['mode']}` |",
+             f"| Recorded outcome | `{report['outcome']}` |",
+             f"| Stop reason | `{summary['stop_reason']}` |",
+             f"| Source copies | {group.copies} |",
+             f"| Canonical report SHA-256 | `{group.digest}` |"]
+    for protocol in ("http", "ssh"):
+        endpoint = report["scope"][protocol]
+        lines.append(f"| Configured {protocol.upper()} fixture | `{endpoint['target']}:{endpoint['port']}` |")
+    lines.extend(["", "### Evidence", ""])
+    if not report["records"]:
+        lines.append("No execution records were saved.")
+    for row in report["records"]:
+        artifact = row["artifact"]
+        lines.append(f"- Step {row['step']}, execution `{row['execution_id']}`, status `{row['status']}`")
+        lines.append(f"  reference `{artifact['filename']}` ({artifact['bytes']} bytes) "
+                     f"with SHA-256 `{artifact['sha256']}`")
+    lines.extend(["", "### Source limitations", ""])
+    lines.extend("- " + limitation for limitation in report["limitations"])
+    return lines
+
+
 def _render(groups, source_count):
     validated = sum(group.report["outcome"] == "validated" for group in groups)
     counts = [
@@ -173,6 +223,9 @@ def _render(groups, source_count):
     lines = ["# Historical finding report", "", ", ".join(counts)]
     for group in groups:
         report = group.report
+        if group.desktop:
+            lines.extend(_desktop_lines(group))
+            continue
         finding = report["finding"]
         lines.extend(["", f"## {headings[report['outcome']]}", "",
                       "| Source | Value |", "| --- | --- |",
@@ -240,6 +293,9 @@ def asset_report(assessments, *, on_progress=None):
              "", "Each assessment identifies its fixture independently. An endpoint can occur in many sessions."]
     for group in groups:
         report = group.report
+        if group.desktop:
+            lines.extend(_desktop_lines(group))
+            continue
         lines.extend(["", f"## Assessment `{report['assessment_id']}`", "",
                       "| Source | Value |", "| --- | --- |",
                       f"| Session | `{report['session_id']}` |",
