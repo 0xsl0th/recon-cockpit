@@ -1,6 +1,13 @@
 # Consolidate historical findings
 
-Select saved assessments to produce one Markdown report. The command reads the owned HTTP, discovery, versioned workflow and owned-lab assessment formats supported by the finding inspector. Review the output in the terminal or redirect it to a new file outside your evidence directories.
+Select saved assessments to produce one Markdown report. The command reads the owned HTTP, discovery, versioned workflow, owned-lab and configurable desktop assessment formats. Review the output in the terminal or redirect it to a new file outside your evidence directories.
+
+For a saved desktop session, select its `evidence/` directory. The report shows
+both configured endpoints, the session outcome and any recorded steps, execution
+statuses and artifact digests. Dry runs and incomplete sessions retain their
+recorded outcomes. These observations do not count as validated findings and
+cannot receive finding reviews or retests. Reopening successful tool artifacts
+requires the original isolated Linux parser. No session resumes during replay.
 
 ```sh
 python -m recon_cockpit.finding_report /path/to/assessment-a /path/to/archive-copy /path/to/assessment-b
@@ -146,12 +153,9 @@ retain their count and digest. A declaration applies to the exact engagement
 export and canonical assessment report recorded when it was made. It does not
 authenticate its author, establish historical authorization or grant access.
 
-For recovery, retain the engagement export and selected declaration files
-privately alongside the assessment backup. The finding archive command above
-backs up the selected assessments and finding records. Keep the engagement
-export digest, declaration digests and assessment archive receipt separately.
-After restoring the assessments, select their recovered directories and the
-retained engagement files, then compare the rendered report with your saved copy.
+For recovery, [back up the engagement and its declarations together](#recover-an-engagement-and-its-reports).
+Keep previous finding-only archives with any separately retained engagement
+files and their independent digests.
 
 ### Prepare a recipient copy
 
@@ -176,3 +180,42 @@ attached review must refer to an included assessment. A retest requires both
 its baseline and follow-up to be included. An empty eligible selection or a
 review outside the selected handoff stops the command. The combined limit is
 32 membership and review files, with two files per retest.
+
+
+### Recover an engagement and its reports
+
+Use the same assessment directories, engagement export, membership declarations
+and reviews you selected for the report. The following example preserves two
+assessments, a declaration for the first and its severity. The optional
+`--include-handoff` also binds the recipient copy to this selection.
+
+```sh
+python -m recon_cockpit.finding_archive export --output-parent "$BACKUP_PARENT" \
+  --engagement 1 "$ENGAGEMENT_EXPORT" --membership "$ASSESSMENT_A" "$MEMBERSHIP_DIR/a.json" \
+  --severity "$ASSESSMENT_A" "$SEVERITY_RECORD" --include-handoff \
+  "$ASSESSMENT_A" "$ASSESSMENT_B"
+```
+
+Use `--engagement 2` for a saved dispatch ledger. Both engagement formats use
+the version 2 archive. Selecting a configurable desktop assessment also uses
+version 2, even without an engagement export. You can include up to 32 assessments, one export and 32
+combined membership and review files. Retests use two files each. Omit
+`--include-handoff` to keep the owner's evidence and disagreements for review
+when recipient selection is unresolved. A handoff requires at least one
+uncontested inclusion and checks the scope of every supplied review and retest.
+
+Keep the complete archive private, including evidence excluded from the
+recipient copy. Store the receipt's `manifest_sha256` independently. Use the
+[verification and restore commands](#back-up-and-reopen-a-selected-finding-report)
+above. Set `RECOVERED` to the fresh directory named by the restore receipt.
+These commands reopen the owner report and the explicitly included handoff.
+
+```sh
+python -m recon_cockpit.finding_archive report "$RECOVERED" --sha256 "$PIN" --view engagement
+python -m recon_cockpit.finding_archive report "$RECOVERED" --sha256 "$PIN" --view handoff
+```
+
+The default `findings` view lists the complete selected evidence. Each read
+checks the archive against the retained digest and reconstructs all recorded
+views. A request for an unavailable view fails. Earlier version 1 archives
+support the findings view. You can also [open the archive on the desktop](desktop-gui.md).

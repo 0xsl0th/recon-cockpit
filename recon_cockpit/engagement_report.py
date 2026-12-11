@@ -8,7 +8,7 @@ from pathlib import Path
 import sys
 
 from . import finding_report
-from .finding_archive import _Snapshot, _limit
+from ._saved_files import _Snapshot
 from .finding_disposition import MAX_RECORD_BYTES, _external_bytes
 from .secure_agent import engagement_dispatch_inspection, engagement_inspection
 from .secure_agent.evidence import _encode
@@ -28,7 +28,7 @@ def _engagement(snapshot, version, export):
     return reader.inspect_export(export)
 
 
-def _selection(snapshot, assessments):
+def _selection(snapshot, assessments, *, on_progress=None, **reviews):
     if not 1 <= len(assessments) <= finding_report.MAX_SELECTIONS:
         raise MembershipError("invalid_assessment_selection")
     selected = {}
@@ -36,13 +36,10 @@ def _selection(snapshot, assessments):
         stamp = finding_report._stamp(path)
         if stamp[:2] in selected:
             raise MembershipError("duplicate_assessment_directory")
-        snapshot.directory(path, assessment=True)
-        for name in snapshot.names(path, 12):
-            snapshot.track(path / name, _limit(name), assessment=True)
-        raw = snapshot.read(path / "manifest.json", _limit("manifest.json"), assessment=True)
-        selected[stamp[:2]] = (path, stamp, json.loads(raw)["assessment_id"])
+        manifest, _ = snapshot.assessment(path)
+        selected[stamp[:2]] = (path, stamp, manifest["assessment_id"])
     # Only the existing full evidence reader admits groups and source identities.
-    groups = finding_report._read_groups(assessments)
+    groups = finding_report._read_groups(assessments, on_progress=on_progress, **reviews)
     snapshot.check()
     return selected, groups
 
@@ -58,7 +55,7 @@ def _declaration(engagement, group, choice):
         "engagement_generation": engagement["generation"],
         "engagement_export_sha256": engagement["export_sha256"],
         "assessment_id": report["assessment_id"],
-        "session_id": report["session_id"],
+        "session_id": group.session_id,
         "assessment_report_sha256": group.digest,
         "membership": choice,
     }
@@ -88,6 +85,11 @@ def _report_rows(group, declarations):
         status = "Disputed (included and excluded)"
     else:
         status = next(iter(choices)).capitalize()
+    if group.desktop:
+        links = [f"| Locally declared membership | {status} |"]
+        for (choice, digest), presentations in sorted(declarations.items()):
+            links.append(f"| Declaration ({choice}, supplied {presentations}×) | `{digest}` |")
+        return finding_report._desktop_lines(group, membership_rows=links)
     rows = [
         "", f"## Assessment `{report['assessment_id']}`", "",
         "| Source | Value |", "| --- | --- |",
@@ -149,7 +151,7 @@ def _export_line(engagement):
             f"revision {engagement['revision']} · generation {engagement['generation']} · `{engagement['status']}`.")
 
 
-def _handoff(snapshot, engagement, selected, declarations, reviews):
+def _handoff(snapshot, engagement, selected, declarations, reviews, *, groups=None):
     included = {key for key, rows in declarations.items() if {choice for choice, _ in rows} == {"included"}}
     if not included:
         raise MembershipError("no_undisputed_included_assessments")
@@ -165,7 +167,13 @@ def _handoff(snapshot, engagement, selected, declarations, reviews):
                     raise MembershipError("review_outside_declared_handoff")
             for path in row[width:]:
                 snapshot.track(path, MAX_RECORD_BYTES)
-    rendered = finding_report.consolidate(eligible, **reviews)
+    if groups is None:
+        rendered = finding_report.consolidate(eligible, **reviews)
+    else:
+        # Archive replay already checked every selected review against its
+        # source. Only groups with unopposed membership reach the recipient.
+        disclosed = [group for group in groups if group.report["assessment_id"] in included]
+        rendered = finding_report._render(disclosed, len(eligible))
     heading, detail = rendered.split("\n", 1)
     lines = [heading, "", _export_line(engagement),
              "", f"Engagement export SHA-256 `{engagement['export_sha256']}`.",

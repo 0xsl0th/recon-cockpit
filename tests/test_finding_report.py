@@ -420,3 +420,74 @@ def test_progress_counts_only_finished_inputs_including_a_joined_retest(tmp_path
     with pytest.raises(finding_report.ReportError):
         finding_report.consolidate(sources, **options, on_progress=observe)
     assert checked == [(n, 6) for n in range(6)]
+
+
+@pytest.mark.parametrize("member", ["report.json", "report.md"])
+def test_incomplete_report_keeps_reconciliation_diagnostic(tmp_path, capsys, member):
+    source = tmp_path / "source"
+    complete(source)
+    (source / member).unlink()
+    for options in ([], ["--assets"]):
+        assert finding_report.main([*options, str(source)]) == 1
+        streams = capsys.readouterr()
+        assert streams.out == "" and streams.err == "assessment_requires_reconciliation\n"
+
+
+def test_saved_desktop_observations_survive_mixed_report_and_handoff(tmp_path):
+    from recon_cockpit import engagement_report
+    from recon_cockpit.secure_agent.engagement_inspection import write_export
+    from test_secure_configurable_evidence import open_store, execute, close_receipt, summary as desktop_summary
+    from test_secure_engagement_contract import export
+
+    desktop, copy, legacy = [tmp_path / name for name in ("desktop", "copy", "legacy")]
+    with open_store(desktop) as store:
+        execute(store, 1, value={"status": "cancelled"})
+        store.record_lab_closed(close_receipt(store))
+        saved = store.finalize(desktop_summary(store, status="stopped", reason="action_cancelled",
+                                               steps=1, succeeded=0, reserved=8192), elapsed_ms=10)
+    shutil.copytree(desktop, copy)
+    finding = complete(legacy)
+    sources = [desktop, copy, legacy]
+    export_path = tmp_path / "export"
+    write_export(export_path, export())
+    decision = tmp_path / "included"
+    engagement_report.record("1", export_path, desktop, decision, "included")
+    links = [(desktop, decision)]
+    owner = engagement_report.report("1", export_path, sources, links)
+    recipient = engagement_report.report("1", export_path, sources, links, handoff_reviews={})
+    mixed = finding_report.consolidate(sources)
+    assert "3 selected directories, 2 unique source reports, 1 validated finding" in mixed
+    assert finding["assessment_id"] in owner and finding["assessment_id"] not in recipient
+    assert "2 selected directories, 1 unique source report, 0 validated findings" in recipient
+    for rendered in (mixed, owner, recipient, finding_report.asset_report(sources)):
+        assert saved["assessment_id"] in rendered and saved["summary"]["session_id"] in rendered
+        assert "Source copies | 2" in rendered and "Recorded outcome | `incomplete`" in rendered
+        assert "Recorded mode | `execute`" in rendered and "action_cancelled" in rendered
+        assert saved["records"][0]["execution_id"] in rendered
+        assert saved["records"][0]["artifact"]["sha256"] in rendered
+        for endpoint in ("http", "ssh"):
+            value = saved["scope"][endpoint]
+            assert f"{value['target']}:{value['port']}" in rendered
+        assert str(tmp_path) not in rendered and saved["scope"]["http"]["path"] not in rendered
+    incompatible = tmp_path / "foreign"
+    record_disposition(legacy, incompatible, "confirmed")
+    with pytest.raises(finding_report.ReportError):
+        finding_report.consolidate(sources, dispositions=[(desktop, incompatible)])
+    (desktop / saved["records"][0]["artifact"]["filename"]).write_bytes(b"corrupt")
+    with pytest.raises(finding_report.ReportError):
+        finding_report.consolidate(sources)
+
+
+def test_desktop_dry_run_is_not_counted_as_a_finding(tmp_path):
+    from test_secure_configurable_evidence import open_store, close_receipt, summary as desktop_summary
+    from recon_cockpit.secure_agent.session import _observation
+
+    source = tmp_path / "dry"
+    with open_store(source, runtime_bindings=False) as store:
+        store.record_decision(1, _observation(1, None))
+        store.record_decision(2, _observation(2, {"execution_status": "dry_run", "untrusted_result": {}}))
+        store.record_lab_closed(close_receipt(store))
+        store.finalize(desktop_summary(store, mode="dry_run", steps=2, succeeded=0, reserved=8192), elapsed_ms=1)
+    rendered = finding_report.consolidate([source])
+    assert "0 validated findings" in rendered and "No execution records were saved." in rendered
+    assert "Recorded outcome | `dry_run`" in rendered and "Suggested remediation" not in rendered

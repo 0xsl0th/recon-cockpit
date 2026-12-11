@@ -1,36 +1,30 @@
 """Back up, verify, render and restore a private selection of saved finding evidence."""
 
 import argparse
-from contextlib import ExitStack
 from dataclasses import dataclass
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
-import stat
 import sys
 from uuid import uuid4
 
-from . import finding_report
+from . import engagement_report, finding_report
+from ._saved_files import ArchiveError, DESKTOP_WORKFLOW, FINDING_WORKFLOWS, FIXED, _Snapshot, _limit
 from .finding_disposition import MAX_RECORD_BYTES
 from .secure_agent import engagement_inspection as files
-from .secure_agent.evidence import MAX_ARTIFACT_BYTES, MAX_JOURNAL_BYTES, MAX_REPORT_BYTES, _encode
+from .secure_agent.evidence import _encode
+from .secure_agent.models import load_json
 
 
 MANIFEST = "review-archive.json"
 MANIFEST_LIMIT = 131072
 COUNT = finding_report.MAX_SELECTIONS
-FIXED = {"manifest.json": 8192, "evidence.jsonl": MAX_JOURNAL_BYTES,
-         "report.json": MAX_REPORT_BYTES, "report.md": MAX_REPORT_BYTES}
-RESULT = re.compile(r"result-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\.json")
 HASH = re.compile(r"[0-9a-f]{64}")
-KINDS = ("disposition", "remediation_plan", "severity", "retest")
-DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
-
-
-class ArchiveError(ValueError):
-    """A bounded diagnostic that can be printed by the CLI."""
+KINDS = ("disposition", "remediation_plan", "severity", "retest", "membership")
+EXPORT = "engagement.json"
+VIEWS = ("findings", "engagement", "handoff")
 
 
 def _digest(raw):
@@ -41,132 +35,79 @@ def _describe(raw):
     return {"bytes": len(raw), "sha256": _digest(raw)}
 
 
-def _limit(name):
-    if name in FIXED:
-        return FIXED[name]
-    if type(name) is str and RESULT.fullmatch(name):
-        return MAX_ARTIFACT_BYTES
-    raise ArchiveError("unexpected_assessment_member")
-
-
-class _Snapshot(ExitStack):
-    """Retain directory bindings and recheck all selected file identities after replay."""
-
-    def __init__(self):
-        super().__init__()
-        self.dirs = {}
-        self.complete_dirs = {}
-        self.members = {}
-
-    def directory(self, path, *, assessment=False):
-        if path not in self.dirs:
-            fd = os.open(path, DIR_FLAGS)
-            self.callback(os.close, fd)
-            info = os.fstat(fd)
-            identity = files._directory_identity(info)
-            if assessment:
-                # Match the historical reader's owner-only access rule. A
-                # read-only assessment need never be made writable for backup.
-                if info.st_uid != os.getuid() or info.st_mode & 0o077:
-                    raise ArchiveError("archive_invalid_assessment")
-                self._check_binding(path, fd, identity)
-            else:
-                files._check_parent(fd, path, identity)
-            files._outside_store(fd)
-            self.dirs[path] = fd, identity
-        return self.dirs[path][0]
-
-    def new_directory(self, parent, name):
-        parentfd = self.directory(parent)
-        os.mkdir(name, 0o700, dir_fd=parentfd)
-        fd = os.open(name, DIR_FLAGS, dir_fd=parentfd)
-        self.callback(os.close, fd)
-        path = parent/name
-        identity = files._directory_identity(os.fstat(fd))
-        files._check_parent(fd, path, identity)
-        self.dirs[path] = fd, identity
-        return fd
-
-    def names(self, path, limit):
-        fd = self.directory(path)
-        stamp = files._file_identity(os.fstat(fd))
-        if self.complete_dirs.setdefault(path, stamp) != stamp:
-            raise ArchiveError("archive_changed")
-        names = set()
-        with os.scandir(fd) as entries:
-            for entry in entries:
-                names.add(entry.name)
-                if len(names) > limit:
-                    raise ArchiveError("archive_member_limit")
-        return names
-
-    def track(self, path, limit, *, assessment=False):
-        """Bind a selected member before delegating its read to a format-specific reader."""
-        parent = self.directory(path.parent)
-        info = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
-        if assessment:
-            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
-                    or info.st_mode & 0o077 or info.st_nlink != 1):
-                raise ArchiveError("archive_invalid_file")
-        else:
-            files._regular(info, code="archive_invalid_file")
-        identity = files._file_identity(info)
-        if info.st_size > limit:
-            raise ArchiveError("archive_member_limit")
-        if self.members.setdefault(path, identity) != identity:
-            raise ArchiveError("archive_changed")
-        return info
-
-    def read(self, path, limit, *, assessment=False):
-        info = self.track(path, limit, assessment=assessment)
-        identity = self.members[path]
-        parent = self.directory(path.parent)
-        fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=parent)
-        with os.fdopen(fd, "rb") as stream:
-            files._check_file(fd, parent, path.name, identity)
-            raw = stream.read(limit + 1)
-            files._check_file(fd, parent, path.name, identity)
-        if len(raw) != info.st_size:
-            raise ArchiveError("archive_changed")
-        return raw
-
-    @staticmethod
-    def _check_binding(path, fd, identity):
-        if (files._directory_identity(os.fstat(fd)) != identity
-                or files._directory_identity(path.stat(follow_symlinks=False)) != identity):
-            raise ArchiveError("archive_changed")
-
-    def check(self):
-        for path, (fd, identity) in self.dirs.items():
-            self._check_binding(path, fd, identity)
-        for path, stamp in self.complete_dirs.items():
-            if files._file_identity(os.fstat(self.dirs[path][0])) != stamp:
-                raise ArchiveError("archive_changed")
-        for path, stamp in self.members.items():
-            if files._file_identity(os.stat(path.name, dir_fd=self.dirs[path.parent][0],
-                                            follow_symlinks=False)) != stamp:
-                raise ArchiveError("archive_changed")
-
-
 @dataclass
 class _Image:
     sources: list
     attachments: list
-    report_digest: str
+    digests: dict
+    version: str | None = None
+    export: bytes | None = None
 
     def manifest(self):
-        return _encode({"format": "finding-archive-v1", "report_sha256": self.report_digest,
-                        "sources": [{name: _describe(raw) for name, raw in source.items()} for source in self.sources],
-                        "attachments": [{"kind": kind, "sources": ids, "files": [_describe(raw) for raw in records]}
-                                        for kind, ids, records in self.attachments]})
+        value = {
+            "format": "finding-archive-v1",
+            "report_sha256": self.digests["findings"],
+            "sources": [{name: _describe(raw) for name, raw in source.items()} for source in self.sources],
+            "attachments": [
+                {"kind": kind, "sources": ids, "files": [_describe(raw) for raw in records]}
+                for kind, ids, records in self.attachments
+            ],
+        }
+        workflows = [load_json(source["manifest.json"])["workflow"] for source in self.sources]
+        if self.version is not None or DESKTOP_WORKFLOW in workflows:
+            value["format"] = "finding-archive-v2"
+            value["workflows"] = workflows
+        if self.version is not None:
+            value["engagement"] = {
+                "version": self.version,
+                "export": _describe(self.export),
+                "report_sha256": self.digests["engagement"],
+                "handoff_sha256": self.digests.get("handoff"),
+            }
+        return _encode(value)
 
 
-def _render(sources, options):
+def _digests(reports):
+    return {name: _digest(text.encode("utf-8")) for name, text in reports.items()}
+
+
+def _export_limit(version):
+    if type(version) is not str or version not in engagement_report.READERS:
+        raise ArchiveError("invalid_engagement_version")
+    return engagement_report.READERS[version].MAX_EXPORT_BYTES
+
+
+def _replay(snapshot, sources, options, engagement, include_handoff, on_progress=None):
+    if engagement is None:
+        if include_handoff or options["membership"]:
+            raise ArchiveError("engagement_export_required")
+        return {"findings": _render(sources, options, on_progress=on_progress)}
+
+    version, path = engagement
+    inspected = engagement_report._engagement(snapshot, version, path)
+    reviews = {
+        "dispositions": options["disposition"], "remediation_plans": options["remediation_plan"],
+        "severities": options["severity"], "retests": options["retest"],
+    }
+    selected, groups = engagement_report._selection(snapshot, sources, on_progress=on_progress, **reviews)
+    declarations = engagement_report._declarations(snapshot, inspected, selected, groups, options["membership"])
+    reports = {
+        "findings": finding_report._render(groups, len(sources)),
+        "engagement": engagement_report._owner_report(inspected, sources, groups, declarations),
+    }
+    if include_handoff:
+        reports["handoff"] = engagement_report._handoff(
+            snapshot, inspected, selected, declarations, reviews, groups=groups
+        )
+    return reports
+
+
+def _render(sources, options, *, on_progress=None):
     return finding_report.consolidate(sources, options["disposition"], options["remediation_plan"],
-                                      options["retest"], severities=options["severity"])
+                                      options["retest"], severities=options["severity"], on_progress=on_progress)
 
 
-def _capture(snapshot, sources, options):
+def _capture(snapshot, sources, options, engagement=None, include_handoff=False):
     if not 1 <= len(sources) <= COUNT or sum(len(rows) * (2 if k == "retest" else 1)
                                              for k, rows in options.items()) > COUNT:
         raise ArchiveError("invalid_archive_selection")
@@ -178,11 +119,9 @@ def _capture(snapshot, sources, options):
         if key in source_ids:
             raise ArchiveError("duplicate_assessment_directory")
         source_ids[key] = i
-        names = snapshot.names(path, 12)
-        if not FIXED.keys() <= names:
-            raise ArchiveError("incomplete_assessment")
-        limits = {name: _limit(name) for name in names}
-        data.append({name: snapshot.read(path/name, limits[name], assessment=True) for name in sorted(names)})
+        manifest, names = snapshot.assessment(path)
+        data.append({name: snapshot.read(path / name, _limit(name, manifest["workflow"]), assessment=True)
+                     for name in sorted(names)})
     attachments = []
     for kind in KINDS:
         width = 2 if kind == "retest" else 1
@@ -203,9 +142,13 @@ def _capture(snapshot, sources, options):
                     raise ArchiveError("external_record_required")
                 records.append(snapshot.read(path, MAX_RECORD_BYTES))
             attachments.append((kind, ids, records))
-    report = _render(sources, options)
+    version = export = None
+    if engagement is not None:
+        version, path = engagement
+        export = snapshot.read(path, _export_limit(version))
+    reports = _replay(snapshot, sources, options, engagement, include_handoff)
     snapshot.check()
-    return _Image(data, attachments, _digest(report.encode("utf-8")))
+    return _Image(data, attachments, _digests(reports), version, export)
 
 
 def _descriptor(value, limit):
@@ -215,25 +158,55 @@ def _descriptor(value, limit):
         raise ArchiveError("invalid_archive_manifest")
 
 
+def _check_digest(digest):
+    if type(digest) is not str or not HASH.fullmatch(digest):
+        raise ArchiveError("invalid_archive_manifest")
+
+
 def _parse_manifest(raw):
     value = json.loads(raw)
-    if (type(value) is not dict or set(value) != {"format", "sources", "attachments", "report_sha256"}
-            or value["format"] != "finding-archive-v1" or type(value["report_sha256"]) is not str
-            or not HASH.fullmatch(value["report_sha256"]) or _encode(value) != raw):
+    if type(value) is not dict or _encode(value) != raw:
         raise ArchiveError("invalid_archive_manifest")
-    sources = value["sources"]
+    fields = {"format", "sources", "attachments", "report_sha256"}
+    sources = value.get("sources")
     if type(sources) is not list or not 1 <= len(sources) <= COUNT:
         raise ArchiveError("invalid_archive_manifest")
-    for source in sources:
-        if type(source) is not dict or not FIXED.keys() <= source.keys() or len(source) > 12:
+    workflows = [None] * len(sources)
+    if value.get("format") == "finding-archive-v2":
+        fields.add("workflows")
+        workflows = value.get("workflows")
+        if (type(workflows) is not list or len(workflows) != len(sources)
+                or any(name not in (*FINDING_WORKFLOWS, DESKTOP_WORKFLOW) for name in workflows)):
+            raise ArchiveError("invalid_archive_manifest")
+        if "engagement" in value:
+            fields.add("engagement")
+            detail = value["engagement"]
+            if type(detail) is not dict or set(detail) != {"version", "export", "report_sha256", "handoff_sha256"}:
+                raise ArchiveError("invalid_archive_manifest")
+            _descriptor(detail["export"], _export_limit(detail["version"]))
+            _check_digest(detail["report_sha256"])
+            if detail["handoff_sha256"] is not None:
+                _check_digest(detail["handoff_sha256"])
+        elif DESKTOP_WORKFLOW not in workflows:
+            raise ArchiveError("invalid_archive_manifest")
+    elif value.get("format") != "finding-archive-v1":
+        raise ArchiveError("invalid_archive_manifest")
+    if set(value) != fields:
+        raise ArchiveError("invalid_archive_manifest")
+    _check_digest(value["report_sha256"])
+    for source, workflow in zip(sources, workflows):
+        max_files = 8 if workflow == DESKTOP_WORKFLOW else 12
+        if type(source) is not dict or not FIXED.keys() <= source.keys() or len(source) > max_files:
             raise ArchiveError("invalid_archive_manifest")
         for name, description in source.items():
-            _descriptor(description, _limit(name))
+            _descriptor(description, _limit(name, workflow))
     if type(value["attachments"]) is not list or len(value["attachments"]) > COUNT:
         raise ArchiveError("invalid_archive_manifest")
     total = 0
     for row in value["attachments"]:
         if type(row) is not dict or set(row) != {"kind", "sources", "files"} or row["kind"] not in KINDS:
+            raise ArchiveError("invalid_archive_manifest")
+        if row["kind"] == "membership" and "engagement" not in value:
             raise ArchiveError("invalid_archive_manifest")
         width = 2 if row["kind"] == "retest" else 1
         if any(type(row[k]) is not list or len(row[k]) != width for k in ("sources", "files")):
@@ -259,35 +232,76 @@ def _layout(root, manifest):
     return sources, options, sidecars
 
 
-def _read_image(snapshot, root, raw, *, sealed):
+def _read_image(snapshot, root, raw, *, sealed, on_progress=None):
     manifest = _parse_manifest(raw)
     sources, options, sidecars = _layout(root, manifest)
+    detail = manifest.get("engagement")
     expected = {p.name for p in sources} | {"reviews"}
+    expected_digests = {"findings": manifest["report_sha256"]}
+    if detail:
+        expected.add(EXPORT)
+        expected_digests["engagement"] = detail["report_sha256"]
+        if detail["handoff_sha256"] is not None:
+            expected_digests["handoff"] = detail["handoff_sha256"]
     if sealed:
         expected.add(MANIFEST)
-    if snapshot.names(root, COUNT+2) != expected:
+    if snapshot.names(root, len(expected)) != expected:
         raise ArchiveError("unexpected_archive_member")
-    if snapshot.names(root/"reviews", COUNT) != {p.name for p in sidecars}:
+    if snapshot.names(root / "reviews", COUNT) != {p.name for p in sidecars}:
         raise ArchiveError("unexpected_archive_member")
+
+    # Each saved file is checked first. Replay then validates one assessment
+    # or review at a time, with the final unit reserved for the view digests.
+    members = sum(map(len, manifest["sources"])) + len(sidecars) + int(bool(detail))
+    replay_units = len(sources) + sum(len(rows) for kind, rows in options.items() if kind != "membership")
+    total = members + replay_units + 1
+    checked = 0
+    if on_progress:
+        on_progress(0, total)
+
     def read(path, descriptor):
+        nonlocal checked
         contents = snapshot.read(path, descriptor["bytes"])
         if _describe(contents) != descriptor:
             raise ArchiveError("archive_member_mismatch")
+        checked += 1
+        if on_progress:
+            on_progress(checked, total)
         return contents
+
+    def replay_progress(done, _count):
+        if done:
+            on_progress(members + done, total)
+
     data = []
-    for path, src in zip(sources, manifest["sources"]):
-        if snapshot.names(path, 12) != set(src):
+    for index, (path, src) in enumerate(zip(sources, manifest["sources"])):
+        if snapshot.names(path, len(src)) != set(src):
             raise ArchiveError("unexpected_archive_member")
-        data.append({name: read(path/name, desc) for name, desc in src.items()})
+        contents = {name: read(path / name, desc) for name, desc in src.items()}
+        workflow = load_json(contents["manifest.json"]).get("workflow")
+        if "workflows" in manifest:
+            if workflow != manifest["workflows"][index]:
+                raise ArchiveError("archive_workflow_mismatch")
+        elif workflow not in FINDING_WORKFLOWS:
+            raise ArchiveError("archive_workflow_mismatch")
+        data.append(contents)
     attachments = []
     paths = iter(sidecars)
     for row in manifest["attachments"]:
         attachments.append((row["kind"], row["sources"], [read(next(paths), desc) for desc in row["files"]]))
-    report = _render(sources, options)
-    if _digest(report.encode("utf-8")) != manifest["report_sha256"]:
+    version = export = engagement = None
+    if detail:
+        version = detail["version"]
+        export = read(root / EXPORT, detail["export"])
+        engagement = (version, root / EXPORT)
+    reports = _replay(snapshot, sources, options, engagement, "handoff" in expected_digests,
+                      replay_progress if on_progress else None)
+    if _digests(reports) != expected_digests:
         raise ArchiveError("archive_report_mismatch")
+    if on_progress:
+        on_progress(total, total)
     snapshot.check()
-    return _Image(data, attachments, manifest["report_sha256"]), report
+    return _Image(data, attachments, expected_digests, version, export), reports
 
 
 def _write(fd, name, raw):
@@ -324,6 +338,8 @@ def _publish(image, parent, excluded, originals):
                 _write(fd, f"record-{ordinal:02d}.json", raw)
                 ordinal += 1
         os.fsync(fd)
+        if image.export is not None:
+            _write(rootfd, EXPORT, image.export)
         manifest = image.manifest()
         with _Snapshot() as copied:
             _read_image(copied, root, manifest, sealed=False)
@@ -335,7 +351,10 @@ def _publish(image, parent, excluded, originals):
             os.fsync(rootfd)
             os.fsync(parentfd)
             expected_names = {f"source-{i:02d}" for i in range(len(image.sources))} | {"reviews", MANIFEST}
-            if copied.names(root, COUNT+2) != expected_names or copied.read(root/MANIFEST, MANIFEST_LIMIT) != manifest:
+            if image.export is not None:
+                expected_names.add(EXPORT)
+            if (copied.names(root, len(expected_names)) != expected_names
+                    or copied.read(root / MANIFEST, MANIFEST_LIMIT) != manifest):
                 raise ArchiveError("archive_changed")
             copied.check()
             originals.check()
@@ -343,30 +362,59 @@ def _publish(image, parent, excluded, originals):
         return {"directory": name, "manifest_sha256": _digest(manifest)}
 
 
+def _open(snapshot, root, digest, on_progress=None):
+    if type(digest) is not str or not HASH.fullmatch(digest):
+        raise ArchiveError("invalid_archive_digest")
+    raw = snapshot.read(root / MANIFEST, MANIFEST_LIMIT)
+    if _digest(raw) != digest:
+        raise ArchiveError("archive_manifest_mismatch")
+    return _read_image(snapshot, root, raw, sealed=True, on_progress=on_progress)
+
+
+def archive_report(path, digest, *, view="findings", on_progress=None):
+    """Return only the selected Markdown after verifying the complete private archive."""
+    with _Snapshot() as snapshot:
+        _, reports = _open(snapshot, Path(path), digest, on_progress)
+        if view not in reports:
+            raise ArchiveError("archive_view_unavailable")
+        return reports[view]
+
+
 def _execute(args):
+    if args.command == "report":
+        return archive_report(args.archive, args.sha256, view=args.view or "findings")
     with _Snapshot() as snapshot:
         if args.command == "export":
             sources = args.assessments
-            options = {k: getattr(args,k) for k in KINDS}
-            image = _capture(snapshot, sources, options)
+            options = {k: getattr(args, k) for k in KINDS}
+            engagement = None
+            if args.engagement:
+                version, path = args.engagement
+                engagement = (version, Path(path))
+            image = _capture(snapshot, sources, options, engagement, args.include_handoff)
             return _publish(image, args.output_parent, sources, snapshot)
-        if not HASH.fullmatch(args.sha256):
-            raise ArchiveError("invalid_archive_digest")
-        raw = snapshot.read(args.archive/MANIFEST, MANIFEST_LIMIT)
-        if _digest(raw) != args.sha256:
-            raise ArchiveError("archive_manifest_mismatch")
-        image, report = _read_image(snapshot, args.archive, raw, sealed=True)
-        if args.command == "report":
-            return report
+        image, reports = _open(snapshot, args.archive, args.sha256)
         if args.command == "restore":
             return _publish(image, args.output_parent, [args.archive], snapshot)
-        return {"manifest_sha256": args.sha256, "sources": len(image.sources),
-                "review_files": sum(len(records) for _, _, records in image.attachments)}
+        result = {"manifest_sha256": args.sha256, "sources": len(image.sources),
+                  "review_files": sum(len(records) for _, _, records in image.attachments)}
+        if image.version is not None:
+            result.update(engagement_version=image.version, views=list(reports))
+        return result
 
 
 class _ArgumentParser(argparse.ArgumentParser):
     def error(self, message):
         self.exit(2, "invalid_finding_archive_arguments\n")
+
+
+class _Once(argparse.Action):
+    """Never silently replace an earlier engagement, digest, destination or report view."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        if getattr(namespace, self.dest, None) is not None:
+            parser.error(f"repeated {option_string}")
+        setattr(namespace, self.dest, values)
 
 
 def main(argv=None):
@@ -378,13 +426,19 @@ def main(argv=None):
         names = ("BASELINE", "FOLLOW_UP", "DESIGNATION", "COMPLETION") if kind == "retest" else ("ASSESSMENT", "RECORD")
         export.add_argument("--"+kind.replace("_","-"), nargs=len(names), action="append", default=[],
                             type=Path, metavar=names)
+    export.add_argument("--engagement", nargs=2, action=_Once, metavar=("VERSION", "EXPORT"),
+                        help="Include the selected v1 or v2 engagement export")
+    export.add_argument("--include-handoff", action="store_true",
+                        help="Also bind a recipient report for undisputed inclusions")
     for command in ("verify", "report", "restore"):
         child = sub.add_parser(command)
         child.add_argument("archive", type=Path, metavar="ARCHIVE")
-        child.add_argument("--sha256", required=True, help="Independently retained manifest digest")
+        child.add_argument("--sha256", required=True, action=_Once, help="Independently retained manifest digest")
+        if command == "report":
+            child.add_argument("--view", choices=VIEWS, action=_Once, help="Report to open (default: findings)")
         if command == "restore":
-            child.add_argument("--output-parent", type=Path, required=True)
-    export.add_argument("--output-parent", type=Path, required=True)
+            child.add_argument("--output-parent", type=Path, required=True, action=_Once)
+    export.add_argument("--output-parent", type=Path, required=True, action=_Once)
     args = parser.parse_args(argv)
     try:
         result = _execute(args)
