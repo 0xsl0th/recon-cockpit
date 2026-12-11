@@ -444,7 +444,7 @@ def test_exact_accepted_source_and_change_allowlist():
     lock_fixture_checked = set()
     fixture = ROOT / "tests/desktop_engagement_preservation.py"
     assert fixture.is_file() and not fixture.is_symlink() and not fixture.stat().st_mode & 0o111
-    assert hashlib.sha256(fixture.read_bytes()).hexdigest() == "64e8e12d37c7e736d4720c40e75917c90e2bb5ebb7296d8d7427d7c7319debf6"
+    assert hashlib.sha256(fixture.read_bytes()).hexdigest() == "a67f03f78bca6932bd8474f105c9e0075bcf20547cfcdb011e2d67e7c8ea78f7"
     from importlib.util import find_spec
     assert Path(find_spec("desktop_engagement_preservation").origin).resolve() == fixture
     from desktop_engagement_preservation import (
@@ -454,7 +454,7 @@ def test_exact_accepted_source_and_change_allowlist():
     assert set(FINDINGS_GUI_RECIPES) == set(LEDGER_GUI_RECIPES) == set(GUI_RECIPES) == {"recon_cockpit/gui/controller.py", "recon_cockpit/gui/window.py"}
     dispatch_archive_edit = (
         (16438, '8f011ff114ed8d1be75698b599cf592055fd51aee47121892ca89fbbb41ee26c', 'c7a6845fb5cabee29a2fbd35c9f3ce1c60e03542'),
-        (16557, '30cff9a3228a5b81d6f40eaebdd1bef5b8df28fc45e0bad4012afa3006ab4e04', '51884fb5b94d99b448f3493d0127141707c1d725'),
+        (16557, '9e14da57d239000188f14cbf0809e71d513d6d5a3068ed4998636f714726b7cc', '4635309c47e2975f923498bf73c9ee1a29ed7c13'),
         (
             (31, 34,
              '    assert fixture.is_file() and not fixture.is_symlink() and not fixture.stat().st_mode & 0o111\n'
@@ -791,8 +791,8 @@ def test_exact_accepted_source_and_change_allowlist():
             assert raw == b''
     tracked = set(subprocess.check_output(['git', 'ls-files', '-z'], cwd=ROOT).decode().rstrip('\0').split('\0'))
     desktop_files = {
-        "tests/desktop_engagement_preservation.py": "64e8e12d37c7e736d4720c40e75917c90e2bb5ebb7296d8d7427d7c7319debf6",
-        "tests/test_gui_saved_engagement.py": "0945f9d214e80283f8aea5d0f3b63f1b1584b876e2c70a15b9d6470f93d15cca",
+        "tests/desktop_engagement_preservation.py": "a67f03f78bca6932bd8474f105c9e0075bcf20547cfcdb011e2d67e7c8ea78f7",
+        "tests/test_gui_saved_engagement.py": "2ff9526ecbc9190f98ad69beffab5343f4db7cdc172ff8847caf003124cd8006",
     }
     disposition_files = {
         "recon_cockpit/finding_disposition.py": "fb3f4d8d739e16aa998b23ff82a0cb9763ed4d176aea0ea4e6eddb590c1cbcac",
@@ -800,6 +800,8 @@ def test_exact_accepted_source_and_change_allowlist():
         "docs/finding-disposition.md": "ed56d76ad64776253a5e3d99c3ae99eca8f0e29c8f0ac3e0d5e918f453f79b23",
     }
     finding_report_files = {
+        "tests/test_install_check.py": "f6d2cf1302901668235b12987c6d6235576e2ad2b89c09b4f4ecfe493d28b8ab",
+        "recon_cockpit/install_check.py": "74ed05719f611bd441f6dd0209974277d60c250e6d038c1ce9b8e8f0a9b3e839",
         "recon_cockpit/_saved_files.py": "66086ba70327691c869a9ebc42ba99da50fc0a9e812c1834f9c38588fa239f58",
         "recon_cockpit/engagement_report.py": "70ce1e873da99b0da8cae2929b2c66f1ee28723fa95443c48d2dc772474809fa",
         "tests/test_engagement_report.py": "6b81572ceb04008658c14450406da5c3c08799c39397866efd349320f008de73",
@@ -809,7 +811,7 @@ def test_exact_accepted_source_and_change_allowlist():
         "tests/test_finding_report.py": "b77a6c622f1f29de02be9958164d4d8c6b36984f7f5b916e29b6d3910db5668d",
         "recon_cockpit/finding_archive.py": "d0a550734adcad0c2b3714b95fedd19248a75fea4accdb7e5ff6cf07b0425beb",
         "tests/test_finding_archive.py": "eb30077da7e772e617fb4e942a40bfc7dbe278d26bae706c903d40bde1f01f88",
-        "docs/finding-report.md": "4a0846cd9fda37e44afa45161a6828d5ab150377568eeb988efdd499dc8c96af",
+        "docs/finding-report.md": "49c6f86241456514586020eb1be286207a07da6b6334cdaf11a10c1982860a99",
     }
     for name, digest in (*desktop_files.items(), *disposition_files.items(), *finding_report_files.items()):
         path = ROOT / name

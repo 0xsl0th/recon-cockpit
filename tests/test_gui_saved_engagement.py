@@ -1181,7 +1181,7 @@ def test_keyboard_opens_archived_views_and_returns_to_local_selection(tmp_path, 
     directory, digest = tmp_path / receipt["directory"], receipt["manifest_sha256"]
     monkeypatch.setattr(ui.filedialog, "askdirectory", lambda **kwargs: str(directory))
     pins = iter([digest, digest, None, "0" * 64])
-    monkeypatch.setattr(ui.simpledialog, "askstring", lambda *args, **kwargs: next(pins))
+    monkeypatch.setattr("tkinter.simpledialog.askstring", lambda *args, **kwargs: next(pins))
     expected_local = finding_report.consolidate([other])
     controller = desktop.DesktopController()
     controller.set_finding_sources([other])

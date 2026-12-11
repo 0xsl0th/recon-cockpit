@@ -30,7 +30,7 @@ def _pin(paths):
     manifest = {r["path"]: r for r in _gates()["source_baseline"]["complete_tracked_manifest"]}
     fixture = ROOT / "tests/desktop_engagement_preservation.py"
     assert fixture.is_file() and not fixture.is_symlink() and not fixture.stat().st_mode & 0o111
-    assert hashlib.sha256(fixture.read_bytes()).hexdigest() == "64e8e12d37c7e736d4720c40e75917c90e2bb5ebb7296d8d7427d7c7319debf6"
+    assert hashlib.sha256(fixture.read_bytes()).hexdigest() == "a67f03f78bca6932bd8474f105c9e0075bcf20547cfcdb011e2d67e7c8ea78f7"
     from importlib.util import find_spec
     assert Path(find_spec("desktop_engagement_preservation").origin).resolve() == fixture
     from desktop_engagement_preservation import (

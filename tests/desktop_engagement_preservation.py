@@ -857,12 +857,8 @@ ARCHIVE_GUI_RECIPES = {
     ),
     'recon_cockpit/gui/window.py': (
         (66659, 'a90c7950585b21314a83f22cfbf6a7fd915338e90ffd1e42a2659c636f90787f', '3aca8c575315300e5af985432f7f7dbdc2695831'),
-        (68718, '705a2a728c21f07f82f2cec3f6ebf656ae753483affeb1b44d6e5a3f3c15188f', '138686e1a1dfd50f5395cd295b47ac34aaa1fdd0'),
+        (68746, 'e2482bc752177a5ba339287b362910a9436d5823328a2eb27d33935fc5053310', 'd5eae6b291963d28768c17468f9d511c16ebca51'),
         (
-            (9, 12,
-             'import tkinter as tk\n'
-             'from tkinter import filedialog, font, ttk\n'
-             '\n'),
             (13, 16,
              'from ..secure_agent import tool_catalog\n'
              'from .controller import FINDING_REVIEW_ARGUMENTS\n'
@@ -888,10 +884,10 @@ ARCHIVE_GUI_RECIPES = {
             (674, 678,
              '        text = snapshot["finding_report"] or ""\n'
              '        if self._shown_finding != text:\n'),
-            (756, 778,
+            (756, 780,
              '\n'
              '    def _generate_finding_report(self, *, assets=False):\n'),
-            (786, 792,
+            (788, 794,
              '            return\n'
              '        self._report_origin = "generate_assets" if assets else "generate_report"\n'
              '        self.refresh()\n'),

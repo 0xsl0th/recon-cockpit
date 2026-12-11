@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import tkinter as tk
-from tkinter import filedialog, font, simpledialog, ttk
+from tkinter import filedialog, font, ttk
 
 from ..finding_report import MAX_SELECTIONS
 from ..secure_agent import tool_catalog
@@ -762,6 +762,8 @@ class CockpitWindow:
         path = filedialog.askdirectory(parent=self.root, title="Open private report archive", mustexist=True)
         if not path or self._closing:
             return
+        from tkinter import simpledialog
+
         digest = simpledialog.askstring(f"Open archive · {view}",
                                         "Enter the manifest SHA-256 from your separately saved receipt.",
                                         parent=self.root)

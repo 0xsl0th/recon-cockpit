@@ -74,6 +74,45 @@ identifier. Their sections stay separate. Verified archive copies of one
 assessment share a section with a copy count. To view analyst decisions, fixture
 severity judgments, remediation plans or designated retests, use the ordinary finding report.
 
+## Identify the installed reader before recovery
+
+Use the Python interpreter from your installed environment. The check works
+without a backup, a display or a running session.
+
+```sh
+python -BI -m recon_cockpit.install_check
+python -BI -m recon_cockpit.install_check --feature all
+python -m pip check
+```
+
+The default check identifies the saved report reader and its archive formats.
+Two builds marked `0.1.0` can support different archives. If an older reader
+reports `invalid_archive_manifest`, retain the original backup and digest.
+Check the installed build before attempting recovery with the matching reader.
+If Python cannot find `recon_cockpit.install_check`, check that you selected the
+intended environment and that its build includes this command.
+
+To check a particular reader, set `READER_SHA256` to the SHA-256 of
+`recon_cockpit/finding_archive.py` from an independently verified build.
+Use the separate `manifest_sha256` from your backup receipt only for archive
+verification. A reader hash identifies one source file. Verifying an entire
+installation or a backup requires separate checks.
+
+```sh
+python -BI -m recon_cockpit.install_check --archive-sha256 "$READER_SHA256"
+```
+
+Select `--feature notes` for the terminal Markdown renderer, `--feature desktop`
+for Tk imports or `--feature parser` for the unprivileged Linux user and system
+files needed to replay successful desktop observations. The notes check expects a
+stable Rich release in the project's declared range. Use `pip check` to check
+dependency versions. [Repair missing notes dependencies offline](professional-v1-release-environment.md#repair-a-missing-terminal-notes-dependency-offline).
+
+Exit 0 means the selected checks passed. Exit 1 identifies a problem with a
+selected component or digest. Exit 2 means the arguments were invalid. These
+checks leave all evidence unopened. A working display and actual isolation
+are checked by the corresponding applications when used.
+
 ## Back up and reopen a selected finding report
 
 Use the private archive when you need to recover the same report after its original
