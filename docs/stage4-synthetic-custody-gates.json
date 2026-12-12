@@ -11141,7 +11141,22 @@
       "validation": "Validate affected preservation check after final document changes; preserve original failures. Future production paths need their own exact reviewed amendment."
     },
     "prior_eight_status_edits_kept_in_main_checkout": true,
-    "this_change_new_files": []
+    "this_change_new_files": [],
+    "later_authority_storage_amendment": {
+      "status": "scope_reviewed_offline_store_implemented_native_and_acceptance_locked",
+      "purpose": "Offline inert authority schema and inspector foundation only; no grant, release, live recovery, credential read, native execution or S4.3 evidence credit.",
+      "new_paths": [
+        "docs/stage4-synthetic-authority-store.md",
+        "recon_cockpit_synthetic/authority.py",
+        "tests/test_secure_synthetic_custody_authority.py"
+      ],
+      "modified_paths": [
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "preservation_rule": "Add literal exact SHA-256/path/import pins for these files; preserve every historical manifest, assertion, count and check. This later amendment supersedes the earlier no-new-source allowance only for the named paths.",
+      "execution_and_acceptance_unchanged": true
+    }
   },
   "stage4_acceptance": false,
   "status": "design_draft_not_execution_ready",

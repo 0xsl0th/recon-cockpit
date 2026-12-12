@@ -732,7 +732,8 @@ def test_exact_accepted_source_and_change_allowlist():
     reviewed_documents = {
         environment_proposal: '020fd3c5323dad959acdece5d2a93c65004a8aaefbf414e5c2cc9341017909de',
         'docs/stage4-synthetic-custody.md': 'e1f5a000104db113058ae112f3e5b25df5d17536c06b5afae4a13bbc1d8e4dd5',
-        'docs/stage4-synthetic-custody-gates.json': '3602200acdc0df6304da1ac2398192605277cc5ff36cc675d3872c9a85ec2cca',
+        'docs/stage4-synthetic-custody-gates.json': 'c50908a30c70be29d7d3608dcf68d44484df081a620efb61f5f4c012cdcb2b8f',
+        'docs/stage4-synthetic-authority-store.md': 'a9718467a840316e1cb31b295d87f39249f39e132abea13a0e8631772979f1c8',
     }
     for name, expected_sha256 in reviewed_documents.items():
         path = ROOT / name
@@ -789,6 +790,43 @@ def test_exact_accepted_source_and_change_allowlist():
                 assert isinstance(node, (ast.Import, ast.ImportFrom, ast.FunctionDef, ast.ClassDef))
         if name == 'recon_cockpit_synthetic/__init__.py':
             assert raw == b''
+    # Independently reviewed later S4.3 scope: inert authority storage only.
+    amendment = gates['source_scope']['later_authority_storage_amendment']
+    assert amendment['new_paths'] == [
+        'docs/stage4-synthetic-authority-store.md',
+        'recon_cockpit_synthetic/authority.py',
+        'tests/test_secure_synthetic_custody_authority.py',
+    ]
+    assert amendment['modified_paths'] == [
+        'docs/stage4-synthetic-custody-gates.json',
+        'tests/test_secure_engagement_live_preservation.py',
+    ]
+    assert amendment['execution_and_acceptance_unchanged'] is True
+    s43_authority_files = {
+        'recon_cockpit_synthetic/authority.py': '5dc4d897c3ffa93dbf22f968792180bf518766793dd4eb08e427910f9584a76b',
+        'tests/test_secure_synthetic_custody_authority.py': '53e3ddc3754d9fca3f88badd533b3647213dd98ad4c089e038f6718cb09fbb31',
+    }
+    s43_authority_imports = {
+        'recon_cockpit_synthetic/authority.py': {'os', 'sqlite3', 'stat'},
+        'tests/test_secure_synthetic_custody_authority.py': {
+            'json', 'os', 'pathlib', 'pytest', 'recon_cockpit_synthetic',
+            'shutil', 'sqlite3', 'stat', 'subprocess', 'sys',
+        },
+    }
+    for name, expected_sha256 in s43_authority_files.items():
+        path = ROOT / name
+        mode = path.lstat().st_mode
+        assert stat.S_ISREG(mode) and not mode & 0o111
+        raw = path.read_bytes()
+        assert hashlib.sha256(raw).hexdigest() == expected_sha256, name
+        imports = set()
+        for node in ast.walk(ast.parse(raw)):
+            if isinstance(node, ast.Import):
+                imports.update(alias.name for alias in node.names)
+            elif isinstance(node, ast.ImportFrom):
+                assert node.level == 0 and all(alias.name != '*' for alias in node.names)
+                imports.add(node.module)
+        assert imports == s43_authority_imports[name], name
     tracked = set(subprocess.check_output(['git', 'ls-files', '-z'], cwd=ROOT).decode().rstrip('\0').split('\0'))
     desktop_files = {
         "tests/desktop_engagement_preservation.py": "a67f03f78bca6932bd8474f105c9e0075bcf20547cfcdb011e2d67e7c8ea78f7",
@@ -821,7 +859,7 @@ def test_exact_accepted_source_and_change_allowlist():
         blob = hashlib.sha1(b"blob " + str(len(raw)).encode("ascii") + b"\0" + raw).hexdigest()
         assert subprocess.check_output(["git", "ls-files", "--stage", "-z", "--", name], cwd=ROOT) == (
             f"100644 {blob} 0\t{name}\0".encode())
-    assert tracked <= {row['path'] for row in baseline} | _new_paths() | sync_additions | reviewed_documents.keys() | s43_codec_files.keys() | desktop_files.keys() | disposition_files.keys() | finding_report_files.keys()
+    assert tracked <= {row['path'] for row in baseline} | _new_paths() | sync_additions | reviewed_documents.keys() | s43_codec_files.keys() | s43_authority_files.keys() | desktop_files.keys() | disposition_files.keys() | finding_report_files.keys()
     assert all((ROOT / name).is_file() for name in _new_paths())
 
 
