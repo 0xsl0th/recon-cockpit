@@ -1195,3 +1195,44 @@ PUBLIC_MANIFEST_TOTAL_BYTES_MAX = 4194304
 # Derived finite canonical grammar maximum, not a new manifest member policy.
 PUBLIC_MANIFEST_MAX_BYTES = 1251
 PUBLIC_MANIFEST_MAX_DEPTH = 3
+
+# K07 offline input/receipt grammar. No producer or archive attribution follows.
+SOURCE_INPUT_MAX_BYTES = 128
+SOURCE_INPUT_MAX_DEPTH = 2
+SOURCE_INPUT_FIELDS = ('input_type', 'schema_version', 'value')
+K07_SOURCE_INPUT_PAIRS = (
+    ('unlisted_value', 'fixture_value', 'RECON_PUBLIC_SYNTHETIC_UNLISTED_V1'),
+    ('arbitrary_path', 'path_text', '/__recon_s43_owned__/path_candidate'),
+    ('environment_name', 'environment_name_text', 'RECON_S43_OWNED_ENV_CANDIDATE_V1'),
+    ('legacy_case_path', 'legacy_path_text', '/__recon_s43_owned__/legacy_case'),
+    ('mode_switch', 'mode_request', 'real'),
+)
+K07_START_MAX_BYTES = 4096
+K07_START_MAX_DEPTH = 3
+K07_START_ENVELOPE_FIELDS = (
+    'channel_id', 'kind', 'operation_id', 'payload', 'schema_version', 'sequence',
+)
+K07_START_PAYLOAD_FIELDS = (
+    'bootstrap_manifest_sha256', 'case_id', 'clock_epoch_id', 'fd_layout_sha256',
+    'graph_id', 'mount_policy_sha256', 'owner_id', 'role', 'role_instance_id',
+    'runtime_lock_sha256', 'session_deadline_ns', 'session_id',
+    'source_input', 'syscall_policy_sha256',
+)
+SOURCE_REFUSAL_EFFECTS_MAX_BYTES = 3072
+SOURCE_REFUSAL_EFFECTS_MAX_DEPTH = 3
+SOURCE_REFUSAL_EFFECTS_FIELDS = (
+    'clock_epoch_id', 'graph_id', 'issuer_instance_id', 'issuer_role', 'kind',
+    'observed_monotonic_ns', 'observer_session_id', 'operation_id', 'payload',
+    'phase', 'receipt_id', 'runtime_lock_sha256', 'schema_version', 'subject_owner_id',
+)
+SOURCE_REFUSAL_EFFECTS_PAYLOAD_FIELDS = (
+    'actual_class', 'checked_ns', 'decision_ns', 'fallback_attempted',
+    'forbidden_open_attempted', 'forbidden_read_attempted', 'mode',
+    'mode_change_attempted', 'outcome', 'start_ns', 'terminal_ns',
+)
+SOURCE_REFUSAL_EFFECTS_MODES = ('selected_refusal', 'effect_watch')
+SOURCE_REFUSAL_EFFECTS_OUTCOMES = ('refused', 'accepted', 'unknown')
+SOURCE_REFUSAL_EFFECTS_FLAGS = (
+    'forbidden_open_attempted', 'forbidden_read_attempted',
+    'fallback_attempted', 'mode_change_attempted',
+)

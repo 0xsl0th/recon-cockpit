@@ -11156,6 +11156,24 @@
       ],
       "preservation_rule": "Add literal exact SHA-256/path/import pins for these files; preserve every historical manifest, assertion, count and check. This later amendment supersedes the earlier no-new-source allowance only for the named paths.",
       "execution_and_acceptance_unchanged": true
+    },
+    "later_k07_offline_amendment": {
+      "status": "scope_reviewed_intrinsic_k07_implemented_owner_ingress_native_and_acceptance_locked",
+      "purpose": "K07 finite synthetic-input grammar, branch-local refusal classifier and intrinsic source-refusal receipt codec only; no public physical dispatch, original owner ingress, credential read, native case or acceptance credit.",
+      "new_paths": [
+        "docs/stage4-synthetic-decision-ingress.md",
+        "recon_cockpit_synthetic/source.py",
+        "recon_cockpit_synthetic/protocol.py",
+        "tests/test_secure_synthetic_custody_source.py"
+      ],
+      "modified_paths": [
+        "docs/stage4-synthetic-custody-gates.json",
+        "recon_cockpit_synthetic/contract.py",
+        "recon_cockpit_synthetic/codec.py",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "preservation_rule": "Pin exact literal paths, SHA-256 and imports for new and modified source/test/document files; preserve all historical assertions, counts and accepted source. No wildcard or inventory-derived path allowance.",
+      "execution_and_acceptance_unchanged": true
     }
   },
   "stage4_acceptance": false,

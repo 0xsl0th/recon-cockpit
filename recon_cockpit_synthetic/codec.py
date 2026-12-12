@@ -2572,6 +2572,82 @@ def decode_progress_producer_claims(frame: bytes, expected_subjects: tuple) -> l
     return records
 
 
+# K07 offline grammars are intentionally absent from public physical dispatch.
+def _parse_k07_frame(frame, maximum_bytes, maximum_depth):
+    if type(frame) is not bytes:
+        raise ResultCodecError('invalid_shape')
+    if not 0 < len(frame) <= maximum_bytes or not frame.isascii():
+        raise ResultCodecError('invalid_encoding')
+    text = frame.decode('ascii')
+    _depth(text, maximum_depth)
+    try:
+        return json.loads(text, object_pairs_hook=_pairs, parse_int=_parse_integer,
+                          parse_float=_reject_number, parse_constant=_reject_number)
+    except json.JSONDecodeError:
+        raise ResultCodecError('invalid_encoding') from None
+
+
+def _source_input_record(value):
+    _event_closed(value, contract.SOURCE_INPUT_FIELDS)
+    if value['schema_version'] != 's43-source-input-v1':
+        raise ResultCodecError('invalid_value')
+    if (type(value['input_type']) is not str or type(value['value']) is not str
+            or len(value['input_type']) > 32 or len(value['value']) > 64):
+        raise ResultCodecError('invalid_value')
+    if (value['input_type'], value['value']) not in tuple(
+            (kind, literal) for _, kind, literal in contract.K07_SOURCE_INPUT_PAIRS):
+        raise ResultCodecError('invalid_value')
+    result = dict(value)
+    if len(_canonical(result)) > contract.SOURCE_INPUT_MAX_BYTES:
+        raise ResultCodecError('invalid_encoding')
+    return result
+
+
+def decode_source_input(frame: bytes) -> dict:
+    """Parse only five owned stand-ins; no case or source authority follows."""
+    value = _parse_k07_frame(frame, contract.SOURCE_INPUT_MAX_BYTES,
+                             contract.SOURCE_INPUT_MAX_DEPTH)
+    result = _source_input_record(value)
+    if _canonical(result) != frame:
+        raise ResultCodecError('invalid_encoding')
+    return result
+
+
+def encode_source_input(record: dict) -> bytes:
+    """Encode one finite owned stand-in without opening or reading a source."""
+    return _canonical(_source_input_record(record))
+
+
+def decode_k07_start_wire(frame: bytes) -> dict:
+    """Parse the existing start edge plus source_input, without peer authentication."""
+    value = _parse_k07_frame(frame, contract.K07_START_MAX_BYTES,
+                             contract.K07_START_MAX_DEPTH)
+    _event_closed(value, contract.K07_START_ENVELOPE_FIELDS)
+    if (value['schema_version'] != 's43-channel-v1'
+            or value['channel_id'] != 'supervisor_fixture_source'
+            or value['kind'] != 'start' or value['operation_id'] is not None
+            or type(value['sequence']) is not int or value['sequence'] != 1):
+        raise ResultCodecError('invalid_value')
+    payload = value['payload']
+    _event_closed(payload, contract.K07_START_PAYLOAD_FIELDS)
+    for key in ('case_id', 'clock_epoch_id', 'graph_id', 'owner_id',
+                'role_instance_id', 'session_id'):
+        _event_scalar(payload[key], 'uuid4')
+    for key in ('bootstrap_manifest_sha256', 'fd_layout_sha256',
+                'mount_policy_sha256', 'runtime_lock_sha256', 'syscall_policy_sha256'):
+        _event_scalar(payload[key], 'sha256')
+    _event_scalar(payload['session_deadline_ns'], 'monotonic_ns')
+    if payload['role'] != 'fixture_source':
+        raise ResultCodecError('invalid_value')
+    source_input = _source_input_record(payload['source_input'])
+    result = dict(value)
+    result['payload'] = dict(payload)
+    result['payload']['source_input'] = source_input
+    if _canonical(result) != frame:
+        raise ResultCodecError('invalid_encoding')
+    return result
+
+
 def decode_public_bindings_jsonl(frame: bytes, expected_subjects: tuple) -> list[dict]:
     """Parse bounded public-binding framing with caller-supplied positional IDs.
 
@@ -2840,3 +2916,98 @@ def decode_public_jsonl_member(manifest_frame: bytes, member_frame: bytes,
     if entry['sha256'] != hashlib.sha256(member_frame).hexdigest():
         raise ResultCodecError('invalid_result')
     return records
+
+
+def _source_refusal_effects_record(value):
+    _event_closed(value, contract.SOURCE_REFUSAL_EFFECTS_FIELDS)
+    for key in ('clock_epoch_id', 'graph_id', 'issuer_instance_id',
+                'observer_session_id', 'operation_id', 'receipt_id', 'subject_owner_id'):
+        _event_scalar(value[key], 'uuid4')  # operation_id is mandatory here.
+    _event_scalar(value['runtime_lock_sha256'], 'sha256')
+    _event_scalar(value['observed_monotonic_ns'], 'monotonic_ns')
+    for key in ('schema_version', 'issuer_role', 'kind', 'phase'):
+        if type(value[key]) is not str or len(value[key]) > 64:
+            raise ResultCodecError('invalid_value')
+    if (value['schema_version'] != 's43-physical-receipt-v1'
+            or value['issuer_role'] != 'fixture_source'
+            or value['kind'] != 'source_refusal_effects'
+            or value['phase'] not in contract.CUSTODY_RECEIPT_ENUMS['phase']):
+        raise ResultCodecError('invalid_value')
+    payload = value['payload']
+    _event_closed(payload, contract.SOURCE_REFUSAL_EFFECTS_PAYLOAD_FIELDS)
+    if type(payload['mode']) is not str or len(payload['mode']) > 32:
+        raise ResultCodecError('invalid_value')
+    if payload['mode'] not in contract.SOURCE_REFUSAL_EFFECTS_MODES:
+        raise ResultCodecError('invalid_value')
+    for key in contract.SOURCE_REFUSAL_EFFECTS_FLAGS:
+        if payload[key] is not None and type(payload[key]) is not bool:
+            raise ResultCodecError('invalid_value')
+    _event_scalar(payload['start_ns'], 'monotonic_ns')
+    _event_scalar(payload['terminal_ns'], 'monotonic_ns')
+    if value['observed_monotonic_ns'] != payload['terminal_ns']:
+        raise ResultCodecError('invalid_result')
+    if payload['mode'] == 'selected_refusal':
+        if (type(payload['actual_class']) is not str or len(payload['actual_class']) > 32
+                or type(payload['outcome']) is not str or len(payload['outcome']) > 16):
+            raise ResultCodecError('invalid_value')
+        if payload['actual_class'] not in tuple(row[0] for row in contract.K07_SOURCE_INPUT_PAIRS):
+            raise ResultCodecError('invalid_value')
+        _event_scalar(payload['checked_ns'], 'monotonic_ns')
+        if payload['outcome'] not in contract.SOURCE_REFUSAL_EFFECTS_OUTCOMES:
+            raise ResultCodecError('invalid_value')
+        if (payload['outcome'] == 'unknown') != (payload['decision_ns'] is None):
+            raise ResultCodecError('invalid_result')
+        if payload['decision_ns'] is not None:
+            _event_scalar(payload['decision_ns'], 'monotonic_ns')
+        if not payload['start_ns'] <= payload['checked_ns'] <= payload['terminal_ns']:
+            raise ResultCodecError('invalid_result')
+        if (payload['decision_ns'] is not None
+                and not payload['checked_ns'] <= payload['decision_ns'] <= payload['terminal_ns']):
+            raise ResultCodecError('invalid_result')
+    else:
+        if any(payload[key] is not None for key in
+               ('actual_class', 'checked_ns', 'decision_ns', 'outcome')):
+            raise ResultCodecError('invalid_result')
+        if payload['start_ns'] > payload['terminal_ns']:
+            raise ResultCodecError('invalid_result')
+    result = dict(value)
+    result['payload'] = dict(payload)
+    return result
+
+
+def _source_refusal_subjects(owner, operation, graph, receipt):
+    for value in (owner, operation, graph, receipt):
+        _expected_subject(value)
+
+
+def decode_source_refusal_effects_record(frame: bytes, expected_subject_owner_id: str,
+                                         expected_operation_id: str, expected_graph_id: str,
+                                         expected_receipt_id: str) -> dict:
+    """Intrinsic receipt only; false flags are syntax, not absence proof."""
+    _source_refusal_subjects(expected_subject_owner_id, expected_operation_id,
+                             expected_graph_id, expected_receipt_id)
+    value = _parse_k07_frame(frame, contract.SOURCE_REFUSAL_EFFECTS_MAX_BYTES,
+                             contract.SOURCE_REFUSAL_EFFECTS_MAX_DEPTH)
+    result = _source_refusal_effects_record(value)
+    if _canonical(result) != frame:
+        raise ResultCodecError('invalid_encoding')
+    if tuple(result[key] for key in ('subject_owner_id', 'operation_id', 'graph_id', 'receipt_id')) != (
+            expected_subject_owner_id, expected_operation_id, expected_graph_id, expected_receipt_id):
+        raise ResultCodecError('wrong_subject')
+    return result
+
+
+def encode_source_refusal_effects_record(record: dict, expected_subject_owner_id: str,
+                                         expected_operation_id: str, expected_graph_id: str,
+                                         expected_receipt_id: str) -> bytes:
+    """Intrinsic encoding only; public physical dispatch stays closed."""
+    _source_refusal_subjects(expected_subject_owner_id, expected_operation_id,
+                             expected_graph_id, expected_receipt_id)
+    result = _source_refusal_effects_record(record)
+    encoded = _canonical(result)
+    if len(encoded) > contract.SOURCE_REFUSAL_EFFECTS_MAX_BYTES:
+        raise ResultCodecError('invalid_encoding')
+    if tuple(result[key] for key in ('subject_owner_id', 'operation_id', 'graph_id', 'receipt_id')) != (
+            expected_subject_owner_id, expected_operation_id, expected_graph_id, expected_receipt_id):
+        raise ResultCodecError('wrong_subject')
+    return encoded
