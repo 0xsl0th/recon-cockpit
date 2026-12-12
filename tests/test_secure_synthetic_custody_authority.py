@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from recon_cockpit_synthetic import authority, codec, contract
+from recon_cockpit_synthetic import authority, broker, codec, contract
 
 # The disk/FD boundary uses Linux O_PATH and /proc/self/fd. Unsupported hosts
 # deselect these tests from portable CI instead of reporting false skipped evidence.
@@ -49,6 +49,199 @@ def _id():
 
 def _hash(frame):
     return hashlib.sha256(frame).hexdigest()
+
+
+def _management_binding(monkeypatch, identifiers=None):
+    # Only the internal writer SQL is under test here. Peer/deadline behavior
+    # has a separate kernel-credential broker test.
+    monkeypatch.setattr(broker._OwnerBinding, 'check', lambda self: None)
+    monkeypatch.setattr(
+        broker._OwnerBinding, 'recorded_utc',
+        lambda self: '2026-01-01T00:00:01.000000Z')
+    identifiers = identifiers or {}
+    manifest = {
+        'owner_id': identifiers.get('owner_id', _id()),
+        'session_id': identifiers.get('session_id', _id()),
+        'broker_instance_id': identifiers.get('broker_id', _id()),
+        'engagement_id': identifiers.get('engagement_id', _id()),
+        'clock_epoch_id': identifiers.get('clock_epoch_id', _id()),
+        'runtime_lock_sha256': 'b' * 64,
+        'session_deadline_ns': 9223372036854775807,
+    }
+    return broker._OwnerBinding(broker._MINT, manifest, 'a' * 64, None, None)
+
+
+def _management_roe(binding):
+    return codec.encode_public_roe({
+        'schema_version': 's43-roe-v1', 'engagement_id': binding.engagement_id,
+        'revision': 1, 'previous_revision_sha256': None,
+        'included_operations': ['synthetic-service-status-v1'],
+        'excluded_operations': [], 'allowed_fixture_ids': ['allowed'],
+        'not_before_utc': '2026-01-01T00:00:00.000000Z',
+        'expires_utc': '2026-01-02T00:00:00.000000Z',
+        'active_operation_limit': 1,
+        'budgets': dict(contract.ROE_BUDGET_MAXIMA),
+        'operation_profile_sha256': contract.ROE_PROFILE_SHA256,
+        'runtime_lock_sha256': 'b' * 64, 'trust_sha256': 'c' * 64,
+    }, binding.engagement_id)
+
+
+def test_private_management_bootstrap_revoke_and_cold_reopen(tmp_path, monkeypatch):
+    directory = _created(tmp_path)
+    binding = _management_binding(monkeypatch)
+    writer = authority._ManagementStore(directory, binding)
+    try:
+        assert writer.state == 'uninitialized'
+        first = writer.bootstrap_roe(_management_roe(binding))
+        assert first['event_sequence'] == 1
+        assert writer.state == 'ready'
+        with pytest.raises(authority._ManagementRefused):
+            writer.revoke_engagement(1)
+        assert writer.state == 'ready'
+        second = writer.revoke_engagement(0)
+        assert second['event_sequence'] == 2
+        assert writer.state == 'revoked'
+        with pytest.raises(authority._ManagementRefused):
+            writer.revoke_engagement(1)
+    finally:
+        writer.close()
+    assert authority.inspect_populated_store(directory) == 'offline_consistent'
+    with sqlite3.connect(directory / authority.DATABASE_NAME) as connection:
+        assert connection.execute('SELECT revoked,generation,last_event_sequence,management_events_used '
+                                  'FROM store_state;').fetchone() == (1, 1, 2, 2)
+        assert connection.execute('SELECT kind FROM events ORDER BY sequence;').fetchall() == [
+            ('roe_adopted',), ('engagement_revoked',)]
+    assert set(os.listdir(directory)) == {authority.DATABASE_NAME}
+
+
+def test_private_writer_rejects_caller_made_context(tmp_path):
+    directory = _created(tmp_path)
+    _refused(lambda: authority._ManagementStore(directory, object()))
+
+
+def test_management_rollback_and_unknown_commit_are_fail_closed(tmp_path, monkeypatch):
+    directory = _created(tmp_path)
+    binding = _management_binding(monkeypatch)
+    writer = authority._ManagementStore(directory, binding)
+    try:
+        with pytest.raises(authority._ManagementRefused):
+            writer.bootstrap_roe(b'noncanonical')
+        assert writer.state == 'uninitialized'
+        assert authority.verify_empty_store(directory) == 'uninitialized'
+
+        def committed_then_failed():
+            writer._connection.execute(authority._MANAGEMENT_COMMIT)
+            raise sqlite3.OperationalError('simulated lost commit acknowledgement')
+
+        monkeypatch.setattr(writer, '_commit', committed_then_failed)
+        _refused(lambda: writer.bootstrap_roe(_management_roe(binding)))
+        assert writer.state == 'commit_unknown'
+        _refused(lambda: writer.bootstrap_roe(_management_roe(binding)))
+    finally:
+        writer.close()
+    assert authority.inspect_populated_store(directory) == 'offline_consistent'
+
+
+def test_revoke_cancels_existing_nonclosed_lease_atomically(tmp_path, monkeypatch):
+    directory, identifiers = _populated(tmp_path)
+    binding = _management_binding(monkeypatch, identifiers)
+    writer = authority._ManagementStore(directory, binding)
+    try:
+        assert writer.state == 'ready'
+        assert writer.revoke_engagement(0)['event_sequence'] == 4
+        assert writer.state == 'revoked'
+    finally:
+        writer.close()
+    assert authority.inspect_populated_store(directory) == 'offline_consistent'
+    with sqlite3.connect(directory / authority.DATABASE_NAME) as connection:
+        row = connection.execute(
+            'SELECT cancel_requested,canonical_record FROM leases;').fetchone()
+        assert row[0] == 1
+        assert codec.decode_public_lease(
+            row[1], identifiers['engagement_id'], identifiers['operation_id'],
+            identifiers['lease_id'])['cancel_requested'] is True
+        assert connection.execute(
+            'SELECT revoked,generation,last_event_sequence FROM store_state;'
+        ).fetchone() == (1, 1, 4)
+
+
+def test_management_event_insert_fault_rolls_back_without_audit(tmp_path, monkeypatch):
+    directory = _created(tmp_path)
+    binding = _management_binding(monkeypatch)
+    writer = authority._ManagementStore(directory, binding)
+    try:
+        def failed_event(**_kwargs):
+            raise sqlite3.OperationalError('injected event insert fault')
+
+        monkeypatch.setattr(writer, '_append_management_event', failed_event)
+        _refused(lambda: writer.bootstrap_roe(_management_roe(binding)))
+        assert writer.state == 'unavailable'
+    finally:
+        writer.close()
+    assert authority.verify_empty_store(directory) == 'uninitialized'
+
+
+def test_management_lock_and_changed_path_fail_closed(tmp_path, monkeypatch):
+    directory = _created(tmp_path)
+    binding = _management_binding(monkeypatch)
+    writer = authority._ManagementStore(directory, binding)
+    locker = sqlite3.connect(directory / authority.DATABASE_NAME,
+                             isolation_level=None, timeout=0)
+    try:
+        locker.execute('BEGIN IMMEDIATE;')
+        _refused(lambda: writer.bootstrap_roe(_management_roe(binding)))
+        assert writer.state == 'unavailable'
+    finally:
+        locker.execute('ROLLBACK;')
+        locker.close()
+        writer.close()
+    assert authority.verify_empty_store(directory) == 'uninitialized'
+
+    writer = authority._ManagementStore(directory, binding)
+    moved = tmp_path / 'moved'
+    directory.rename(moved)
+    directory.mkdir(mode=0o700)
+    try:
+        _refused(lambda: writer.bootstrap_roe(_management_roe(binding)))
+        assert writer.state == 'unavailable'
+    finally:
+        writer.close()
+    assert authority.verify_empty_store(moved) == 'uninitialized'
+
+
+def test_management_postcommit_readback_error_is_sticky_unknown(tmp_path, monkeypatch):
+    directory = _created(tmp_path)
+    binding = _management_binding(monkeypatch)
+    writer = authority._ManagementStore(directory, binding)
+    try:
+        def failed_readback():
+            raise sqlite3.OperationalError('injected readback fault')
+
+        monkeypatch.setattr(writer, '_readback', failed_readback)
+        _refused(lambda: writer.bootstrap_roe(_management_roe(binding)))
+        assert writer.state == 'commit_unknown'
+        _refused(lambda: writer.revoke_engagement(0))
+    finally:
+        writer.close()
+    assert authority.inspect_populated_store(directory) == 'offline_consistent'
+
+
+def test_management_journal_quota_is_checked_without_opening_it(tmp_path, monkeypatch):
+    directory = _created(tmp_path)
+    binding = _management_binding(monkeypatch)
+    writer = authority._ManagementStore(directory, binding)
+    journal = directory / (authority.DATABASE_NAME + '-journal')
+    try:
+        with journal.open('wb') as stream:
+            stream.truncate(authority.JOURNAL_MAX_BYTES + 1)
+        os.chmod(journal, 0o600)
+        _refused(lambda: authority._audit_writer_files(
+            directory, writer._directory_fd, writer._file_fd,
+            mutating=True))
+    finally:
+        journal.unlink()
+        writer.close()
+    assert authority.verify_empty_store(directory) == 'uninitialized'
 
 
 def _insert(connection, table, values):

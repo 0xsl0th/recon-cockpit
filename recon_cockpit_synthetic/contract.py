@@ -1218,6 +1218,44 @@ K07_START_PAYLOAD_FIELDS = (
     'runtime_lock_sha256', 'session_deadline_ns', 'session_id',
     'source_input', 'syscall_policy_sha256',
 )
+K07_INTEGRATED_START_PAYLOAD_FIELDS = (
+    'bootstrap_manifest_sha256', 'case_id', 'clock_epoch_id', 'fd_layout_sha256',
+    'graph_id', 'mount_policy_sha256', 'owner_id', 'role', 'role_instance_id',
+    'runtime_lock_sha256', 'selected_receipt_id', 'session_deadline_ns',
+    'session_id', 'source_input', 'syscall_policy_sha256',
+)
+K07_PROCEED_PAYLOAD_FIELDS = (
+    'process_receipt_id', 'process_receipt_sha256', 'selected_receipt_id',
+)
+K07_PROCESS_RETAINED_PAYLOAD_FIELDS = (
+    'case_id', 'process_receipt_id', 'process_receipt_sha256',
+    'selected_receipt_id',
+)
+K07_PROPOSAL_PAYLOAD_FIELDS = (
+    'case_id', 'fixture_id', 'parent_id', 'review_view',
+    'runtime_lock_sha256', 'selected_receipt_id', 'variant_id',
+)
+K07_BOOTSTRAP_MANIFEST_FIELDS = (
+    'schema_version', 'case_id', 'variant_id', 'graph_id', 'owner_id',
+    'session_id', 'clock_epoch_id', 'engagement_id',
+    'supervisor_instance_id', 'broker_instance_id', 'source_instance_id',
+    'operation_id', 'selected_receipt_id', 'runtime_lock_sha256',
+    'fd_layout_sha256', 'mount_policy_sha256', 'syscall_policy_sha256',
+    'session_deadline_ns',
+)
+K07_BOOTSTRAP_MANIFEST_MAX_BYTES = 2048
+# The reviewed native execution lock and original launcher proof are absent.
+# Public K07 entrypoints must remain unavailable in this code slice.
+K07_REVIEWED_EXECUTION_LOCK_SHA256 = None
+K07_PROCESS_TRANSPORT_FIELDS = (
+    'case_id', 'member', 'ordinal', 'record', 'record_kind',
+)
+K07_SOURCE_READY_FIELDS = (
+    'bootstrap_manifest_sha256', 'case_id', 'clock_epoch_id',
+    'confinement_receipt_id', 'descriptor_set_sha256', 'graph_id',
+    'owner_id', 'process_receipt_id', 'role', 'role_instance_id',
+    'runtime_lock_sha256', 'session_deadline_ns', 'session_id',
+)
 SOURCE_REFUSAL_EFFECTS_MAX_BYTES = 3072
 SOURCE_REFUSAL_EFFECTS_MAX_DEPTH = 3
 SOURCE_REFUSAL_EFFECTS_FIELDS = (
