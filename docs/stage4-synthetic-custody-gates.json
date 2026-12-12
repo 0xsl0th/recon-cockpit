@@ -11174,6 +11174,37 @@
       ],
       "preservation_rule": "Pin exact literal paths, SHA-256 and imports for new and modified source/test/document files; preserve all historical assertions, counts and accepted source. No wildcard or inventory-derived path allowance.",
       "execution_and_acceptance_unchanged": true
+    },
+    "later_authority_cold_verifier_amendment": {
+      "status": "scope_and_code_reviewed_offline_verifier_native_and_acceptance_locked",
+      "purpose": "Read-only cold verification of populated private authority stores with canonical row, hash, chain, projection, count and quota checks; fixed offline_consistent status only, no live owner authentication, mutation, grant, credential use or evidence credit.",
+      "modified_paths": [
+        "docs/stage4-synthetic-authority-store.md",
+        "docs/stage4-synthetic-custody-gates.json",
+        "recon_cockpit_synthetic/authority.py",
+        "tests/test_secure_synthetic_custody_authority.py",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "preservation_rule": "Refresh only literal exact SHA-256/path/import pins for the named modified files; preserve historical assertions, manifests, counts and all execution locks.",
+      "execution_and_acceptance_unchanged": true
+    },
+    "later_k07_offline_archive_amendment": {
+      "status": "scope_and_code_reviewed_offline_archive_native_and_acceptance_locked",
+      "purpose": "Closed K07 private archive records, create-once durable offline storage and owner-anchored cold structural consistency checks using only synthetic inputs. No live peer authentication, original-issuer claim, effect coverage, credential read, native evidence credit or accepted case.",
+      "new_paths": [
+        "recon_cockpit_synthetic/evidence.py",
+        "recon_cockpit_synthetic/inspect.py",
+        "tests/test_secure_synthetic_custody_archive.py"
+      ],
+      "modified_paths": [
+        "docs/stage4-synthetic-decision-ingress.md",
+        "docs/stage4-synthetic-custody-gates.json",
+        "recon_cockpit_synthetic/contract.py",
+        "recon_cockpit_synthetic/codec.py",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "preservation_rule": "Pin literal exact paths, SHA-256 and imports for each new or modified file. Keep every historical manifest, assertion, count and accepted source; no wildcard or inventory-derived path allowance.",
+      "execution_and_acceptance_unchanged": true
     }
   },
   "stage4_acceptance": false,

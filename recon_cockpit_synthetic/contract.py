@@ -1236,3 +1236,63 @@ SOURCE_REFUSAL_EFFECTS_FLAGS = (
     'forbidden_open_attempted', 'forbidden_read_attempted',
     'fallback_attempted', 'mode_change_attempted',
 )
+
+# Closed, offline K07 owner-archive grammar. These limits are structural only:
+# no field below represents an authenticated producer or native acceptance.
+K07_ARCHIVE_RECEIPT_MAX_BYTES = 1012
+K07_ARCHIVE_FORWARD_MAX_BYTES = 4096
+K07_ARCHIVE_FORWARD_MAX_DEPTH = 2
+K07_ARCHIVE_PACKET_MAX_BYTES = 4096
+K07_ARCHIVE_PACKET_MAX_DEPTH = 3
+K07_ARCHIVE_SEQUENCE_MAX = 2147483647
+K07_ARCHIVE_PHYSICAL_ROWS_MAX = 1075
+K07_ARCHIVE_PHYSICAL_BYTES_MAX = 3145728
+K07_ARCHIVE_INDEX_MAX_BYTES = 384
+K07_ARCHIVE_INDEX_EXPECTED_ID_ORDER = (
+    'subject_owner_id', 'operation_id', 'graph_id', 'receipt_id',
+)
+K07_ARCHIVE_INDEX_FIELDS = (
+    'member', 'ordinal', 'kind', 'expected_ids', 'producer_instance_id',
+)
+K07_ARCHIVE_FORWARD_FIELDS = (
+    'schema_version', 'case_id', 'source_channel_id',
+    'source_message_sequence', 'source_process_receipt_id',
+    'source_instance_id', 'supervisor_instance_id',
+    'source_start_sequence', 'selected_receipt_id',
+    'original_receipt_sha256',
+    'receipt_clock_epoch_id', 'receipt_graph_id',
+    'receipt_issuer_instance_id', 'receipt_issuer_role', 'receipt_kind',
+    'receipt_observed_monotonic_ns', 'receipt_observer_session_id',
+    'receipt_operation_id', 'receipt_payload', 'receipt_phase',
+    'receipt_receipt_id', 'receipt_runtime_lock_sha256',
+    'receipt_schema_version', 'receipt_subject_owner_id',
+)
+K07_ARCHIVE_PACKET_FIELDS = (
+    'channel_id', 'kind', 'operation_id', 'payload', 'schema_version', 'sequence',
+)
+K07_ARCHIVE_SELECTION_FIELDS = (
+    'schema_version', 'archive_id', 'revision', 'case_id', 'variant_id',
+    'owner_id', 'session_id', 'clock_epoch_id', 'graph_id', 'operation_id',
+    'source_instance_id', 'runtime_lock_sha256',
+    'bootstrap_manifest_sha256', 'fd_layout_sha256', 'mount_policy_sha256',
+    'syscall_policy_sha256', 'session_deadline_ns', 'source_start_sequence',
+    'selected_receipt_id', 'planned_member', 'logical_slot', 'cutoff_kind',
+    'cutoff_reference_id',
+)
+K07_ARCHIVE_INGRESS_FIELDS = (
+    'schema_version', 'archive_id', 'revision', 'previous_sha256',
+    'source_forward_payload', 'forward_channel_sequence', 'physical_index',
+)
+K07_ARCHIVE_FINAL_FIELDS = (
+    'schema_version', 'archive_id', 'revision', 'previous_sha256',
+    'original_physical_member_sha256', 'original_physical_member_bytes',
+    'owner_index_sha256', 'cutoff_observation_ref', 'source_coverage_ref',
+    'worker_effect_ref', 'service_effect_ref', 'graph_closure_ref',
+)
+K07_ARCHIVE_SELECTION_MAX_BYTES = 2048
+K07_ARCHIVE_INGRESS_MAX_BYTES = 4096
+K07_ARCHIVE_FINAL_MAX_BYTES = 2048
+K07_ARCHIVE_METADATA_MAX_DEPTH = 3
+K07_ARCHIVE_FINAL_FILENAMES = (
+    'selection.json', 'physical.jsonl', 'ingress.json', 'final.json',
+)

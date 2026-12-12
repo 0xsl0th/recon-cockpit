@@ -732,9 +732,9 @@ def test_exact_accepted_source_and_change_allowlist():
     reviewed_documents = {
         environment_proposal: '020fd3c5323dad959acdece5d2a93c65004a8aaefbf414e5c2cc9341017909de',
         'docs/stage4-synthetic-custody.md': 'e1f5a000104db113058ae112f3e5b25df5d17536c06b5afae4a13bbc1d8e4dd5',
-        'docs/stage4-synthetic-custody-gates.json': '24aa4dfe5bfac20c47d992bf490cd545f018b4edc33b5c02f31d78e796b3e581',
-        'docs/stage4-synthetic-decision-ingress.md': 'af63fe7a93d88564cf85c0f77a3399b245b98a91d35f44ab8cdf62d0b59732cf',
-        'docs/stage4-synthetic-authority-store.md': 'a9718467a840316e1cb31b295d87f39249f39e132abea13a0e8631772979f1c8',
+        'docs/stage4-synthetic-custody-gates.json': '4ccaf37d260d849cf9f9572ab61272a619d1211c33dba97cd35b9a3a80732ba0',
+        'docs/stage4-synthetic-decision-ingress.md': 'dcfb977b47dcc4378af9ce8dd1989341437f078636f0ea9b326d14c7c9312484',
+        'docs/stage4-synthetic-authority-store.md': 'f4a015a094b67bab009f49b99e4f57383d0268b67360c2ae39b5906e9f5f99bd',
     }
     for name, expected_sha256 in reviewed_documents.items():
         path = ROOT / name
@@ -751,8 +751,8 @@ def test_exact_accepted_source_and_change_allowlist():
     # Independently reviewed intrinsic codec slice: exact paths, never a package wildcard.
     s43_codec_files = {
         'recon_cockpit_synthetic/__init__.py': 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
-        'recon_cockpit_synthetic/contract.py': '92563606f29e13a2faf913a5b4e33de69416a0499afde42a16520d86a0ad2dab',
-        'recon_cockpit_synthetic/codec.py': 'f33e5e3cd7b35dbe8ee50819ef06ff50884fc0f4103d41da5f9c7294be6d9f5e',
+        'recon_cockpit_synthetic/contract.py': 'f0035104ff2b5337d90ae8d8d2e4f047ac7d4176ff17f947b09d78acb95ac24b',
+        'recon_cockpit_synthetic/codec.py': 'aa48c39b987147821ae0abf1fe786af1c3bf949d292b8bdda4c3f857fb3d1abd',
         'tests/test_secure_synthetic_custody_contract.py': '4283deae8bd83fd3804f96e53114cf7b130eebd26364e1f29cd9568d4f959c72',
     }
     s43_codec_imports = {
@@ -804,14 +804,16 @@ def test_exact_accepted_source_and_change_allowlist():
     ]
     assert amendment['execution_and_acceptance_unchanged'] is True
     s43_authority_files = {
-        'recon_cockpit_synthetic/authority.py': '5dc4d897c3ffa93dbf22f968792180bf518766793dd4eb08e427910f9584a76b',
-        'tests/test_secure_synthetic_custody_authority.py': '53e3ddc3754d9fca3f88badd533b3647213dd98ad4c089e038f6718cb09fbb31',
+        'recon_cockpit_synthetic/authority.py': '36a4c7e27d27d827c73e6bc64a80bdd777d24951c779d4405d5f47677b52b138',
+        'tests/test_secure_synthetic_custody_authority.py': '328ab773e0b2f2e0bf9e744e080c3892bfac2061a6c1cd56ffb0521d31e431af',
     }
     s43_authority_imports = {
-        'recon_cockpit_synthetic/authority.py': {'os', 'sqlite3', 'stat'},
+        'recon_cockpit_synthetic/authority.py': {
+            'hashlib', 'json', 'os', 'recon_cockpit_synthetic', 'sqlite3', 'stat',
+        },
         'tests/test_secure_synthetic_custody_authority.py': {
-            'json', 'os', 'pathlib', 'pytest', 'recon_cockpit_synthetic',
-            'shutil', 'sqlite3', 'stat', 'subprocess', 'sys',
+            'hashlib', 'json', 'os', 'pathlib', 'pytest', 'recon_cockpit_synthetic',
+            'shutil', 'sqlite3', 'stat', 'subprocess', 'sys', 'uuid',
         },
     }
     for name, expected_sha256 in s43_authority_files.items():
@@ -874,6 +876,63 @@ def test_exact_accepted_source_and_change_allowlist():
                 assert node.level == 0 and all(alias.name != '*' for alias in node.names)
                 imports.add(node.module)
         assert imports == s43_k07_imports[name], name
+    # Reviewed later read-only populated authority verifier; no mutation API.
+    cold_amendment = gates['source_scope']['later_authority_cold_verifier_amendment']
+    assert cold_amendment['modified_paths'] == [
+        'docs/stage4-synthetic-authority-store.md',
+        'docs/stage4-synthetic-custody-gates.json',
+        'recon_cockpit_synthetic/authority.py',
+        'tests/test_secure_synthetic_custody_authority.py',
+        'tests/test_secure_engagement_live_preservation.py',
+    ]
+    assert cold_amendment['execution_and_acceptance_unchanged'] is True
+    # Reviewed later offline archive: literal paths, digests and imports only.
+    archive_amendment = gates['source_scope']['later_k07_offline_archive_amendment']
+    assert archive_amendment['new_paths'] == [
+        'recon_cockpit_synthetic/evidence.py',
+        'recon_cockpit_synthetic/inspect.py',
+        'tests/test_secure_synthetic_custody_archive.py',
+    ]
+    assert archive_amendment['modified_paths'] == [
+        'docs/stage4-synthetic-decision-ingress.md',
+        'docs/stage4-synthetic-custody-gates.json',
+        'recon_cockpit_synthetic/contract.py',
+        'recon_cockpit_synthetic/codec.py',
+        'tests/test_secure_engagement_live_preservation.py',
+    ]
+    assert archive_amendment['execution_and_acceptance_unchanged'] is True
+    s43_archive_files = {
+        'recon_cockpit_synthetic/evidence.py': 'e8a4d7365c057d3090157f54a3335cf531ee11676966f99d009a76317dc2708f',
+        'recon_cockpit_synthetic/inspect.py': '939e30976195d4edee6e7a48232cad57fdf2318702089b8ebad2699fcb48936a',
+        'tests/test_secure_synthetic_custody_archive.py': '6e6bfee589be28d41eecac212cf36a14a57fa65ad418c37cbad2eaae0030c5d2',
+    }
+    s43_archive_imports = {
+        'recon_cockpit_synthetic/evidence.py': {
+            'dataclasses', 'hashlib', 'os', 'recon_cockpit_synthetic.codec',
+            'recon_cockpit_synthetic.contract', 'stat',
+        },
+        'recon_cockpit_synthetic/inspect.py': {
+            'dataclasses', 'hashlib', 'recon_cockpit_synthetic.codec',
+            'recon_cockpit_synthetic.contract', 'recon_cockpit_synthetic.evidence',
+        },
+        'tests/test_secure_synthetic_custody_archive.py': {
+            'hashlib', 'json', 'os', 'pytest', 'recon_cockpit_synthetic', 'sys',
+        },
+    }
+    for name, expected_sha256 in s43_archive_files.items():
+        path = ROOT / name
+        mode = path.lstat().st_mode
+        assert stat.S_ISREG(mode) and not mode & 0o111
+        raw = path.read_bytes()
+        assert hashlib.sha256(raw).hexdigest() == expected_sha256, name
+        imports = set()
+        for node in ast.walk(ast.parse(raw)):
+            if isinstance(node, ast.Import):
+                imports.update(alias.name for alias in node.names)
+            elif isinstance(node, ast.ImportFrom):
+                assert node.level == 0 and all(alias.name != '*' for alias in node.names)
+                imports.add(node.module)
+        assert imports == s43_archive_imports[name], name
     tracked = set(subprocess.check_output(['git', 'ls-files', '-z'], cwd=ROOT).decode().rstrip('\0').split('\0'))
     desktop_files = {
         "tests/desktop_engagement_preservation.py": "a67f03f78bca6932bd8474f105c9e0075bcf20547cfcdb011e2d67e7c8ea78f7",
@@ -906,7 +965,7 @@ def test_exact_accepted_source_and_change_allowlist():
         blob = hashlib.sha1(b"blob " + str(len(raw)).encode("ascii") + b"\0" + raw).hexdigest()
         assert subprocess.check_output(["git", "ls-files", "--stage", "-z", "--", name], cwd=ROOT) == (
             f"100644 {blob} 0\t{name}\0".encode())
-    assert tracked <= {row['path'] for row in baseline} | _new_paths() | sync_additions | reviewed_documents.keys() | s43_codec_files.keys() | s43_authority_files.keys() | s43_k07_files.keys() | desktop_files.keys() | disposition_files.keys() | finding_report_files.keys()
+    assert tracked <= {row['path'] for row in baseline} | _new_paths() | sync_additions | reviewed_documents.keys() | s43_codec_files.keys() | s43_authority_files.keys() | s43_k07_files.keys() | s43_archive_files.keys() | desktop_files.keys() | disposition_files.keys() | finding_report_files.keys()
     assert all((ROOT / name).is_file() for name in _new_paths())
 
 

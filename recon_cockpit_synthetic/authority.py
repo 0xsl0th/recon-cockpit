@@ -1,12 +1,16 @@
-"""Private, uninitialized S4.3 authority-store foundation.
+"""Private S4.3 authority-store foundation and cold consistency inspector.
 
-This module has no grant or credential-release API. A valid empty store is
-uninitialized; a later broker must establish live authority before use.
+This module has no grant or credential-release API. Offline consistency cannot
+establish live ownership, observation provenance, or execution authority.
 """
 
+import hashlib
+import json
 import os
 import sqlite3
 import stat
+
+from recon_cockpit_synthetic import codec
 
 
 DATABASE_NAME = 'authority.sqlite3'
@@ -22,6 +26,33 @@ _TABLES = (
 _SCHEMA_QUERY = (
     "SELECT type,name,tbl_name,sql FROM sqlite_schema "
     "WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name;"
+)
+_ROW_CAPS = {
+    'events': 2048, 'leases': 128, 'owners': 64, 'reservations': 64,
+    'roe_revisions': 64, 'store_state': 1, 'transactions': 2048,
+}
+_BUDGET_FIELDS = (
+    'actions', 'connections', 'inbound_tls_bytes', 'outbound_tls_bytes',
+    'runtime_ms',
+)
+_RESERVATION_VECTOR = (1, 1, 16384, 8192, 5000)
+_MUTABLE_LEASE_FIELDS = frozenset((
+    'state', 'cancel_requested', 'reservation_id', 'release_event_id',
+    'completion_event_id', 'closure_event_id', 'operation_started_ns',
+    'work_deadline_ns', 'cleanup_deadline_ns', 'close_kind',
+))
+# Literal read-only forms of the nine authority_sql_contract precommit checks.
+# They supplement, rather than replace, canonical row and relationship checks.
+_CONSISTENCY_SQL = (
+    'PRAGMA foreign_key_check;',
+    'SELECT t.transaction_id FROM transactions t LEFT JOIN events e ON e.transaction_id=t.transaction_id GROUP BY t.transaction_id HAVING count(e.sequence)<>t.last_sequence-t.first_sequence+1 OR min(e.sequence) IS NOT t.first_sequence OR max(e.sequence) IS NOT t.last_sequence;',
+    'SELECT lease_id FROM events WHERE lease_id IS NOT NULL GROUP BY lease_id HAVING count(*)>8;',
+    "SELECT l.lease_id FROM leases l LEFT JOIN events r ON r.event_id=l.release_event_id LEFT JOIN events c ON c.event_id=l.completion_event_id LEFT JOIN events x ON x.event_id=l.closure_event_id WHERE (l.release_event_id IS NOT NULL AND r.kind IS NOT 'credential_released') OR (l.completion_event_id IS NOT NULL AND c.kind IS NOT 'result_recorded') OR (l.closure_event_id IS NOT NULL AND x.kind IS NOT 'lease_closed');",
+    "SELECT l.lease_id FROM leases l WHERE NOT EXISTS(SELECT 1 FROM events e WHERE e.lease_id=l.lease_id AND e.kind='lease_prepared');",
+    'SELECT singleton FROM store_state WHERE leases_allocated<>(SELECT count(*) FROM leases) OR lease_slots_allocated<>8*(SELECT count(*) FROM leases) OR management_events_used<>(SELECT count(*) FROM events WHERE lease_id IS NULL) OR last_event_sequence<>(SELECT coalesce(max(sequence),0) FROM events) OR last_event_sha256 IS NOT (SELECT event_sha256 FROM events ORDER BY sequence DESC LIMIT 1) OR current_revision<>(SELECT max(revision) FROM roe_revisions);',
+    'SELECT l.lease_id FROM leases l JOIN owners o ON o.owner_id=l.store_owner_id WHERE l.broker_id<>o.broker_id;',
+    "SELECT count(*) FROM owners HAVING count(*)<>(SELECT count(*)+1 FROM events WHERE kind='owner_recovered');",
+    "SELECT r.reservation_id FROM reservations r JOIN leases l ON l.lease_id=r.lease_id LEFT JOIN events e ON e.event_id=r.event_id WHERE l.reservation_id IS NOT r.reservation_id OR l.operation_id<>r.operation_id OR e.kind IS NOT 'allowance_reserved';",
 )
 
 # Literal copies of authority_sql_contract.ddl_statements, in order. The
@@ -359,7 +390,7 @@ def _expected_schema():
         reference.close()
 
 
-def _verify(connection):
+def _verify_base(connection):
     if tuple(connection.execute(_SCHEMA_QUERY)) != _expected_schema():
         _refuse()
     if connection.execute('PRAGMA integrity_check;').fetchall() != [('ok',)]:
@@ -369,12 +400,329 @@ def _verify(connection):
     page_count = connection.execute('PRAGMA page_count;').fetchone()
     if page_count is None or not 0 < page_count[0] <= PAGE_LIMIT:
         _refuse()
+
+
+def _verify(connection):
+    _verify_base(connection)
     for table in _TABLES:
         if connection.execute(f'SELECT 1 FROM {table} LIMIT 1;').fetchone() is not None:
             _refuse()
 
 
-def _run(directory, *, create):
+def _require(condition):
+    if not condition:
+        _refuse()
+
+
+def _digest(value):
+    return hashlib.sha256(value).hexdigest()
+
+
+def _canonical(value):
+    return json.dumps(value, ensure_ascii=True, sort_keys=True,
+                      separators=(',', ':'), allow_nan=False).encode('ascii')
+
+
+def _bounded_rows(connection, table):
+    # Table names come only from the closed local map, never from a caller.
+    cursor = connection.execute(f'SELECT * FROM {table} LIMIT {_ROW_CAPS[table] + 1};')
+    names = tuple(column[0] for column in cursor.description)
+    rows = [dict(zip(names, values)) for values in cursor]
+    _require(len(rows) <= _ROW_CAPS[table])
+    return rows
+
+
+def _verify_revisions(rows, state):
+    revisions = {}
+    previous = None
+    for expected, row in enumerate(sorted(rows, key=lambda item: item['revision']), 1):
+        record = codec.decode_public_roe(row['canonical_record'], state['engagement_id'])
+        digest = _digest(row['canonical_record'])
+        _require(row['revision'] == expected and row['roe_sha256'] == digest)
+        _require(row['previous_revision'] == (expected - 1 if expected > 1 else None))
+        _require(row['previous_revision_sha256'] == previous
+                 and record['previous_revision_sha256'] == previous)
+        _require(all(row[key] == record[key] for key in (
+            'revision', 'engagement_id', 'not_before_utc', 'expires_utc')))
+        _require(all(row[key] == record['budgets'][key] for key in _BUDGET_FIELDS))
+        revisions[expected] = (row, record)
+        previous = digest
+    _require(bool(revisions) and state['current_revision'] == len(revisions))
+    return revisions
+
+
+def _verify_events(rows, state, revisions, owners):
+    initial = [owner for owner in owners.values() if owner['previous_owner_id'] is None]
+    _require(len(initial) == 1)
+    active_owner = initial[0]
+    previous = None
+    current_revision = 0
+    generation = 0
+    revoked = False
+    recovered = set()
+    adopted = set()
+    by_id = {}
+    ordered = sorted(rows, key=lambda item: item['sequence'])
+    for sequence, row in enumerate(ordered, 1):
+        record = codec.decode_public_event(
+            row['canonical_record'], state['engagement_id'], row['operation_id'],
+            row['lease_id'], row['event_id'])
+        digest = _digest(row['canonical_record'])
+        _require(row['sequence'] == sequence and row['event_sha256'] == digest)
+        _require(row['previous_event_sha256'] == previous
+                 and record['previous_event_sha256'] == previous)
+        _require(all(row[key] == record[key] for key in (
+            'sequence', 'event_id', 'transaction_id', 'engagement_id', 'revision',
+            'generation', 'actor_owner_id', 'actor_session_id', 'operation_id',
+            'lease_id', 'recorded_utc', 'kind')))
+        kind = record['kind']
+        if kind == 'roe_adopted':
+            _require(not revoked and record['revision'] == current_revision + 1)
+            _require(record['revision'] in revisions)
+            next_generation = 0 if current_revision == 0 else generation + 1
+            _require(record['generation'] == next_generation)
+            _require(record['details']['roe_sha256'] == revisions[record['revision']][0]['roe_sha256'])
+            _require(record['details']['previous_revision_sha256'] == _previous_roe_digest(
+                revisions, current_revision))
+            current_revision = record['revision']
+            generation = next_generation
+            adopted.add(current_revision)
+        elif kind == 'engagement_revoked':
+            _require(current_revision > 0 and not revoked)
+            _require(record['details']['previous_generation'] == generation)
+            generation += 1
+            revoked = True
+        elif kind == 'owner_recovered':
+            new_owner = owners.get(record['actor_owner_id'])
+            _require(new_owner is not None and new_owner['owner_id'] not in recovered)
+            _require(new_owner['previous_owner_id'] == active_owner['owner_id'])
+            _require(new_owner['cleanup_observation_id'] ==
+                     record['details']['cleanup_observation_id'])
+            _require(record['details']['previous_owner_id'] == active_owner['owner_id'])
+            active_owner = new_owner
+            recovered.add(new_owner['owner_id'])
+        _require(current_revision > 0 and record['revision'] == current_revision)
+        _require(record['generation'] == generation)
+        _require((record['actor_owner_id'], record['actor_session_id']) ==
+                 (active_owner['owner_id'], active_owner['session_id']))
+        by_id[row['event_id']] = record
+        previous = digest
+    _require(bool(ordered) and len(adopted) == len(revisions))
+    _require(len(recovered) == len(owners) - 1)
+    _require((state['current_revision'], state['generation'], state['revoked']) ==
+             (current_revision, generation, int(revoked)))
+    _require(state['current_owner_id'] == active_owner['owner_id'])
+    _require((state['last_event_sequence'], state['last_event_sha256']) ==
+             (len(ordered), previous))
+    return ordered, by_id
+
+
+def _previous_roe_digest(revisions, current_revision):
+    return revisions[current_revision][0]['roe_sha256'] if current_revision else None
+
+
+def _verify_leases(rows, state, revisions, by_id):
+    leases = {}
+    active = 0
+    nonclosed = 0
+    for row in rows:
+        record = codec.decode_public_lease(
+            row['canonical_record'], state['engagement_id'], row['operation_id'],
+            row['lease_id'])
+        immutable = {key: value for key, value in record.items()
+                     if key not in _MUTABLE_LEASE_FIELDS}
+        _require(row['immutable_sha256'] == _digest(_canonical(immutable)))
+        _require(all(row[key] == (int(value) if key == 'cancel_requested' else value)
+                     for key, value in record.items()))
+        _require(record['revision'] in revisions and
+                 record['roe_sha256'] == revisions[record['revision']][0]['roe_sha256'])
+        roe = revisions[record['revision']][1]
+        _require(roe['not_before_utc'] <= record['prepared_utc'] < record['expires_utc']
+                 <= roe['expires_utc'])
+        _require(record['fixture_id'] in roe['allowed_fixture_ids'])
+        _require(all(record[key] == roe[key] for key in (
+            'operation_profile_sha256', 'runtime_lock_sha256', 'trust_sha256')))
+        ordered_events = sorted((event for event in by_id.values()
+                                 if event['lease_id'] == row['lease_id']),
+                                key=lambda event: event['sequence'])
+        _require(len({event['kind'] for event in ordered_events}) == len(ordered_events))
+        prepared = [event for event in ordered_events
+                    if event['kind'] == 'lease_prepared']
+        _require(len(prepared) == 1 and
+                 prepared[0]['details']['lease_binding_sha256'] == row['immutable_sha256'])
+        _require((prepared[0]['revision'], prepared[0]['generation']) ==
+                 (record['revision'], record['generation']))
+        _require((prepared[0]['actor_owner_id'], prepared[0]['actor_session_id']) ==
+                 (record['store_owner_id'], record['session_id']))
+        lease_events = {event['kind']: event for event in ordered_events}
+        _require(ordered_events[0]['kind'] == 'lease_prepared')
+        if 'lease_closed' in lease_events:
+            _require(ordered_events[-1]['kind'] == 'lease_closed')
+        for earlier, later in (
+                ('lease_prepared', 'allowance_reserved'),
+                ('allowance_reserved', 'credential_released'),
+                ('credential_released', 'exchange_observed'),
+                ('allowance_reserved', 'result_observed'),
+                ('result_observed', 'result_recorded'),
+                ('result_recorded', 'lease_closed')):
+            if later in lease_events:
+                _require(earlier in lease_events and
+                         lease_events[earlier]['sequence'] < lease_events[later]['sequence'])
+        if 'exchange_observed' in lease_events and 'result_observed' in lease_events:
+            _require(lease_events['exchange_observed']['sequence'] <
+                     lease_events['result_observed']['sequence'])
+        if 'credential_released' in lease_events and 'result_observed' in lease_events:
+            _require(lease_events['credential_released']['sequence'] <
+                     lease_events['result_observed']['sequence'])
+        if 'cancellation_requested' in lease_events:
+            cancelled_at = lease_events['cancellation_requested']['sequence']
+            _require(all(event['sequence'] < cancelled_at for event in ordered_events
+                         if event['kind'] in ('allowance_reserved', 'credential_released')))
+        _require(('allowance_reserved' in lease_events) ==
+                 (record['reservation_id'] is not None))
+        _require(('credential_released' in lease_events) ==
+                 (record['release_event_id'] is not None))
+        _require(('lease_closed' in lease_events) ==
+                 (record['closure_event_id'] is not None))
+        for kind, link in (('credential_released', 'release_event_id'),
+                           ('result_recorded', 'completion_event_id'),
+                           ('lease_closed', 'closure_event_id')):
+            _require((kind in lease_events) == (record[link] is not None))
+            if kind in lease_events:
+                _require(lease_events[kind]['event_id'] == record[link])
+        if 'credential_released' in lease_events:
+            _require(lease_events['credential_released']['details']['reservation_id'] ==
+                     record['reservation_id'])
+            released = lease_events['credential_released']
+            _require((released['revision'], released['generation'],
+                      released['actor_owner_id'], released['actor_session_id']) ==
+                     (record['revision'], record['generation'],
+                      record['store_owner_id'], record['session_id']))
+        if 'exchange_observed' in lease_events:
+            _require(record['release_event_id'] is not None and
+                     lease_events['exchange_observed']['details']['release_event_id'] ==
+                     record['release_event_id'])
+        if 'lease_closed' in lease_events:
+            _require(lease_events['lease_closed']['details']['close_kind'] ==
+                     record['close_kind'])
+            _require(lease_events['lease_closed']['details']['completion_event_id'] ==
+                     record['completion_event_id'])
+            preparation_sequence = lease_events['lease_prepared']['sequence']
+            closure_sequence = lease_events['lease_closed']['sequence']
+            if any(preparation_sequence < event['sequence'] < closure_sequence and
+                   event['kind'] == 'owner_recovered' for event in by_id.values()):
+                _require(record['close_kind'] != 'completed' and
+                         'result_recorded' not in lease_events)
+        recovery_sequences = [event['sequence'] for event in by_id.values()
+                              if event['kind'] == 'owner_recovered' and
+                              event['sequence'] > lease_events['lease_prepared']['sequence']]
+        if recovery_sequences:
+            first_recovery = min(recovery_sequences)
+            _require(all(event['sequence'] < first_recovery or
+                         event['kind'] == 'lease_closed' for event in ordered_events))
+        if 'result_recorded' in lease_events:
+            observed = lease_events.get('result_observed')
+            _require(observed is not None and
+                     lease_events['result_recorded']['details']['observation_event_id'] ==
+                     observed['event_id'])
+            recorded = lease_events['result_recorded']
+            _require(recorded['details']['result_sha256'] ==
+                     _digest(codec.encode_public_result(
+                         observed['details']['result'], record['operation_id'])))
+            closed = lease_events.get('lease_closed')
+            _require(closed is not None and
+                     recorded['transaction_id'] == closed['transaction_id'] and
+                     recorded['sequence'] + 1 == closed['sequence'])
+        if 'result_observed' in lease_events:
+            outcome = lease_events['result_observed']['details']['result']['outcome']
+            if outcome in ('ready', 'degraded', 'authentication_refused',
+                           'authorization_refused'):
+                _require('credential_released' in lease_events and
+                         'exchange_observed' in lease_events)
+            if outcome in ('ready', 'degraded') and 'result_recorded' in lease_events:
+                completion_sequence = lease_events['result_recorded']['sequence']
+                preparation_sequence = lease_events['lease_prepared']['sequence']
+                _require(not record['cancel_requested'])
+                _require(not any(
+                    preparation_sequence < event['sequence'] < completion_sequence and (
+                        event['kind'] in ('roe_adopted', 'engagement_revoked',
+                                          'owner_recovered') or
+                        (event['kind'] == 'cancellation_requested' and
+                         event['lease_id'] == record['lease_id']))
+                    for event in by_id.values()))
+        _require(not ('cancellation_requested' in lease_events) or
+                 record['cancel_requested'])
+        if (record['state'] != 'closed' and
+                (state['revoked'] or record['revision'] != state['current_revision'] or
+                 record['generation'] != state['generation'])):
+            _require(record['cancel_requested'])
+        if (state['recovery_status'] == 'ready' and record['state'] != 'closed'
+                and record['store_owner_id'] != state['current_owner_id']):
+            _refuse()
+        active += record['state'] in ('reserved', 'released')
+        nonclosed += record['state'] != 'closed'
+        leases[record['lease_id']] = record
+    _require(active <= 1 and nonclosed <= 2)
+    _require(state['leases_allocated'] == len(leases) and
+             state['lease_slots_allocated'] == 8 * len(leases))
+    return leases
+
+
+def _verify_reservations(rows, events, leases, by_id, revisions):
+    by_event = {row['event_id']: row for row in rows}
+    usage = dict.fromkeys(_BUDGET_FIELDS, 0)
+    admitted = 0
+    for event in events:
+        if event['kind'] != 'allowance_reserved':
+            continue
+        admitted += 1
+        record = by_event.get(event['event_id'])
+        details = by_id[event['event_id']]['details']
+        lease = leases.get(event['lease_id'])
+        _require(record is not None and lease is not None)
+        _require((record['lease_id'], record['operation_id'], record['reservation_id']) ==
+                 (event['lease_id'], event['operation_id'], details['reservation_id']))
+        _require(lease['reservation_id'] == record['reservation_id'])
+        _require((event['revision'], event['generation'], event['actor_owner_id'],
+                  event['actor_session_id']) ==
+                 (lease['revision'], lease['generation'], lease['store_owner_id'],
+                  lease['session_id']))
+        _require(tuple(record[key] for key in _BUDGET_FIELDS) == _RESERVATION_VECTOR)
+        _require(tuple(details['reserved'][key] for key in _BUDGET_FIELDS) ==
+                 _RESERVATION_VECTOR)
+        for key, amount in zip(_BUDGET_FIELDS, _RESERVATION_VECTOR):
+            usage[key] += amount
+        _require(details['usage_after'] == usage)
+        original_budget = revisions[event['revision']][1]['budgets']
+        _require(all(usage[key] <= original_budget[key] for key in _BUDGET_FIELDS))
+        _require(all(lease[key] == details[key] for key in (
+            'operation_started_ns', 'work_deadline_ns', 'cleanup_deadline_ns')))
+    _require(admitted == len(rows))
+
+
+def _verify_populated(connection):
+    connection.execute('BEGIN;')
+    try:
+        _verify_base(connection)
+        rows = {table: _bounded_rows(connection, table) for table in _TABLES}
+        _require(len(rows['store_state']) == 1)
+        state = rows['store_state'][0]
+        for statement in _CONSISTENCY_SQL:
+            _require(connection.execute(statement).fetchone() is None)
+        revisions = _verify_revisions(rows['roe_revisions'], state)
+        owners = {row['owner_id']: row for row in rows['owners']}
+        _require(len(owners) == len(rows['owners']))
+        events, by_id = _verify_events(rows['events'], state, revisions, owners)
+        leases = _verify_leases(rows['leases'], state, revisions, by_id)
+        _verify_reservations(rows['reservations'], rows['events'], leases, by_id,
+                             revisions)
+        _require(state['management_events_used'] ==
+                 sum(event['lease_id'] is None for event in events))
+    finally:
+        connection.execute('ROLLBACK;')
+
+
+def _run(directory, *, create, populated=False):
     directory_fd = _directory_fd(directory)
     try:
         if create and os.listdir(directory_fd):
@@ -396,7 +744,10 @@ def _run(directory, *, create):
                     except BaseException:
                         connection.execute('ROLLBACK;')
                         raise
-                _verify(connection)
+                if populated:
+                    _verify_populated(connection)
+                else:
+                    _verify(connection)
             finally:
                 connection.close()
             _assert_file_identity(directory_fd, file_fd)
@@ -406,7 +757,7 @@ def _run(directory, *, create):
             os.close(file_fd)
     finally:
         os.close(directory_fd)
-    return 'uninitialized'
+    return 'offline_consistent' if populated else 'uninitialized'
 
 
 def create_empty_store(directory):
@@ -422,4 +773,13 @@ def verify_empty_store(directory):
     try:
         return _run(directory, create=False)
     except (OSError, sqlite3.Error, ValueError, TypeError, AuthorityStoreUnavailable):
+        raise AuthorityStoreUnavailable() from None
+
+
+def inspect_populated_store(directory):
+    """Cold, read-only consistency check; never a live authority decision."""
+    try:
+        return _run(directory, create=False, populated=True)
+    except (OSError, sqlite3.Error, ValueError, TypeError, KeyError,
+            codec.ResultCodecError, AuthorityStoreUnavailable):
         raise AuthorityStoreUnavailable() from None
