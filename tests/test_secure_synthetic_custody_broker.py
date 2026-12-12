@@ -17,6 +17,12 @@ import pytest
 from recon_cockpit_synthetic import broker, contract, linux
 
 
+def _linux_only_portable(test):
+    if sys.platform != 'linux':
+        return pytest.mark.integration(test)
+    return test
+
+
 def _id():
     return str(uuid.uuid4())
 
@@ -130,6 +136,7 @@ def _offline_direct_parent_case():
     assert os.waitstatus_to_exitcode(status) == 0
 
 
+@_linux_only_portable
 @pytest.mark.skipif(not hasattr(os, 'fork') or not hasattr(os, 'pidfd_open'),
                     reason='Linux fork and pidfd required')
 def test_direct_parent_authenticated_synthetic_start_only():

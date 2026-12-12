@@ -18,6 +18,12 @@ MAX_NS = 9223372036854775807
 MAX_SEQUENCE = 2147483647
 
 
+def _linux_only_portable(test):
+    if sys.platform != 'linux':
+        return pytest.mark.integration(test)
+    return test
+
+
 def _id(number):
     return f'00000000-0000-4000-8000-{number:012d}'
 
@@ -189,6 +195,7 @@ def test_closed_k07_packet_arms_and_selected_pair_binding():
         protocol.decode_integrated_k07_proceed(codec.encode_k07_proceed(changed), start)
 
 
+@_linux_only_portable
 @pytest.mark.skipif(not hasattr(os, 'pidfd_open'), reason='Linux pidfd required')
 def test_kernel_credential_peer_and_rights_refusal():
     left, right = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
@@ -224,6 +231,7 @@ def test_kernel_credential_peer_and_rights_refusal():
         right.close()
 
 
+@_linux_only_portable
 @pytest.mark.skipif(not hasattr(os, 'pidfd_open'), reason='Linux pidfd required')
 def test_owner_candidate_refuses_claimed_self_supervisor_before_selection(monkeypatch):
     # A caller's locally constructed process claim is no original child peer.
@@ -260,6 +268,8 @@ def test_fd_budget_fails_closed_when_eight_slots_are_exceeded(monkeypatch):
         driver._fd_budget()
 
 
+@_linux_only_portable
+@pytest.mark.skipif(sys.platform != 'linux', reason='Linux SOCK_SEQPACKET required')
 def test_full_seqpacket_queue_refuses_without_blocking_or_retry():
     left, right = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
     try:
@@ -478,6 +488,7 @@ def _exercise_direct_child_owner(fail_ack=False, wrong_parent=False):
     return 0
 
 
+@_linux_only_portable
 @pytest.mark.skipif(not hasattr(os, 'pidfd_open'), reason='Linux pidfd required')
 def test_private_candidate_retains_structural_rev1_without_native_credit():
     result = subprocess.run([
@@ -489,6 +500,7 @@ def test_private_candidate_retains_structural_rev1_without_native_credit():
     assert result.returncode == 0, result.stderr
 
 
+@_linux_only_portable
 @pytest.mark.skipif(not hasattr(os, 'pidfd_open'), reason='Linux pidfd required')
 def test_private_candidate_uncertain_ack_leaves_failed_prefix_without_rev1():
     result = subprocess.run([
@@ -500,6 +512,7 @@ def test_private_candidate_uncertain_ack_leaves_failed_prefix_without_rev1():
     assert result.returncode == 0, result.stderr
 
 
+@_linux_only_portable
 @pytest.mark.skipif(not hasattr(os, 'pidfd_open'), reason='Linux pidfd required')
 def test_private_candidate_refuses_wrong_original_process_parent():
     result = subprocess.run([
@@ -560,6 +573,7 @@ def _exercise_source_barrier():
     return 0
 
 
+@_linux_only_portable
 @pytest.mark.skipif(not hasattr(os, 'pidfd_open'), reason='Linux pidfd required')
 def test_offline_source_start_cannot_emit_ready_without_original_producer():
     result = subprocess.run([

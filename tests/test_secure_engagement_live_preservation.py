@@ -958,8 +958,8 @@ def test_exact_accepted_source_and_change_allowlist():
         'recon_cockpit_synthetic/linux.py': 'fc8ccc57ab3baf1451ba85aedc1e43d63a3e3855319f2a333007b3078d97e84a',
         'recon_cockpit_synthetic/driver.py': '351c4555bae008a1be695c71b1d252b258600c234d0f2bbee8fb271a4137e357',
         'recon_cockpit_synthetic/broker.py': '3df2759529d8b10d2dfb396fe0dd828617fdcd64acb5077c5985a9e451ffe365',
-        'tests/test_secure_synthetic_custody_runtime.py': '0693cc313b929e9f7e765c1d012a14d95f610ce82796f7dde5366462c43e2717',
-        'tests/test_secure_synthetic_custody_broker.py': 'a737bf6f9d5136bd882c444a4e39d3adb5548868150381dba9851a5f20b44b4c',
+        'tests/test_secure_synthetic_custody_runtime.py': '9306462fc39ca9134135e7c2e3de3083d2614bde5ecf8971de9797c47fb06389',
+        'tests/test_secure_synthetic_custody_broker.py': '70b8acab6c1d1caa728ea4a42d24db14af5042c0297451013c22bbc674540f92',
     }
     integrated_imports = {
         'recon_cockpit_synthetic/linux.py': {
