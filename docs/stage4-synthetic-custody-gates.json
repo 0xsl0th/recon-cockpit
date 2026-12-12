@@ -11228,6 +11228,25 @@
       ],
       "preservation_rule": "Before publication pin literal exact paths, SHA-256 and imports for every new or modified source, test and document file. Preserve historical assertions, manifests, counts and all execution and acceptance locks; no wildcard or inventory-derived permission.",
       "native_execution_and_acceptance_unchanged": true
+    },
+    "later_supervisor_monitor_amendment": {
+      "status": "independent_narrow_scope_review_passed_native_and_acceptance_locked",
+      "purpose": "Production PID-1 supervisor direct-source-child kernel monitor: held pidfd, bounded point-in-time process facts, actual direct-child waitid reap and fail-closed abort. A future reviewed launcher must hold the child unreaped before pinning. These observations alone do not establish image, confinement, descriptor, READY or native case evidence.",
+      "new_paths": [
+        "recon_cockpit_synthetic/supervisor.py",
+        "tests/test_secure_synthetic_custody_supervisor.py"
+      ],
+      "modified_paths": [
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "prohibited_effects": [
+        "No process receipt, READY, proceed, credential, grant, native launch or case credit.",
+        "No caller-provided kernel facts or process-name identity; only held direct-child pidfd and bounded proc observations.",
+        "No successful closure on timeout, signal, nonzero exit, ambiguous wait or foreign reaping."
+      ],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true
     }
   },
   "stage4_acceptance": false,

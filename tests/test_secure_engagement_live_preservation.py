@@ -732,7 +732,7 @@ def test_exact_accepted_source_and_change_allowlist():
     reviewed_documents = {
         environment_proposal: '020fd3c5323dad959acdece5d2a93c65004a8aaefbf414e5c2cc9341017909de',
         'docs/stage4-synthetic-custody.md': 'e1f5a000104db113058ae112f3e5b25df5d17536c06b5afae4a13bbc1d8e4dd5',
-        'docs/stage4-synthetic-custody-gates.json': '73dd8c11150a9a2910d7cd771dc034ef8efc6133f78311a4f0080c2eb65f1981',
+        'docs/stage4-synthetic-custody-gates.json': '3dbc476b4487bdb56a32d48e608486f5cf1f13fa1061de8d30ef0e5de3d4caf6',
         'docs/stage4-synthetic-decision-ingress.md': 'dcfb977b47dcc4378af9ce8dd1989341437f078636f0ea9b326d14c7c9312484',
         'docs/stage4-synthetic-authority-store.md': 'f4a015a094b67bab009f49b99e4f57383d0268b67360c2ae39b5906e9f5f99bd',
         'docs/stage4-synthetic-integrated-runtime.md': 'ff55aae6d58c6f2146d84dcf8b1a3c9c28aee628e5a0780a6bc33a8fbd361a96',
@@ -995,6 +995,46 @@ def test_exact_accepted_source_and_change_allowlist():
                 assert node.level == 0 and all(alias.name != '*' for alias in node.names)
                 imports.add(node.module)
         assert imports == integrated_imports[name], name
+    monitor_scope = gates['source_scope']['later_supervisor_monitor_amendment']
+    assert monitor_scope['status'] == 'independent_narrow_scope_review_passed_native_and_acceptance_locked'
+    assert monitor_scope['new_paths'] == [
+        'recon_cockpit_synthetic/supervisor.py',
+        'tests/test_secure_synthetic_custody_supervisor.py',
+    ]
+    assert monitor_scope['modified_paths'] == [
+        'docs/stage4-synthetic-custody-gates.json',
+        'tests/test_secure_engagement_live_preservation.py',
+    ]
+    assert monitor_scope['implementation_authorized_for_this_slice_only'] is True
+    assert monitor_scope['native_execution_and_acceptance_unchanged'] is True
+    monitor_files = {
+        'recon_cockpit_synthetic/supervisor.py': '173d5738c92588e6e5cc4a92967b2c1816eeeb700554f3724217fddd0acda371',
+        'tests/test_secure_synthetic_custody_supervisor.py': '6c1b9f9aef9c9af15b2370fd4c7aa1d82646d4056b883de87f77442c4faf8fd0',
+    }
+    monitor_imports = {
+        'recon_cockpit_synthetic/supervisor.py': {
+            'dataclasses', 'os', 'recon_cockpit_synthetic', 'select', 'signal',
+            'time', 'uuid',
+        },
+        'tests/test_secure_synthetic_custody_supervisor.py': {
+            'os', 'pytest', 'recon_cockpit_synthetic', 'select', 'signal', 'subprocess',
+            'sys', 'time',
+        },
+    }
+    for name, expected_sha256 in monitor_files.items():
+        path = ROOT / name
+        mode = path.lstat().st_mode
+        assert stat.S_ISREG(mode) and not mode & 0o111
+        raw = path.read_bytes()
+        assert hashlib.sha256(raw).hexdigest() == expected_sha256, name
+        imports = set()
+        for node in ast.walk(ast.parse(raw)):
+            if isinstance(node, ast.Import):
+                imports.update(alias.name for alias in node.names)
+            elif isinstance(node, ast.ImportFrom):
+                assert node.level == 0 and all(alias.name != '*' for alias in node.names)
+                imports.add(node.module)
+        assert imports == monitor_imports[name], name
     tracked = set(subprocess.check_output(['git', 'ls-files', '-z'], cwd=ROOT).decode().rstrip('\0').split('\0'))
     desktop_files = {
         "tests/desktop_engagement_preservation.py": "a67f03f78bca6932bd8474f105c9e0075bcf20547cfcdb011e2d67e7c8ea78f7",
@@ -1027,7 +1067,7 @@ def test_exact_accepted_source_and_change_allowlist():
         blob = hashlib.sha1(b"blob " + str(len(raw)).encode("ascii") + b"\0" + raw).hexdigest()
         assert subprocess.check_output(["git", "ls-files", "--stage", "-z", "--", name], cwd=ROOT) == (
             f"100644 {blob} 0\t{name}\0".encode())
-    assert tracked <= {row['path'] for row in baseline} | _new_paths() | sync_additions | reviewed_documents.keys() | s43_codec_files.keys() | s43_authority_files.keys() | s43_k07_files.keys() | s43_archive_files.keys() | integrated_files.keys() | desktop_files.keys() | disposition_files.keys() | finding_report_files.keys()
+    assert tracked <= {row['path'] for row in baseline} | _new_paths() | sync_additions | reviewed_documents.keys() | s43_codec_files.keys() | s43_authority_files.keys() | s43_k07_files.keys() | s43_archive_files.keys() | integrated_files.keys() | monitor_files.keys() | desktop_files.keys() | disposition_files.keys() | finding_report_files.keys()
     assert all((ROOT / name).is_file() for name in _new_paths())
 
 
