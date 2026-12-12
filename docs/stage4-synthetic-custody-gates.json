@@ -11205,6 +11205,29 @@
       ],
       "preservation_rule": "Pin literal exact paths, SHA-256 and imports for each new or modified file. Keep every historical manifest, assertion, count and accepted source; no wildcard or inventory-derived path allowance.",
       "execution_and_acceptance_unchanged": true
+    },
+    "later_integrated_runtime_amendment": {
+      "status": "integrated_offline_design_review_passed_native_and_acceptance_locked",
+      "purpose": "One cohesive offline synthetic development scope: candidate K07 packet/peer/owner state machines through structural revision 1 and a private ROE bootstrap/revocation SQLite writer. Public K07 and broker entrypoints remain locked without original launcher, execution lock and resource/confinement producers; final seal, lease grant/release and native case credit remain locked.",
+      "new_paths": [
+        "docs/stage4-synthetic-integrated-runtime.md",
+        "recon_cockpit_synthetic/linux.py",
+        "recon_cockpit_synthetic/driver.py",
+        "recon_cockpit_synthetic/broker.py",
+        "tests/test_secure_synthetic_custody_runtime.py",
+        "tests/test_secure_synthetic_custody_broker.py"
+      ],
+      "modified_paths": [
+        "docs/stage4-synthetic-custody-gates.json",
+        "recon_cockpit_synthetic/contract.py",
+        "recon_cockpit_synthetic/codec.py",
+        "recon_cockpit_synthetic/protocol.py",
+        "recon_cockpit_synthetic/authority.py",
+        "tests/test_secure_synthetic_custody_authority.py",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "preservation_rule": "Before publication pin literal exact paths, SHA-256 and imports for every new or modified source, test and document file. Preserve historical assertions, manifests, counts and all execution and acceptance locks; no wildcard or inventory-derived permission.",
+      "native_execution_and_acceptance_unchanged": true
     }
   },
   "stage4_acceptance": false,

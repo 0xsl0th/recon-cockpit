@@ -2648,6 +2648,193 @@ def decode_k07_start_wire(frame: bytes) -> dict:
     return result
 
 
+def _k07_integrated_envelope(value, channel, kind, sequence=None):
+    _event_closed(value, contract.K07_START_ENVELOPE_FIELDS)
+    if (value['schema_version'] != 's43-channel-v1'
+            or value['channel_id'] != channel or value['kind'] != kind):
+        raise ResultCodecError('invalid_value')
+    _expected_subject(value['operation_id'])
+    _archive_integer(value['sequence'], 1, contract.K07_ARCHIVE_SEQUENCE_MAX)
+    if sequence is not None and value['sequence'] != sequence:
+        raise ResultCodecError('invalid_value')
+
+
+def _k07_integrated_start_record(value):
+    _k07_integrated_envelope(value, 'supervisor_fixture_source', 'start', 1)
+    payload = value['payload']
+    _event_closed(payload, contract.K07_INTEGRATED_START_PAYLOAD_FIELDS)
+    for key in ('case_id', 'clock_epoch_id', 'graph_id', 'owner_id',
+                'role_instance_id', 'selected_receipt_id', 'session_id'):
+        _event_scalar(payload[key], 'uuid4')
+    for key in ('bootstrap_manifest_sha256', 'fd_layout_sha256',
+                'mount_policy_sha256', 'runtime_lock_sha256', 'syscall_policy_sha256'):
+        _event_scalar(payload[key], 'sha256')
+    _event_scalar(payload['session_deadline_ns'], 'monotonic_ns')
+    if payload['role'] != 'fixture_source':
+        raise ResultCodecError('invalid_value')
+    result = dict(value)
+    result['payload'] = dict(payload)
+    result['payload']['source_input'] = _source_input_record(payload['source_input'])
+    return result
+
+
+def encode_k07_integrated_start(record: dict) -> bytes:
+    return _archive_encode(record, contract.K07_START_MAX_BYTES,
+                           _k07_integrated_start_record)
+
+
+def decode_k07_integrated_start(frame: bytes) -> dict:
+    return _archive_decode(frame, contract.K07_START_MAX_BYTES,
+                           contract.K07_START_MAX_DEPTH, _k07_integrated_start_record)
+
+
+def _k07_proceed_record(value):
+    _k07_integrated_envelope(value, 'supervisor_fixture_source', 'proceed', 2)
+    payload = value['payload']
+    _event_closed(payload, contract.K07_PROCEED_PAYLOAD_FIELDS)
+    _expected_subject(payload['selected_receipt_id'])
+    _expected_subject(payload['process_receipt_id'])
+    _event_scalar(payload['process_receipt_sha256'], 'sha256')
+    return dict(value)
+
+
+def encode_k07_proceed(record: dict) -> bytes:
+    return _archive_encode(record, contract.K07_START_MAX_BYTES, _k07_proceed_record)
+
+
+def decode_k07_proceed(frame: bytes) -> dict:
+    return _archive_decode(frame, contract.K07_START_MAX_BYTES, 2, _k07_proceed_record)
+
+
+def _k07_process_retained_record(value):
+    _k07_integrated_envelope(value, 'driver_supervisor', 'process_identity_retained')
+    payload = value['payload']
+    _event_closed(payload, contract.K07_PROCESS_RETAINED_PAYLOAD_FIELDS)
+    for key in ('case_id', 'process_receipt_id', 'selected_receipt_id'):
+        _expected_subject(payload[key])
+    _event_scalar(payload['process_receipt_sha256'], 'sha256')
+    return dict(value)
+
+
+def encode_k07_process_retained(record: dict) -> bytes:
+    return _archive_encode(record, contract.K07_START_MAX_BYTES,
+                           _k07_process_retained_record)
+
+
+def decode_k07_process_retained(frame: bytes) -> dict:
+    return _archive_decode(frame, contract.K07_START_MAX_BYTES, 2,
+                           _k07_process_retained_record)
+
+
+def _k07_proposal_record(value):
+    _k07_integrated_envelope(value, 'driver_supervisor', 'case_proposal')
+    payload = value['payload']
+    _event_closed(payload, contract.K07_PROPOSAL_PAYLOAD_FIELDS)
+    for key in ('case_id', 'selected_receipt_id'):
+        _expected_subject(payload[key])
+    _event_scalar(payload['runtime_lock_sha256'], 'sha256')
+    if (payload['parent_id'] != 'S4-K07'
+            or payload['variant_id'] not in tuple(row[0] for row in contract.K07_SOURCE_INPUT_PAIRS)
+            or payload['fixture_id'] != 'restricted'
+            or payload['review_view'] != 'graphical'):
+        raise ResultCodecError('invalid_value')
+    return dict(value)
+
+
+def encode_k07_proposal(record: dict) -> bytes:
+    return _archive_encode(record, contract.K07_START_MAX_BYTES, _k07_proposal_record)
+
+
+def decode_k07_proposal(frame: bytes) -> dict:
+    return _archive_decode(frame, contract.K07_START_MAX_BYTES, 2,
+                           _k07_proposal_record)
+
+
+def _k07_source_metadata_record(value):
+    _k07_integrated_envelope(value, 'fixture_source_supervisor',
+                             'physical_metadata', 2)
+    receipt = _source_refusal_effects_record(value['payload'])
+    if (receipt['operation_id'] != value['operation_id']
+            or receipt['payload']['mode'] != 'selected_refusal'
+            or receipt['payload']['outcome'] != 'refused'):
+        raise ResultCodecError('invalid_result')
+    result = dict(value)
+    result['payload'] = receipt
+    return result
+
+
+def encode_k07_source_metadata(record: dict) -> bytes:
+    return _archive_encode(record, contract.K07_START_MAX_BYTES,
+                           _k07_source_metadata_record)
+
+
+def decode_k07_source_metadata(frame: bytes) -> dict:
+    return _archive_decode(frame, contract.K07_START_MAX_BYTES, 3,
+                           _k07_source_metadata_record)
+
+
+def _k07_process_transport_record(value):
+    _k07_integrated_envelope(value, 'supervisor_driver',
+                             'public_evidence_record')
+    payload = value['payload']
+    _event_closed(payload, contract.K07_PROCESS_TRANSPORT_FIELDS)
+    _expected_subject(payload['case_id'])
+    if (payload['member'] != 'physical.jsonl'
+            or payload['record_kind'] != 'process_identity'
+            or type(payload['ordinal']) is not int or payload['ordinal'] != 1):
+        raise ResultCodecError('invalid_value')
+    record = payload['record']
+    _event_closed(record, contract.PROCESS_RECEIPT_FIELDS)
+    frame = _canonical(record)
+    if (len(frame) > contract.PROCESS_RECEIPT_MAX_BYTES
+            or record.get('operation_id') != value['operation_id']):
+        raise ResultCodecError('invalid_value')
+    decoded = decode_process_receipt_record(
+        frame, record['subject_owner_id'], record['operation_id'],
+        record['graph_id'], record['receipt_id'])
+    result = dict(value)
+    result['payload'] = dict(payload)
+    result['payload']['record'] = decoded
+    return result
+
+
+def encode_k07_process_transport(record: dict) -> bytes:
+    return _archive_encode(record, contract.K07_START_MAX_BYTES,
+                           _k07_process_transport_record)
+
+
+def decode_k07_process_transport(frame: bytes) -> dict:
+    return _archive_decode(frame, contract.K07_START_MAX_BYTES, 4,
+                           _k07_process_transport_record)
+
+
+def _k07_source_ready_record(value):
+    _k07_integrated_envelope(value, 'fixture_source_supervisor', 'ready', 1)
+    payload = value['payload']
+    _event_closed(payload, contract.K07_SOURCE_READY_FIELDS)
+    for key in ('case_id', 'clock_epoch_id', 'confinement_receipt_id',
+                'graph_id', 'owner_id', 'process_receipt_id',
+                'role_instance_id', 'session_id'):
+        _event_scalar(payload[key], 'uuid4')
+    for key in ('bootstrap_manifest_sha256', 'descriptor_set_sha256',
+                'runtime_lock_sha256'):
+        _event_scalar(payload[key], 'sha256')
+    _event_scalar(payload['session_deadline_ns'], 'monotonic_ns')
+    if payload['role'] != 'fixture_source':
+        raise ResultCodecError('invalid_value')
+    return dict(value)
+
+
+def encode_k07_source_ready(record: dict) -> bytes:
+    return _archive_encode(record, contract.K07_START_MAX_BYTES,
+                           _k07_source_ready_record)
+
+
+def decode_k07_source_ready(frame: bytes) -> dict:
+    return _archive_decode(frame, contract.K07_START_MAX_BYTES, 2,
+                           _k07_source_ready_record)
+
+
 def decode_public_bindings_jsonl(frame: bytes, expected_subjects: tuple) -> list[dict]:
     """Parse bounded public-binding framing with caller-supplied positional IDs.
 

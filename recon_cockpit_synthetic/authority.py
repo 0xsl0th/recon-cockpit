@@ -9,12 +9,15 @@ import json
 import os
 import sqlite3
 import stat
+import uuid
 
 from recon_cockpit_synthetic import codec
 
 
 DATABASE_NAME = 'authority.sqlite3'
 DATABASE_MAX_BYTES = 33_554_432
+JOURNAL_MAX_BYTES = 41_943_040
+DIRECTORY_MAX_BYTES = 83_886_080
 PAGE_SIZE = 4_096
 PAGE_LIMIT = 8_192
 _DIRECTORY_MODE = 0o700
@@ -53,6 +56,80 @@ _CONSISTENCY_SQL = (
     'SELECT l.lease_id FROM leases l JOIN owners o ON o.owner_id=l.store_owner_id WHERE l.broker_id<>o.broker_id;',
     "SELECT count(*) FROM owners HAVING count(*)<>(SELECT count(*)+1 FROM events WHERE kind='owner_recovered');",
     "SELECT r.reservation_id FROM reservations r JOIN leases l ON l.lease_id=r.lease_id LEFT JOIN events e ON e.event_id=r.event_id WHERE l.reservation_id IS NOT r.reservation_id OR l.operation_id<>r.operation_id OR e.kind IS NOT 'allowance_reserved';",
+)
+
+# Literal management subset of authority_sql_contract.transaction_sql. Runtime
+# never reads the design inventory or accepts SQL from a packet/caller.
+_MANAGEMENT_BEGIN = 'BEGIN IMMEDIATE;'
+_MANAGEMENT_COMMIT = 'COMMIT;'
+_MANAGEMENT_ROLLBACK = 'ROLLBACK;'
+_BOOTSTRAP_EMPTY = 'SELECT singleton FROM store_state;'
+_INSERT_OWNER = ('INSERT INTO owners (owner_id, session_id, broker_id, '
+                 'previous_owner_id, cleanup_observation_id) VALUES '
+                 '(:owner_owner_id, :owner_session_id, :owner_broker_id, '
+                 ':owner_previous_owner_id, :owner_cleanup_observation_id);')
+_INSERT_ROE = ('INSERT INTO roe_revisions (revision, engagement_id, roe_sha256, '
+               'previous_revision, previous_revision_sha256, not_before_utc, expires_utc, '
+               'actions, connections, inbound_tls_bytes, outbound_tls_bytes, runtime_ms, '
+               'canonical_record) VALUES (:roe_revision, :roe_engagement_id, '
+               ':roe_roe_sha256, :roe_previous_revision, :roe_previous_revision_sha256, '
+               ':roe_not_before_utc, :roe_expires_utc, :roe_actions, :roe_connections, '
+               ':roe_inbound_tls_bytes, :roe_outbound_tls_bytes, :roe_runtime_ms, '
+               ':roe_canonical_record);')
+_INSERT_STATE = ('INSERT INTO store_state (singleton, schema_version, store_id, '
+                 'engagement_id, current_revision, generation, current_owner_id, revoked, '
+                 'recovery_status, last_event_sequence, last_event_sha256, '
+                 'leases_allocated, lease_slots_allocated, management_events_used) VALUES '
+                 '(:store_singleton, :store_schema_version, :store_store_id, '
+                 ':store_engagement_id, :store_current_revision, :store_generation, '
+                 ':store_current_owner_id, :store_revoked, :store_recovery_status, '
+                 ':store_last_event_sequence, :store_last_event_sha256, '
+                 ':store_leases_allocated, :store_lease_slots_allocated, '
+                 ':store_management_events_used);')
+_REVOKE_OWNER_GATE = (
+    "SELECT s.* FROM store_state s JOIN owners o ON o.owner_id=s.current_owner_id "
+    "WHERE s.singleton=1 AND o.owner_id=:ctx_owner_id AND "
+    "o.session_id=:ctx_session_id AND o.broker_id=:ctx_broker_id AND "
+    "s.recovery_status IN ('ready','recovering');"
+)
+_REVOKE_GENERATION_GATE = (
+    'SELECT singleton FROM store_state WHERE engagement_id=:engagement_id '
+    'AND generation=:expected_generation AND generation<2147483647 AND revoked=0;'
+)
+_REVOKE_STATE = (
+    'UPDATE store_state SET revoked=1, generation=generation+1 WHERE singleton=1 '
+    'AND engagement_id=:engagement_id AND generation=:expected_generation '
+    'AND generation<2147483647 AND revoked=0;'
+)
+_SELECT_CANCELLATIONS = (
+    "SELECT lease_id, canonical_record FROM leases WHERE state<>'closed' AND "
+    'cancel_requested=0 ORDER BY lease_id LIMIT 2;'
+)
+_UPDATE_CANCELLATION = (
+    "UPDATE leases SET cancel_requested=1, canonical_record=:cancelled_record "
+    "WHERE lease_id=:cancelled_lease_id AND state<>'closed' AND cancel_requested=0;"
+)
+_INSERT_TRANSACTION = (
+    'INSERT INTO transactions (transaction_id, call_id, first_sequence, '
+    'last_sequence) VALUES (:tx_transaction_id, :tx_call_id, '
+    ':tx_first_sequence, :tx_last_sequence);'
+)
+_INSERT_EVENT = (
+    'INSERT INTO events (sequence, event_id, event_sha256, previous_event_sha256, '
+    'transaction_id, engagement_id, revision, generation, actor_owner_id, '
+    'actor_session_id, operation_id, lease_id, recorded_utc, kind, canonical_record) '
+    'VALUES (:event_sequence, :event_event_id, :event_event_sha256, '
+    ':event_previous_event_sha256, :event_transaction_id, :event_engagement_id, '
+    ':event_revision, :event_generation, :event_actor_owner_id, '
+    ':event_actor_session_id, :event_operation_id, :event_lease_id, '
+    ':event_recorded_utc, :event_kind, :event_canonical_record);'
+)
+_UPDATE_HEAD = (
+    'UPDATE store_state SET last_event_sequence=:new_head_sequence, '
+    'last_event_sha256=:new_head_sha256, '
+    'management_events_used=management_events_used+:management_event_count '
+    'WHERE singleton=1 AND last_event_sequence=:old_head_sequence '
+    'AND last_event_sha256 IS :old_head_sha256;'
 )
 
 # Literal copies of authority_sql_contract.ddl_statements, in order. The
@@ -700,24 +777,29 @@ def _verify_reservations(rows, events, leases, by_id, revisions):
     _require(admitted == len(rows))
 
 
+def _verify_populated_rows(connection):
+    _verify_base(connection)
+    rows = {table: _bounded_rows(connection, table) for table in _TABLES}
+    _require(len(rows['store_state']) == 1)
+    state = rows['store_state'][0]
+    for statement in _CONSISTENCY_SQL:
+        _require(connection.execute(statement).fetchone() is None)
+    revisions = _verify_revisions(rows['roe_revisions'], state)
+    owners = {row['owner_id']: row for row in rows['owners']}
+    _require(len(owners) == len(rows['owners']))
+    events, by_id = _verify_events(rows['events'], state, revisions, owners)
+    leases = _verify_leases(rows['leases'], state, revisions, by_id)
+    _verify_reservations(rows['reservations'], rows['events'], leases, by_id,
+                         revisions)
+    _require(state['management_events_used'] ==
+             sum(event['lease_id'] is None for event in events))
+    return state
+
+
 def _verify_populated(connection):
     connection.execute('BEGIN;')
     try:
-        _verify_base(connection)
-        rows = {table: _bounded_rows(connection, table) for table in _TABLES}
-        _require(len(rows['store_state']) == 1)
-        state = rows['store_state'][0]
-        for statement in _CONSISTENCY_SQL:
-            _require(connection.execute(statement).fetchone() is None)
-        revisions = _verify_revisions(rows['roe_revisions'], state)
-        owners = {row['owner_id']: row for row in rows['owners']}
-        _require(len(owners) == len(rows['owners']))
-        events, by_id = _verify_events(rows['events'], state, revisions, owners)
-        leases = _verify_leases(rows['leases'], state, revisions, by_id)
-        _verify_reservations(rows['reservations'], rows['events'], leases, by_id,
-                             revisions)
-        _require(state['management_events_used'] ==
-                 sum(event['lease_id'] is None for event in events))
+        _verify_populated_rows(connection)
     finally:
         connection.execute('ROLLBACK;')
 
@@ -783,3 +865,351 @@ def inspect_populated_store(directory):
     except (OSError, sqlite3.Error, ValueError, TypeError, KeyError,
             codec.ResultCodecError, AuthorityStoreUnavailable):
         raise AuthorityStoreUnavailable() from None
+
+
+class _ManagementRefused(ValueError):
+    """A deterministic management gate refusal with no committed mutation."""
+
+    def __init__(self):
+        super().__init__('management_refused')
+
+
+def _new_id():
+    return str(uuid.uuid4())
+
+
+def _audit_writer_files(directory, directory_fd, file_fd, *, mutating):
+    _assert_directory_identity(directory, directory_fd)
+    _assert_file_identity(directory_fd, file_fd)
+    names = set(os.listdir(directory_fd))
+    allowed = {DATABASE_NAME, DATABASE_NAME + '-journal'} if mutating else {DATABASE_NAME}
+    if DATABASE_NAME not in names or not names <= allowed:
+        _refuse()
+    total = os.fstat(directory_fd).st_size
+    if total < 0:
+        _refuse()
+    for name in names:
+        item = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+        if (not stat.S_ISREG(item.st_mode) or item.st_uid != os.geteuid()
+                or stat.S_IMODE(item.st_mode) != _DATABASE_MODE or item.st_nlink != 1):
+            _refuse()
+        limit = DATABASE_MAX_BYTES if name == DATABASE_NAME else JOURNAL_MAX_BYTES
+        if item.st_size < 0 or item.st_size > limit:
+            _refuse()
+        total += item.st_size
+    if total > DIRECTORY_MAX_BYTES:
+        _refuse()
+
+
+class _ManagementStore:
+    """One broker-process writer. No operation, grant, or credential method."""
+
+    def __init__(self, directory, binding):
+        self._state = 'unavailable'
+        self._directory = directory
+        self._binding = binding
+        self._directory_fd = None
+        self._file_fd = None
+        self._connection = None
+        try:
+            # A caller-made namespace carrying matching UUIDs is never a live
+            # owner context. The exact broker binding also checks its pidfd,
+            # endpoint and session deadline on every management transaction.
+            from recon_cockpit_synthetic import broker
+            if type(binding) is not broker._OwnerBinding:
+                _refuse()
+            binding.check()
+            self._directory_fd = _directory_fd(directory)
+            _assert_only_database(self._directory_fd)
+            self._file_fd = _file_fd(self._directory_fd, create=False)
+            _audit_writer_files(directory, self._directory_fd, self._file_fd,
+                                mutating=False)
+            # The verified directory is exclusively broker-owned; SQLite may
+            # open its named inode and rollback journal only inside that dir.
+            path = f'/proc/self/fd/{self._directory_fd}/{DATABASE_NAME}'
+            self._connection = sqlite3.connect(path, timeout=0, isolation_level=None)
+            self._connection.enable_load_extension(False)
+            _settings(self._connection, reopening=True)
+            _audit_writer_files(directory, self._directory_fd, self._file_fd,
+                                mutating=False)
+            _verify_base(self._connection)
+            present = self._connection.execute(_BOOTSTRAP_EMPTY).fetchone()
+            if present is None:
+                _verify(self._connection)
+                self._state = 'uninitialized'
+            else:
+                state = self._readback()
+                if (state['engagement_id'] != binding.engagement_id or
+                        state['current_owner_id'] != binding.owner_id):
+                    _refuse()
+                self._state = 'revoked' if state['revoked'] else 'ready'
+        except (OSError, sqlite3.Error, ValueError, TypeError, KeyError,
+                codec.ResultCodecError, AuthorityStoreUnavailable):
+            self.close()
+            raise AuthorityStoreUnavailable() from None
+
+    @property
+    def state(self):
+        return self._state
+
+    def close(self):
+        self._state = 'unavailable'
+        for name in ('_connection', '_file_fd', '_directory_fd'):
+            item = getattr(self, name)
+            setattr(self, name, None)
+            if item is not None:
+                try:
+                    item.close() if name == '_connection' else os.close(item)
+                except (OSError, sqlite3.Error):
+                    pass
+
+    def _custody(self, *, mutating):
+        self._binding.check()
+        _audit_writer_files(self._directory, self._directory_fd, self._file_fd,
+                            mutating=mutating)
+
+    def _readback(self):
+        _verify_populated(self._connection)
+        cursor = self._connection.execute(
+            'SELECT * FROM store_state WHERE singleton=1;')
+        names = tuple(column[0] for column in cursor.description)
+        row = cursor.fetchone()
+        if row is None or cursor.fetchone() is not None:
+            _refuse()
+        return dict(zip(names, row))
+
+    def _event(self, *, kind, details, sequence, previous, revision,
+               generation, transaction_id, recorded_utc):
+        binding = self._binding
+        event_id = _new_id()
+        record = {
+            'schema_version': 's43-event-v1', 'sequence': sequence,
+            'event_id': event_id, 'transaction_id': transaction_id,
+            'previous_event_sha256': previous,
+            'engagement_id': binding.engagement_id, 'revision': revision,
+            'generation': generation, 'actor_owner_id': binding.owner_id,
+            'actor_session_id': binding.session_id, 'operation_id': None,
+            'lease_id': None, 'recorded_utc': recorded_utc, 'kind': kind,
+            'details': details,
+        }
+        encoded = codec.encode_public_event(record, binding.engagement_id,
+                                            None, None, event_id)
+        return record, encoded, _digest(encoded)
+
+    def _execute_one(self, statement, values):
+        _require(self._connection.execute(statement, values).rowcount == 1)
+
+    def _append_management_event(self, *, kind, details, sequence, previous,
+                                 revision, generation, recorded_utc):
+        connection = self._connection
+        transaction_id = _new_id()
+        call_id = _new_id()
+        record, encoded, digest = self._event(
+            kind=kind, details=details, sequence=sequence, previous=previous,
+            revision=revision, generation=generation,
+            transaction_id=transaction_id, recorded_utc=recorded_utc)
+        self._execute_one(_INSERT_TRANSACTION, {
+            'tx_transaction_id': transaction_id, 'tx_call_id': call_id,
+            'tx_first_sequence': sequence, 'tx_last_sequence': sequence,
+        })
+        self._execute_one(_INSERT_EVENT, {
+            'event_sequence': sequence, 'event_event_id': record['event_id'],
+            'event_event_sha256': digest,
+            'event_previous_event_sha256': previous,
+            'event_transaction_id': transaction_id,
+            'event_engagement_id': record['engagement_id'],
+            'event_revision': revision, 'event_generation': generation,
+            'event_actor_owner_id': record['actor_owner_id'],
+            'event_actor_session_id': record['actor_session_id'],
+            'event_operation_id': None, 'event_lease_id': None,
+            'event_recorded_utc': recorded_utc, 'event_kind': kind,
+            'event_canonical_record': encoded,
+        })
+        changed = connection.execute(_UPDATE_HEAD, {
+            'new_head_sequence': sequence, 'new_head_sha256': digest,
+            'management_event_count': 1, 'old_head_sequence': sequence - 1,
+            'old_head_sha256': previous,
+        }).rowcount
+        if changed != 1:
+            raise _ManagementRefused()
+        return transaction_id, digest
+
+    def _commit(self):
+        self._connection.execute(_MANAGEMENT_COMMIT)
+
+    def _transaction(self, expected_state, mutate):
+        if self._state in ('commit_unknown', 'unavailable'):
+            raise AuthorityStoreUnavailable()
+        if self._state != expected_state:
+            raise _ManagementRefused()
+        try:
+            self._custody(mutating=False)
+            self._connection.execute(_MANAGEMENT_BEGIN)
+            self._state = 'mutating'
+            self._custody(mutating=True)
+            expected, result = mutate()
+            self._custody(mutating=True)
+            _verify_populated_rows(self._connection)
+        except _ManagementRefused:
+            if self._state == 'mutating':
+                try:
+                    self._connection.execute(_MANAGEMENT_ROLLBACK)
+                    self._custody(mutating=False)
+                except (OSError, sqlite3.Error, ValueError,
+                        AuthorityStoreUnavailable):
+                    self._state = 'unavailable'
+                    raise AuthorityStoreUnavailable() from None
+                self._state = expected_state
+            raise
+        except (OSError, sqlite3.Error, ValueError, TypeError, KeyError,
+                codec.ResultCodecError, AuthorityStoreUnavailable):
+            if self._state == 'mutating':
+                try:
+                    self._connection.execute(_MANAGEMENT_ROLLBACK)
+                except sqlite3.Error:
+                    pass
+            self._state = 'unavailable'
+            raise AuthorityStoreUnavailable() from None
+        # From here, a failed COMMIT or readback has unknown durability.
+        try:
+            self._commit()
+            self._custody(mutating=False)
+            state = self._readback()
+            if any(state[key] != value for key, value in expected.items()):
+                _refuse()
+            self._state = 'revoked' if state['revoked'] else 'ready'
+            return result
+        except (OSError, sqlite3.Error, ValueError, TypeError, KeyError,
+                codec.ResultCodecError, AuthorityStoreUnavailable):
+            self._state = 'commit_unknown'
+            raise AuthorityStoreUnavailable() from None
+
+    def bootstrap_roe(self, roe_frame):
+        """Adopt revision 1 from a live broker binding; never grant an action."""
+        def mutate():
+            binding = self._binding
+            try:
+                record = codec.decode_public_roe(roe_frame, binding.engagement_id)
+            except codec.ResultCodecError:
+                raise _ManagementRefused() from None
+            if (record['revision'] != 1 or
+                    record['previous_revision_sha256'] is not None or
+                    record['runtime_lock_sha256'] != binding.runtime_lock_sha256):
+                raise _ManagementRefused()
+            if self._connection.execute(_BOOTSTRAP_EMPTY).fetchone() is not None:
+                raise _ManagementRefused()
+            recorded_utc = binding.recorded_utc()
+            digest = _digest(roe_frame)
+            self._execute_one(_INSERT_OWNER, {
+                'owner_owner_id': binding.owner_id,
+                'owner_session_id': binding.session_id,
+                'owner_broker_id': binding.broker_id,
+                'owner_previous_owner_id': None,
+                'owner_cleanup_observation_id': None,
+            })
+            budgets = record['budgets']
+            self._execute_one(_INSERT_ROE, {
+                'roe_revision': 1, 'roe_engagement_id': binding.engagement_id,
+                'roe_roe_sha256': digest, 'roe_previous_revision': None,
+                'roe_previous_revision_sha256': None,
+                'roe_not_before_utc': record['not_before_utc'],
+                'roe_expires_utc': record['expires_utc'],
+                **{'roe_' + key: budgets[key] for key in _BUDGET_FIELDS},
+                'roe_canonical_record': roe_frame,
+            })
+            store_id = _new_id()
+            self._execute_one(_INSERT_STATE, {
+                'store_singleton': 1, 'store_schema_version': 1,
+                'store_store_id': store_id,
+                'store_engagement_id': binding.engagement_id,
+                'store_current_revision': 1, 'store_generation': 0,
+                'store_current_owner_id': binding.owner_id,
+                'store_revoked': 0, 'store_recovery_status': 'ready',
+                'store_last_event_sequence': 0, 'store_last_event_sha256': None,
+                'store_leases_allocated': 0, 'store_lease_slots_allocated': 0,
+                'store_management_events_used': 0,
+            })
+            transaction_id, event_hash = self._append_management_event(
+                kind='roe_adopted',
+                details={'roe_sha256': digest, 'previous_revision_sha256': None},
+                sequence=1, previous=None, revision=1, generation=0,
+                recorded_utc=recorded_utc)
+            expected = {'store_id': store_id, 'engagement_id': binding.engagement_id,
+                        'current_owner_id': binding.owner_id, 'current_revision': 1,
+                        'generation': 0, 'revoked': 0, 'last_event_sequence': 1,
+                        'last_event_sha256': event_hash, 'management_events_used': 1}
+            return expected, {'transaction_id': transaction_id,
+                              'event_sequence': 1, 'event_sha256': event_hash}
+        return self._transaction('uninitialized', mutate)
+
+    def revoke_engagement(self, expected_generation):
+        """Atomically revoke and cancel at most two already prepared leases."""
+        def mutate():
+            binding = self._binding
+            if type(expected_generation) is not int:
+                raise _ManagementRefused()
+            owner = self._connection.execute(_REVOKE_OWNER_GATE, {
+                'ctx_owner_id': binding.owner_id,
+                'ctx_session_id': binding.session_id,
+                'ctx_broker_id': binding.broker_id,
+            }).fetchall()
+            generation = self._connection.execute(_REVOKE_GENERATION_GATE, {
+                'engagement_id': binding.engagement_id,
+                'expected_generation': expected_generation,
+            }).fetchall()
+            if len(owner) != 1 or len(generation) != 1:
+                raise _ManagementRefused()
+            state = self._read_state_row()
+            changed = self._connection.execute(_REVOKE_STATE, {
+                'engagement_id': binding.engagement_id,
+                'expected_generation': expected_generation,
+            }).rowcount
+            if changed != 1:
+                raise _ManagementRefused()
+            selected = self._connection.execute(_SELECT_CANCELLATIONS).fetchall()
+            if len(selected) > 2:
+                _refuse()
+            for lease_id, frame in selected:
+                lease = codec.decode_public_lease(
+                    frame, binding.engagement_id,
+                    self._connection.execute(
+                        'SELECT operation_id FROM leases WHERE lease_id=?;',
+                        (lease_id,)).fetchone()[0], lease_id)
+                if lease['cancel_requested']:
+                    _refuse()
+                lease['cancel_requested'] = True
+                cancelled = codec.encode_public_lease(
+                    lease, binding.engagement_id, lease['operation_id'], lease_id)
+                updated = self._connection.execute(_UPDATE_CANCELLATION, {
+                    'cancelled_record': cancelled,
+                    'cancelled_lease_id': lease_id,
+                }).rowcount
+                if updated != 1:
+                    raise _ManagementRefused()
+            recorded_utc = binding.recorded_utc()
+            sequence = state['last_event_sequence'] + 1
+            transaction_id, event_hash = self._append_management_event(
+                kind='engagement_revoked',
+                details={'previous_generation': expected_generation},
+                sequence=sequence, previous=state['last_event_sha256'],
+                revision=state['current_revision'],
+                generation=expected_generation + 1, recorded_utc=recorded_utc)
+            expected = {'engagement_id': binding.engagement_id,
+                        'current_owner_id': binding.owner_id,
+                        'current_revision': state['current_revision'],
+                        'generation': expected_generation + 1, 'revoked': 1,
+                        'last_event_sequence': sequence,
+                        'last_event_sha256': event_hash,
+                        'management_events_used': state['management_events_used'] + 1}
+            return expected, {'transaction_id': transaction_id,
+                              'event_sequence': sequence,
+                              'event_sha256': event_hash}
+        return self._transaction('ready', mutate)
+
+    def _read_state_row(self):
+        cursor = self._connection.execute('SELECT * FROM store_state WHERE singleton=1;')
+        names = tuple(column[0] for column in cursor.description)
+        row = cursor.fetchone()
+        if row is None or cursor.fetchone() is not None:
+            _refuse()
+        return dict(zip(names, row))
