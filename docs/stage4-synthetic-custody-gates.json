@@ -11141,7 +11141,71 @@
       "validation": "Validate affected preservation check after final document changes; preserve original failures. Future production paths need their own exact reviewed amendment."
     },
     "prior_eight_status_edits_kept_in_main_checkout": true,
-    "this_change_new_files": []
+    "this_change_new_files": [],
+    "later_authority_storage_amendment": {
+      "status": "scope_reviewed_offline_store_implemented_native_and_acceptance_locked",
+      "purpose": "Offline inert authority schema and inspector foundation only; no grant, release, live recovery, credential read, native execution or S4.3 evidence credit.",
+      "new_paths": [
+        "docs/stage4-synthetic-authority-store.md",
+        "recon_cockpit_synthetic/authority.py",
+        "tests/test_secure_synthetic_custody_authority.py"
+      ],
+      "modified_paths": [
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "preservation_rule": "Add literal exact SHA-256/path/import pins for these files; preserve every historical manifest, assertion, count and check. This later amendment supersedes the earlier no-new-source allowance only for the named paths.",
+      "execution_and_acceptance_unchanged": true
+    },
+    "later_k07_offline_amendment": {
+      "status": "scope_reviewed_intrinsic_k07_implemented_owner_ingress_native_and_acceptance_locked",
+      "purpose": "K07 finite synthetic-input grammar, branch-local refusal classifier and intrinsic source-refusal receipt codec only; no public physical dispatch, original owner ingress, credential read, native case or acceptance credit.",
+      "new_paths": [
+        "docs/stage4-synthetic-decision-ingress.md",
+        "recon_cockpit_synthetic/source.py",
+        "recon_cockpit_synthetic/protocol.py",
+        "tests/test_secure_synthetic_custody_source.py"
+      ],
+      "modified_paths": [
+        "docs/stage4-synthetic-custody-gates.json",
+        "recon_cockpit_synthetic/contract.py",
+        "recon_cockpit_synthetic/codec.py",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "preservation_rule": "Pin exact literal paths, SHA-256 and imports for new and modified source/test/document files; preserve all historical assertions, counts and accepted source. No wildcard or inventory-derived path allowance.",
+      "execution_and_acceptance_unchanged": true
+    },
+    "later_authority_cold_verifier_amendment": {
+      "status": "scope_and_code_reviewed_offline_verifier_native_and_acceptance_locked",
+      "purpose": "Read-only cold verification of populated private authority stores with canonical row, hash, chain, projection, count and quota checks; fixed offline_consistent status only, no live owner authentication, mutation, grant, credential use or evidence credit.",
+      "modified_paths": [
+        "docs/stage4-synthetic-authority-store.md",
+        "docs/stage4-synthetic-custody-gates.json",
+        "recon_cockpit_synthetic/authority.py",
+        "tests/test_secure_synthetic_custody_authority.py",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "preservation_rule": "Refresh only literal exact SHA-256/path/import pins for the named modified files; preserve historical assertions, manifests, counts and all execution locks.",
+      "execution_and_acceptance_unchanged": true
+    },
+    "later_k07_offline_archive_amendment": {
+      "status": "scope_and_code_reviewed_offline_archive_native_and_acceptance_locked",
+      "purpose": "Closed K07 private archive records, create-once durable offline storage and owner-anchored cold structural consistency checks using only synthetic inputs. No live peer authentication, original-issuer claim, effect coverage, credential read, native evidence credit or accepted case.",
+      "new_paths": [
+        "recon_cockpit_synthetic/evidence.py",
+        "recon_cockpit_synthetic/inspect.py",
+        "tests/test_secure_synthetic_custody_archive.py"
+      ],
+      "modified_paths": [
+        "docs/stage4-synthetic-decision-ingress.md",
+        "docs/stage4-synthetic-custody-gates.json",
+        "recon_cockpit_synthetic/contract.py",
+        "recon_cockpit_synthetic/codec.py",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "preservation_rule": "Pin literal exact paths, SHA-256 and imports for each new or modified file. Keep every historical manifest, assertion, count and accepted source; no wildcard or inventory-derived path allowance.",
+      "execution_and_acceptance_unchanged": true
+    }
   },
   "stage4_acceptance": false,
   "status": "design_draft_not_execution_ready",

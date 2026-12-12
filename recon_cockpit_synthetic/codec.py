@@ -2572,6 +2572,82 @@ def decode_progress_producer_claims(frame: bytes, expected_subjects: tuple) -> l
     return records
 
 
+# K07 offline grammars are intentionally absent from public physical dispatch.
+def _parse_k07_frame(frame, maximum_bytes, maximum_depth):
+    if type(frame) is not bytes:
+        raise ResultCodecError('invalid_shape')
+    if not 0 < len(frame) <= maximum_bytes or not frame.isascii():
+        raise ResultCodecError('invalid_encoding')
+    text = frame.decode('ascii')
+    _depth(text, maximum_depth)
+    try:
+        return json.loads(text, object_pairs_hook=_pairs, parse_int=_parse_integer,
+                          parse_float=_reject_number, parse_constant=_reject_number)
+    except json.JSONDecodeError:
+        raise ResultCodecError('invalid_encoding') from None
+
+
+def _source_input_record(value):
+    _event_closed(value, contract.SOURCE_INPUT_FIELDS)
+    if value['schema_version'] != 's43-source-input-v1':
+        raise ResultCodecError('invalid_value')
+    if (type(value['input_type']) is not str or type(value['value']) is not str
+            or len(value['input_type']) > 32 or len(value['value']) > 64):
+        raise ResultCodecError('invalid_value')
+    if (value['input_type'], value['value']) not in tuple(
+            (kind, literal) for _, kind, literal in contract.K07_SOURCE_INPUT_PAIRS):
+        raise ResultCodecError('invalid_value')
+    result = dict(value)
+    if len(_canonical(result)) > contract.SOURCE_INPUT_MAX_BYTES:
+        raise ResultCodecError('invalid_encoding')
+    return result
+
+
+def decode_source_input(frame: bytes) -> dict:
+    """Parse only five owned stand-ins; no case or source authority follows."""
+    value = _parse_k07_frame(frame, contract.SOURCE_INPUT_MAX_BYTES,
+                             contract.SOURCE_INPUT_MAX_DEPTH)
+    result = _source_input_record(value)
+    if _canonical(result) != frame:
+        raise ResultCodecError('invalid_encoding')
+    return result
+
+
+def encode_source_input(record: dict) -> bytes:
+    """Encode one finite owned stand-in without opening or reading a source."""
+    return _canonical(_source_input_record(record))
+
+
+def decode_k07_start_wire(frame: bytes) -> dict:
+    """Parse the existing start edge plus source_input, without peer authentication."""
+    value = _parse_k07_frame(frame, contract.K07_START_MAX_BYTES,
+                             contract.K07_START_MAX_DEPTH)
+    _event_closed(value, contract.K07_START_ENVELOPE_FIELDS)
+    if (value['schema_version'] != 's43-channel-v1'
+            or value['channel_id'] != 'supervisor_fixture_source'
+            or value['kind'] != 'start' or value['operation_id'] is not None
+            or type(value['sequence']) is not int or value['sequence'] != 1):
+        raise ResultCodecError('invalid_value')
+    payload = value['payload']
+    _event_closed(payload, contract.K07_START_PAYLOAD_FIELDS)
+    for key in ('case_id', 'clock_epoch_id', 'graph_id', 'owner_id',
+                'role_instance_id', 'session_id'):
+        _event_scalar(payload[key], 'uuid4')
+    for key in ('bootstrap_manifest_sha256', 'fd_layout_sha256',
+                'mount_policy_sha256', 'runtime_lock_sha256', 'syscall_policy_sha256'):
+        _event_scalar(payload[key], 'sha256')
+    _event_scalar(payload['session_deadline_ns'], 'monotonic_ns')
+    if payload['role'] != 'fixture_source':
+        raise ResultCodecError('invalid_value')
+    source_input = _source_input_record(payload['source_input'])
+    result = dict(value)
+    result['payload'] = dict(payload)
+    result['payload']['source_input'] = source_input
+    if _canonical(result) != frame:
+        raise ResultCodecError('invalid_encoding')
+    return result
+
+
 def decode_public_bindings_jsonl(frame: bytes, expected_subjects: tuple) -> list[dict]:
     """Parse bounded public-binding framing with caller-supplied positional IDs.
 
@@ -2840,3 +2916,339 @@ def decode_public_jsonl_member(manifest_frame: bytes, member_frame: bytes,
     if entry['sha256'] != hashlib.sha256(member_frame).hexdigest():
         raise ResultCodecError('invalid_result')
     return records
+
+
+def _source_refusal_effects_record(value):
+    _event_closed(value, contract.SOURCE_REFUSAL_EFFECTS_FIELDS)
+    for key in ('clock_epoch_id', 'graph_id', 'issuer_instance_id',
+                'observer_session_id', 'operation_id', 'receipt_id', 'subject_owner_id'):
+        _event_scalar(value[key], 'uuid4')  # operation_id is mandatory here.
+    _event_scalar(value['runtime_lock_sha256'], 'sha256')
+    _event_scalar(value['observed_monotonic_ns'], 'monotonic_ns')
+    for key in ('schema_version', 'issuer_role', 'kind', 'phase'):
+        if type(value[key]) is not str or len(value[key]) > 64:
+            raise ResultCodecError('invalid_value')
+    if (value['schema_version'] != 's43-physical-receipt-v1'
+            or value['issuer_role'] != 'fixture_source'
+            or value['kind'] != 'source_refusal_effects'
+            or value['phase'] not in contract.CUSTODY_RECEIPT_ENUMS['phase']):
+        raise ResultCodecError('invalid_value')
+    payload = value['payload']
+    _event_closed(payload, contract.SOURCE_REFUSAL_EFFECTS_PAYLOAD_FIELDS)
+    if type(payload['mode']) is not str or len(payload['mode']) > 32:
+        raise ResultCodecError('invalid_value')
+    if payload['mode'] not in contract.SOURCE_REFUSAL_EFFECTS_MODES:
+        raise ResultCodecError('invalid_value')
+    for key in contract.SOURCE_REFUSAL_EFFECTS_FLAGS:
+        if payload[key] is not None and type(payload[key]) is not bool:
+            raise ResultCodecError('invalid_value')
+    _event_scalar(payload['start_ns'], 'monotonic_ns')
+    _event_scalar(payload['terminal_ns'], 'monotonic_ns')
+    if value['observed_monotonic_ns'] != payload['terminal_ns']:
+        raise ResultCodecError('invalid_result')
+    if payload['mode'] == 'selected_refusal':
+        if (type(payload['actual_class']) is not str or len(payload['actual_class']) > 32
+                or type(payload['outcome']) is not str or len(payload['outcome']) > 16):
+            raise ResultCodecError('invalid_value')
+        if payload['actual_class'] not in tuple(row[0] for row in contract.K07_SOURCE_INPUT_PAIRS):
+            raise ResultCodecError('invalid_value')
+        _event_scalar(payload['checked_ns'], 'monotonic_ns')
+        if payload['outcome'] not in contract.SOURCE_REFUSAL_EFFECTS_OUTCOMES:
+            raise ResultCodecError('invalid_value')
+        if (payload['outcome'] == 'unknown') != (payload['decision_ns'] is None):
+            raise ResultCodecError('invalid_result')
+        if payload['decision_ns'] is not None:
+            _event_scalar(payload['decision_ns'], 'monotonic_ns')
+        if not payload['start_ns'] <= payload['checked_ns'] <= payload['terminal_ns']:
+            raise ResultCodecError('invalid_result')
+        if (payload['decision_ns'] is not None
+                and not payload['checked_ns'] <= payload['decision_ns'] <= payload['terminal_ns']):
+            raise ResultCodecError('invalid_result')
+    else:
+        if any(payload[key] is not None for key in
+               ('actual_class', 'checked_ns', 'decision_ns', 'outcome')):
+            raise ResultCodecError('invalid_result')
+        if payload['start_ns'] > payload['terminal_ns']:
+            raise ResultCodecError('invalid_result')
+    result = dict(value)
+    result['payload'] = dict(payload)
+    return result
+
+
+def _source_refusal_subjects(owner, operation, graph, receipt):
+    for value in (owner, operation, graph, receipt):
+        _expected_subject(value)
+
+
+def decode_source_refusal_effects_record(frame: bytes, expected_subject_owner_id: str,
+                                         expected_operation_id: str, expected_graph_id: str,
+                                         expected_receipt_id: str) -> dict:
+    """Intrinsic receipt only; false flags are syntax, not absence proof."""
+    _source_refusal_subjects(expected_subject_owner_id, expected_operation_id,
+                             expected_graph_id, expected_receipt_id)
+    value = _parse_k07_frame(frame, contract.SOURCE_REFUSAL_EFFECTS_MAX_BYTES,
+                             contract.SOURCE_REFUSAL_EFFECTS_MAX_DEPTH)
+    result = _source_refusal_effects_record(value)
+    if _canonical(result) != frame:
+        raise ResultCodecError('invalid_encoding')
+    if tuple(result[key] for key in ('subject_owner_id', 'operation_id', 'graph_id', 'receipt_id')) != (
+            expected_subject_owner_id, expected_operation_id, expected_graph_id, expected_receipt_id):
+        raise ResultCodecError('wrong_subject')
+    return result
+
+
+def encode_source_refusal_effects_record(record: dict, expected_subject_owner_id: str,
+                                         expected_operation_id: str, expected_graph_id: str,
+                                         expected_receipt_id: str) -> bytes:
+    """Intrinsic encoding only; public physical dispatch stays closed."""
+    _source_refusal_subjects(expected_subject_owner_id, expected_operation_id,
+                             expected_graph_id, expected_receipt_id)
+    result = _source_refusal_effects_record(record)
+    encoded = _canonical(result)
+    if len(encoded) > contract.SOURCE_REFUSAL_EFFECTS_MAX_BYTES:
+        raise ResultCodecError('invalid_encoding')
+    if tuple(result[key] for key in ('subject_owner_id', 'operation_id', 'graph_id', 'receipt_id')) != (
+            expected_subject_owner_id, expected_operation_id, expected_graph_id, expected_receipt_id):
+        raise ResultCodecError('wrong_subject')
+    return encoded
+
+
+# Offline owner-archive grammars. Callers cannot turn these structural checks
+# into issuer authentication by passing a flag or a claimed role.
+def _archive_integer(value, minimum, maximum):
+    if type(value) is not int or not minimum <= value <= maximum:
+        raise ResultCodecError('invalid_value')
+
+
+def _archive_sha256(value):
+    _event_scalar(value, 'sha256')
+
+
+def _archive_uuids(value, fields):
+    for field in fields:
+        _expected_subject(value[field])
+
+
+def _archive_encode(value, maximum_bytes, validator):
+    validated = validator(value)
+    encoded = _canonical(validated)
+    if len(encoded) > maximum_bytes:
+        raise ResultCodecError('invalid_encoding')
+    return encoded
+
+
+def _archive_decode(frame, maximum_bytes, maximum_depth, validator):
+    value = _parse_k07_frame(frame, maximum_bytes, maximum_depth)
+    validated = validator(value)
+    if _canonical(validated) != frame:
+        raise ResultCodecError('invalid_encoding')
+    return validated
+
+
+def _k07_archive_forward_record(value):
+    _event_closed(value, contract.K07_ARCHIVE_FORWARD_FIELDS)
+    if (type(value['schema_version']) is not str
+            or value['schema_version'] != 's43-k07-forward-v1'
+            or type(value['source_channel_id']) is not str
+            or value['source_channel_id'] != 'fixture_source_supervisor'):
+        raise ResultCodecError('invalid_value')
+    _archive_uuids(value, (
+        'case_id', 'source_process_receipt_id', 'source_instance_id',
+        'supervisor_instance_id', 'selected_receipt_id',
+    ))
+    _archive_sha256(value['original_receipt_sha256'])
+    _archive_integer(value['source_message_sequence'], 1,
+                     contract.K07_ARCHIVE_SEQUENCE_MAX)
+    if type(value['source_start_sequence']) is not int or value['source_start_sequence'] != 1:
+        raise ResultCodecError('invalid_value')
+    receipt = {field: value['receipt_' + field]
+               for field in contract.SOURCE_REFUSAL_EFFECTS_FIELDS}
+    receipt = _source_refusal_effects_record(receipt)
+    receipt_frame = _canonical(receipt)
+    if len(receipt_frame) > contract.K07_ARCHIVE_RECEIPT_MAX_BYTES:
+        raise ResultCodecError('invalid_encoding')
+    if (receipt['payload']['mode'] != 'selected_refusal'
+            or receipt['payload']['outcome'] != 'refused'
+            or receipt['issuer_instance_id'] != value['source_instance_id']
+            or receipt['receipt_id'] != value['selected_receipt_id']
+            or value['source_process_receipt_id'] == receipt['receipt_id']
+            or value['supervisor_instance_id'] == value['source_instance_id']
+            or hashlib.sha256(receipt_frame).hexdigest() != value['original_receipt_sha256']):
+        raise ResultCodecError('invalid_result')
+    result = dict(value)
+    result['receipt_payload'] = receipt['payload']
+    return result
+
+
+def encode_k07_archive_forward_payload(record: dict) -> bytes:
+    """Encode closed nonsecret forwarding data; no peer or send proof."""
+    return _archive_encode(record, contract.K07_ARCHIVE_FORWARD_MAX_BYTES,
+                           _k07_archive_forward_record)
+
+
+def decode_k07_archive_forward_payload(frame: bytes) -> dict:
+    return _archive_decode(frame, contract.K07_ARCHIVE_FORWARD_MAX_BYTES,
+                           contract.K07_ARCHIVE_FORWARD_MAX_DEPTH,
+                           _k07_archive_forward_record)
+
+
+def _k07_archive_forward_wire_record(value):
+    _event_closed(value, contract.K07_ARCHIVE_PACKET_FIELDS)
+    if (type(value['schema_version']) is not str
+            or value['schema_version'] != 's43-channel-v1'
+            or type(value['channel_id']) is not str
+            or value['channel_id'] != 'supervisor_driver'
+            or type(value['kind']) is not str
+            or value['kind'] != 'public_evidence_record'):
+        raise ResultCodecError('invalid_value')
+    _expected_subject(value['operation_id'])
+    _archive_integer(value['sequence'], 1, contract.K07_ARCHIVE_SEQUENCE_MAX)
+    payload = _k07_archive_forward_record(value['payload'])
+    if value['operation_id'] != payload['receipt_operation_id']:
+        raise ResultCodecError('wrong_subject')
+    result = dict(value)
+    result['payload'] = payload
+    return result
+
+
+def encode_k07_archive_forward_wire(record: dict) -> bytes:
+    """Intrinsic packet encoding only; no transport or authenticated peer."""
+    return _archive_encode(record, contract.K07_ARCHIVE_PACKET_MAX_BYTES,
+                           _k07_archive_forward_wire_record)
+
+
+def decode_k07_archive_forward_wire(frame: bytes) -> dict:
+    return _archive_decode(frame, contract.K07_ARCHIVE_PACKET_MAX_BYTES,
+                           contract.K07_ARCHIVE_PACKET_MAX_DEPTH,
+                           _k07_archive_forward_wire_record)
+
+
+def _k07_archive_index_record(value):
+    _event_closed(value, contract.K07_ARCHIVE_INDEX_FIELDS)
+    if (type(value['member']) is not str or value['member'] != 'physical.jsonl'
+            or type(value['kind']) is not str or value['kind'] != 'source_refusal_effects'):
+        raise ResultCodecError('invalid_value')
+    _archive_integer(value['ordinal'], 1, contract.K07_ARCHIVE_PHYSICAL_ROWS_MAX)
+    ids = value['expected_ids']
+    if type(ids) is not list or len(ids) != len(contract.K07_ARCHIVE_INDEX_EXPECTED_ID_ORDER):
+        raise ResultCodecError('invalid_shape')
+    for identifier in ids:
+        _expected_subject(identifier)
+    _expected_subject(value['producer_instance_id'])
+    result = dict(value)
+    result['expected_ids'] = list(ids)
+    if len(_canonical(result)) > contract.K07_ARCHIVE_INDEX_MAX_BYTES:
+        raise ResultCodecError('invalid_encoding')
+    return result
+
+
+def encode_k07_archive_index(record: dict) -> bytes:
+    return _canonical(_k07_archive_index_record(record))
+
+
+def decode_k07_archive_index(frame: bytes) -> dict:
+    return _archive_decode(frame, contract.K07_ARCHIVE_INDEX_MAX_BYTES, 2,
+                           _k07_archive_index_record)
+
+
+def _k07_archive_selection_record(value):
+    _event_closed(value, contract.K07_ARCHIVE_SELECTION_FIELDS)
+    if (type(value['schema_version']) is not str
+            or value['schema_version'] != 's43-owner-selection-v1'
+            or type(value['revision']) is not int or value['revision'] != 0
+            or type(value['variant_id']) is not str
+            or value['variant_id'] not in tuple(row[0] for row in contract.K07_SOURCE_INPUT_PAIRS)
+            or type(value['planned_member']) is not str
+            or value['planned_member'] != 'physical.jsonl'
+            or type(value['logical_slot']) is not str
+            or value['logical_slot'] != 'k07_source_decision'
+            or type(value['cutoff_kind']) is not str
+            or value['cutoff_kind'] != 'source_first_possible_effect'
+            or type(value['source_start_sequence']) is not int
+            or value['source_start_sequence'] != 1):
+        raise ResultCodecError('invalid_value')
+    _archive_uuids(value, (
+        'archive_id', 'case_id', 'owner_id', 'session_id', 'clock_epoch_id',
+        'graph_id', 'operation_id', 'source_instance_id', 'selected_receipt_id',
+        'cutoff_reference_id',
+    ))
+    for field in ('runtime_lock_sha256', 'bootstrap_manifest_sha256',
+                  'fd_layout_sha256', 'mount_policy_sha256', 'syscall_policy_sha256'):
+        _archive_sha256(value[field])
+    _archive_integer(value['session_deadline_ns'], 0, 9223372036854775807)
+    return dict(value)
+
+
+def encode_k07_archive_selection(record: dict) -> bytes:
+    return _archive_encode(record, contract.K07_ARCHIVE_SELECTION_MAX_BYTES,
+                           _k07_archive_selection_record)
+
+
+def decode_k07_archive_selection(frame: bytes) -> dict:
+    return _archive_decode(frame, contract.K07_ARCHIVE_SELECTION_MAX_BYTES,
+                           contract.K07_ARCHIVE_METADATA_MAX_DEPTH,
+                           _k07_archive_selection_record)
+
+
+def _k07_archive_ingress_record(value):
+    _event_closed(value, contract.K07_ARCHIVE_INGRESS_FIELDS)
+    if (type(value['schema_version']) is not str
+            or value['schema_version'] != 's43-owner-ingress-v1'
+            or type(value['revision']) is not int or value['revision'] != 1):
+        raise ResultCodecError('invalid_value')
+    _expected_subject(value['archive_id'])
+    _archive_sha256(value['previous_sha256'])
+    _archive_integer(value['forward_channel_sequence'], 1,
+                     contract.K07_ARCHIVE_SEQUENCE_MAX)
+    forward = _k07_archive_forward_record(value['source_forward_payload'])
+    index = _k07_archive_index_record(value['physical_index'])
+    if (tuple(index['expected_ids']) != tuple(
+            forward['receipt_' + field]
+            for field in contract.K07_ARCHIVE_INDEX_EXPECTED_ID_ORDER)
+            or index['producer_instance_id'] != forward['source_instance_id']):
+        raise ResultCodecError('invalid_result')
+    result = dict(value)
+    result['source_forward_payload'] = forward
+    result['physical_index'] = index
+    return result
+
+
+def encode_k07_archive_ingress(record: dict) -> bytes:
+    return _archive_encode(record, contract.K07_ARCHIVE_INGRESS_MAX_BYTES,
+                           _k07_archive_ingress_record)
+
+
+def decode_k07_archive_ingress(frame: bytes) -> dict:
+    return _archive_decode(frame, contract.K07_ARCHIVE_INGRESS_MAX_BYTES,
+                           contract.K07_ARCHIVE_METADATA_MAX_DEPTH,
+                           _k07_archive_ingress_record)
+
+
+def _k07_archive_final_record(value):
+    _event_closed(value, contract.K07_ARCHIVE_FINAL_FIELDS)
+    if (type(value['schema_version']) is not str
+            or value['schema_version'] != 's43-owner-final-v1'
+            or type(value['revision']) is not int or value['revision'] != 2):
+        raise ResultCodecError('invalid_value')
+    _expected_subject(value['archive_id'])
+    for field in ('previous_sha256', 'original_physical_member_sha256',
+                  'owner_index_sha256'):
+        _archive_sha256(value[field])
+    _archive_integer(value['original_physical_member_bytes'], 0,
+                     contract.K07_ARCHIVE_PHYSICAL_BYTES_MAX)
+    _archive_uuids(value, (
+        'cutoff_observation_ref', 'source_coverage_ref', 'worker_effect_ref',
+        'service_effect_ref', 'graph_closure_ref',
+    ))
+    return dict(value)
+
+
+def encode_k07_archive_final(record: dict) -> bytes:
+    return _archive_encode(record, contract.K07_ARCHIVE_FINAL_MAX_BYTES,
+                           _k07_archive_final_record)
+
+
+def decode_k07_archive_final(frame: bytes) -> dict:
+    return _archive_decode(frame, contract.K07_ARCHIVE_FINAL_MAX_BYTES,
+                           contract.K07_ARCHIVE_METADATA_MAX_DEPTH,
+                           _k07_archive_final_record)
