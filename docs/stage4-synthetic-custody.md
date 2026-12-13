@@ -1069,6 +1069,58 @@ layout and path-guard proposals also remain separately unapplied; this phase
 boundary grants none of their permissions. Current production/native/staging
 execution and S4.3 acceptance remain disabled.
 
+## Proposed ordinary K07 inert bootstrap correction — not operative
+
+The owner approved the bounded-bootstrap **design direction** on 2026-12-13;
+independent security review passed only a non-operative K07 proposal. The strict
+inherited-FD rule above still applies. An eventual ordinary K07 exception would
+acknowledge that a direct PID1 child briefly copies PID1's unrelated endpoints
+and pidfds at birth. It would allow those copies only inside a fixed native
+pre-role stub that scrubs them before any role code. This changes the at-birth
+guarantee; the unchanged ready-state role caps do not erase that change. It does
+not apply to K04, recovery, optional display/probe or S4.4.
+
+The proposed graph retains direct PID1 parentage and birth pidfds, with no extra
+process. One fixed bootstrap-only seqpacket pair per child permits UID mapping,
+installation and inert-entry synchronization; it closes before the next child
+is created. The child first closes every unrelated inherited FD, including
+PID1's end of that pair, retaining only declared role endpoints and named setup
+handles. After installing the fixed UID, mount, capability, no-new-privileges,
+resource and syscall policy, it closes every setup handle before its fixed image
+runs. No Python callback or inherited signal handler can run before the first
+scrub. PID1 verifies same-child inert entry and endpoint closure before another
+clone. A staged guard waits on its private pipe; the worker may hold the writer
+but must remain effect-free until authenticated START. Any premature traffic,
+unknown FD, failed install or uncertain observation aborts and reaps the graph.
+
+The existing K07 pre-exec manifest is circular: it requires an actual runtime
+lock before the child identities and installed facts needed for that lock exist.
+The proposed correction uses one immutable, authority-free inert plan before
+birth, then measures the fixed inert images and finalizes the actual RuntimeLock.
+Driver seals a separate original prelock checkpoint, creates the existing
+revision-0 selection, and retains its durable acknowledgment before ordinary
+case proposal or START. A K07-only final manifest v2 would bind both the inert
+plan and prelock checkpoint. Roles would reconstruct and check that manifest
+from their immutable plan and authenticated final START; this replaces the prior
+role-local final pre-exec preimage and increases reliance on the original
+PID1/driver evidence chain. A hash alone never proves installation. The cold
+verifier must receive the plan, checkpoint and manifest bytes and resolve
+original process, confinement and descriptor observations. Historical v1
+fixtures and accepted evidence remain unchanged.
+
+The fixed ordinary K07 spawn order proposed for measurement is guard, broker,
+source, worker, reviewer, connector, owned service. Its modeled inherited-FD
+counts are 10, 17, 17, 19, 17, 18 and 19 before proc/namespace references,
+installer handles and transient opens; these are **not** measured limits or
+launch permission. The 204-FD global ceiling, per-role ready ceilings, process/
+task totals and original deadlines remain unchanged from the first setup step.
+An exact per-role startup union, packet/record grammar and cost, failure-retention
+path, native image/policy pins, physical denial witnesses and independent review
+are required before any operative exception or code scope. `execution_lock`
+remains null; implementation, staging, native cases, credential release, S4.3
+acceptance and S4.4 authorization remain disabled. The separate pending entry
+in the gates inventory records this direction without changing a gate.
+
 ## Design checkpoint: bootstrap, evidence and implementation map
 
 The inventory now contains `bootstrap_contract`, `runtime_policy_contract`,
