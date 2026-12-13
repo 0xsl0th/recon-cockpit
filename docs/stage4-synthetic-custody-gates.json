@@ -11259,6 +11259,23 @@
       "implementation_authorized": false,
       "execution_authorized": false,
       "historical_evidence_and_acceptance_unchanged": true
+    },
+    "later_source_birth_pidfd_handoff_amendment": {
+      "status": "independent_narrow_scope_review_passed_native_and_acceptance_locked",
+      "modified_paths": [
+        "recon_cockpit_synthetic/supervisor.py",
+        "tests/test_secure_synthetic_custody_supervisor.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "boundary": "Launcher-supplied direct-child pidfd custody and one-time handoff to the existing source monitor; no launcher, process receipt, READY, credential, store or network effect.",
+      "remaining_proof": "The future fixed launcher must prove clone-time pidfd origin, role image/confinement, exact FD and resource schedule, original cleanup and execution lock. Inert pidfd_open tests prove only handoff behavior.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/supervisor.py": "173d5738c92588e6e5cc4a92967b2c1816eeeb700554f3724217fddd0acda371",
+        "tests/test_secure_synthetic_custody_supervisor.py": "6c1b9f9aef9c9af15b2370fd4c7aa1d82646d4056b883de87f77442c4faf8fd0"
+      }
     }
   },
   "stage4_acceptance": false,
