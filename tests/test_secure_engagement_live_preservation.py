@@ -731,8 +731,8 @@ def test_exact_accepted_source_and_change_allowlist():
     environment_proposal = 'docs/professional-v1-release-environment.md'
     reviewed_documents = {
         environment_proposal: '020fd3c5323dad959acdece5d2a93c65004a8aaefbf414e5c2cc9341017909de',
-        'docs/stage4-synthetic-custody.md': 'cd168e352cc1542b8b8a30df03e13f43b0bf9783fbe96dd4bba7bfc5619e3100',
-        'docs/stage4-synthetic-custody-gates.json': 'de649171eabd3961d951811f44ab99848030ca8a0b992912eede556818816afd',
+        'docs/stage4-synthetic-custody.md': '024f16d4a36d6a0a6800bf5b95141ad08751b6e76f98ed086889c06762890e89',
+        'docs/stage4-synthetic-custody-gates.json': '6c256a8a993f50bb9910231a7bf89824d11f9f4b0d85e7391d00068535f2aece',
         'docs/stage4-synthetic-decision-ingress.md': 'dcfb977b47dcc4378af9ce8dd1989341437f078636f0ea9b326d14c7c9312484',
         'docs/stage4-synthetic-authority-store.md': 'f4a015a094b67bab009f49b99e4f57383d0268b67360c2ae39b5906e9f5f99bd',
         'docs/stage4-synthetic-integrated-runtime.md': '7c57f044d7c546337c420ab9db93f1bdd1272ad3991d778df9209d195e3f1f69',
@@ -1156,6 +1156,50 @@ def test_exact_accepted_source_and_change_allowlist():
                 assert node.level == 0 and all(alias.name != '*' for alias in node.names)
                 imports.add(node.module)
         assert imports == monitor_imports[name], name
+    response_scope = gates['source_scope']['later_response_boundary']
+    assert response_scope['status'] == (
+        'independent_narrow_scope_review_passed_native_and_acceptance_locked')
+    assert response_scope['new_paths'] == [
+        'recon_cockpit_synthetic/http.py',
+        'tests/test_secure_synthetic_http.py',
+    ]
+    assert response_scope['modified_paths'] == [
+        'docs/stage4-synthetic-custody.md',
+        'docs/stage4-synthetic-custody-gates.json',
+        'tests/test_secure_engagement_live_preservation.py',
+    ]
+    assert response_scope['implementation_authorized_for_this_slice_only'] is True
+    assert response_scope['native_execution_and_acceptance_unchanged'] is True
+    assert response_scope['previous_sha256'] == {
+        'docs/stage4-synthetic-custody.md': 'cd168e352cc1542b8b8a30df03e13f43b0bf9783fbe96dd4bba7bfc5619e3100',
+        'docs/stage4-synthetic-custody-gates.json': 'de649171eabd3961d951811f44ab99848030ca8a0b992912eede556818816afd',
+    }
+    response_files = {
+        'recon_cockpit_synthetic/http.py': 'ba6f58abf12230bc3d7e3b3e09fb8bb1443cc8e5b3bf080076f62a66575cd5bc',
+        'tests/test_secure_synthetic_http.py': 'fb46dec0f820d5612eada8b99080fad73918d0e8444b26fa1e230e31e186d847',
+    }
+    response_imports = {
+        'recon_cockpit_synthetic/http.py': {'typing'},
+        'tests/test_secure_synthetic_http.py': {
+            'base64', 'pytest', 'recon_cockpit_synthetic.http',
+        },
+    }
+    for name, expected_sha256 in response_files.items():
+        path = ROOT / name
+        mode = path.lstat().st_mode
+        assert stat.S_ISREG(mode) and not mode & 0o111
+        raw = path.read_bytes()
+        assert hashlib.sha256(raw).hexdigest() == expected_sha256, name
+        imports = set()
+        for node in ast.walk(ast.parse(raw)):
+            if isinstance(node, ast.Import):
+                imports.update(alias.name for alias in node.names)
+            elif isinstance(node, ast.ImportFrom):
+                assert node.level == 0 and all(alias.name != '*' for alias in node.names)
+                imports.add(node.module)
+            elif isinstance(node, ast.Name):
+                assert node.id not in forbidden, (name, node.id)
+        assert imports == response_imports[name], name
     tracked = set(subprocess.check_output(['git', 'ls-files', '-z'], cwd=ROOT).decode().rstrip('\0').split('\0'))
     desktop_files = {
         "tests/desktop_engagement_preservation.py": "a67f03f78bca6932bd8474f105c9e0075bcf20547cfcdb011e2d67e7c8ea78f7",
@@ -1188,7 +1232,7 @@ def test_exact_accepted_source_and_change_allowlist():
         blob = hashlib.sha1(b"blob " + str(len(raw)).encode("ascii") + b"\0" + raw).hexdigest()
         assert subprocess.check_output(["git", "ls-files", "--stage", "-z", "--", name], cwd=ROOT) == (
             f"100644 {blob} 0\t{name}\0".encode())
-    assert tracked <= {row['path'] for row in baseline} | _new_paths() | sync_additions | reviewed_documents.keys() | s43_codec_files.keys() | s43_authority_files.keys() | s43_k07_files.keys() | s43_archive_files.keys() | public_copy_files.keys() | integrated_files.keys() | monitor_files.keys() | bootstrap_files.keys() | desktop_files.keys() | disposition_files.keys() | finding_report_files.keys()
+    assert tracked <= {row['path'] for row in baseline} | _new_paths() | sync_additions | reviewed_documents.keys() | s43_codec_files.keys() | s43_authority_files.keys() | s43_k07_files.keys() | s43_archive_files.keys() | public_copy_files.keys() | integrated_files.keys() | monitor_files.keys() | bootstrap_files.keys() | response_files.keys() | desktop_files.keys() | disposition_files.keys() | finding_report_files.keys()
     assert all((ROOT / name).is_file() for name in _new_paths())
 
 
