@@ -108,10 +108,17 @@ The only successful body values are the exact canonical ASCII JSON encodings of
 `{"public_service_identifier":"recon-owned-status-v1","status":"ready"}`
 and the same object with `status:"degraded"`. Arbitrary service identifiers,
 strings, extra keys, duplicate keys, alternate encodings or trailing values are
-not accepted. A valid response has one HTTP/1.1 200 status line and exactly
-Content-Type `application/json`, canonical decimal Content-Length and Connection
-`close`; no other or repeated header is allowed. HTTP 401/403 is classified as
-authentication/authorization refusal only with the pinned empty-body framing.
+not accepted. In this closed owned-fixture profile, a valid 200 response starts
+with exact `HTTP/1.1 200 OK\r\n`, then exactly the following header bytes in
+this order and case: `Content-Type: application/json\r\n`,
+`Content-Length: N\r\n` and `Connection: close\r\n\r\n`. `N` is canonical
+decimal and equals the exact body byte length. The header budget includes the
+status line and terminating CRLFCRLF. HTTP 401 is exactly
+`HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`;
+HTTP 403 substitutes `403 Forbidden` in that same exact frame. Neither refusal
+frame has Content-Type or body. No other order, case, spacing, header, status
+line or repeated header is allowed. These exact empty-body frames classify as
+authentication/authorization refusal only after an actual owned exchange.
 Error bodies, unknown statuses/headers and response-directed work are unsupported
 or invalid, never echoed. A complete accepted exchange also requires the pinned
 TLS closure observation; partial framing or a missing closure is not success.

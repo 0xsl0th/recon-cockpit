@@ -4598,7 +4598,7 @@
     }
   ],
   "contract": "docs/stage4-synthetic-custody.md",
-  "contract_sha256": "cd168e352cc1542b8b8a30df03e13f43b0bf9783fbe96dd4bba7bfc5619e3100",
+  "contract_sha256": "024f16d4a36d6a0a6800bf5b95141ad08751b6e76f98ed086889c06762890e89",
   "counting_rules": [
     "Canonical19 obligations remain unchanged; planned variants/node IDs are not executions.",
     "K01 terminal and A01 reference one physical outcome; do not execute or count it twice.",
@@ -11327,6 +11327,26 @@
       "previous_sha256": {
         "recon_cockpit_synthetic/inspect.py": "939e30976195d4edee6e7a48232cad57fdf2318702089b8ebad2699fcb48936a",
         "docs/stage4-synthetic-custody-gates.json": "ae681345f2787c09b6fbe330d087be91dcb2433eddf4203d3d540ac45ec37bc0"
+      }
+    },
+    "later_response_boundary": {
+      "status": "independent_narrow_scope_review_passed_native_and_acceptance_locked",
+      "new_paths": [
+        "recon_cockpit_synthetic/http.py",
+        "tests/test_secure_synthetic_http.py"
+      ],
+      "modified_paths": [
+        "docs/stage4-synthetic-custody.md",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "boundary": "Private bounded strict classification of already-collected owned-profile synthetic response bytes and caller-supplied closure observation only. No exchange, authenticated TLS closure, credential, public result, native case or acceptance credit.",
+      "remaining_proof": "The future worker and guard must prove the original authorized exchange, actual TLS closure, release, provenance, durable bounded evidence and every original A07 and K05 native variant before formal case acceptance.",
+      "previous_sha256": {
+        "docs/stage4-synthetic-custody.md": "cd168e352cc1542b8b8a30df03e13f43b0bf9783fbe96dd4bba7bfc5619e3100",
+        "docs/stage4-synthetic-custody-gates.json": "de649171eabd3961d951811f44ab99848030ca8a0b992912eede556818816afd"
       }
     }
   },
