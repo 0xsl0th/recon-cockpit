@@ -9,6 +9,7 @@ from dataclasses import dataclass
 import os
 import select
 import signal
+import stat
 import time
 import uuid
 
@@ -51,6 +52,41 @@ class SourceExitFacts:
     observed_monotonic_ns: int
 
 
+@dataclass(frozen=True)
+class SourceInertFdExpectation:
+    """PID1-pinned kernel object identity for one fixed source FD slot."""
+
+    device: int
+    inode: int
+    rdev: int
+
+
+@dataclass(frozen=True)
+class SourceInertDescriptor:
+    """One metadata-only, point-in-time child descriptor observation."""
+
+    fd_number: int
+    object_kind: str
+    device: int
+    inode: int
+    rdev: int
+    access_mode: int
+    close_on_exec: bool
+    mount_id: int
+    status_flags: int
+    scm_fds: int
+
+
+@dataclass(frozen=True)
+class SourceInertFdFacts:
+    """Same-pidfd source snapshot, never an accepted physical receipt."""
+
+    pid: int
+    start_ticks: int
+    observed_monotonic_ns: int
+    descriptors: tuple[SourceInertDescriptor, ...]
+
+
 def _status_field(lines: list[bytes], name: bytes) -> list[bytes]:
     matches = [line.split() for line in lines if line.startswith(name + b':')]
     if len(matches) != 1 or matches[0][0] != name + b':':
@@ -66,6 +102,73 @@ def _status_integer(parts: list[bytes], maximum: int) -> int:
     if not 0 <= value <= maximum:
         raise SupervisorRefusal()
     return value
+
+
+def _inert_fdinfo(pid: int, fd: int, socket_slot: bool) -> tuple[int, int, int]:
+    """Read bounded kernel metadata, never the target descriptor or contents."""
+    with open(f'/proc/{pid}/fdinfo/{fd}', 'rb') as stream:
+        raw = stream.read(1025)
+    if len(raw) > 1024 or not raw.endswith(b'\n'):
+        raise SupervisorRefusal()
+    expected = {b'pos', b'flags', b'mnt_id', b'ino'}
+    if socket_slot:
+        expected.add(b'scm_fds')
+    fields = {}
+    for line in raw.splitlines():
+        name, marker, value = line.partition(b':')
+        if not marker or name not in expected or name in fields:
+            raise SupervisorRefusal()
+        value = value.strip()
+        if not 1 <= len(value) <= 20 or not value.isascii():
+            raise SupervisorRefusal()
+        fields[name] = value
+    if fields.keys() != expected:
+        raise SupervisorRefusal()
+    if (not fields[b'flags'].translate(None, b'01234567') == b''
+            or not fields[b'pos'].isdigit()):
+        raise SupervisorRefusal()
+    flags = int(fields[b'flags'], 8)
+    mount_id = _status_integer([fields[b'mnt_id']], 9223372036854775807)
+    inode = _status_integer([fields[b'ino']], 18446744073709551615)
+    if (_status_integer([fields[b'pos']], 9223372036854775807) != 0
+            or not 0 < flags <= 4294967295 or mount_id < 1 or inode < 1
+            or (hasattr(os, 'O_PATH') and flags & os.O_PATH)):
+        raise SupervisorRefusal()
+    if socket_slot and _status_integer([fields[b'scm_fds']], 6) != 0:
+        raise SupervisorRefusal()
+    return flags, mount_id, inode
+
+
+def _source_inert_fd_pass(pid: int) -> tuple[SourceInertDescriptor, ...]:
+    """Enumerate only the six fixed pre-secret source slots, then close scan FD."""
+    names = []
+    with os.scandir(f'/proc/{pid}/fd') as entries:
+        for entry in entries:
+            names.append(entry.name)
+            if len(names) > 6:
+                raise SupervisorRefusal()
+    if set(names) != {'0', '1', '2', '3', '4', '5'} or len(names) != 6:
+        raise SupervisorRefusal()
+    descriptors = []
+    for fd in range(6):
+        socket_slot = fd >= 3
+        flags, mount_id, info_inode = _inert_fdinfo(pid, fd, socket_slot)
+        metadata = os.stat(f'/proc/{pid}/fd/{fd}')
+        if (metadata.st_ino != info_inode
+                or (socket_slot and not stat.S_ISSOCK(metadata.st_mode))
+                or (not socket_slot and (not stat.S_ISCHR(metadata.st_mode)
+                                         or metadata.st_rdev != os.makedev(1, 3)))):
+            raise SupervisorRefusal()
+        access = flags & os.O_ACCMODE
+        if (access != (os.O_RDWR if socket_slot else
+                       os.O_RDONLY if fd == 0 else os.O_WRONLY)
+                or not flags & os.O_CLOEXEC):
+            raise SupervisorRefusal()
+        descriptors.append(SourceInertDescriptor(
+            fd, 'channel_socket' if socket_slot else 'null_sink',
+            metadata.st_dev, metadata.st_ino, metadata.st_rdev,
+            access, True, mount_id, flags, 0))
+    return tuple(descriptors)
 
 
 def _boot_id() -> str:
@@ -326,6 +429,66 @@ class SourceChildMonitor:
                 pinned.gid, pinned.namespaces, coordinates[-1], True,
                 caps[0].decode('ascii'), tasks, observed_ns)
         except (OSError, linux.PeerRefusal, SupervisorRefusal):
+            self._state = 'failed'
+            raise SupervisorRefusal() from None
+
+    def observe_inert_source_fds(
+            self, expected_objects: tuple[SourceInertFdExpectation, ...], *,
+            deadline_ns: int) -> SourceInertFdFacts:
+        """Compare six quiescent pre-secret source slots using held-pidfd metadata.
+
+        This is a bounded point-in-time observation, not an at-clone proof,
+        authenticated peer check, physical receipt, or process observation for
+        successful reaping. The caller must establish the inert barrier and
+        derive object identities from original PID1-created resources.
+        """
+        if self._state != 'live':
+            raise SupervisorRefusal()
+        try:
+            pinned = self._require_owned()
+            if (type(expected_objects) is not tuple or len(expected_objects) != 6
+                    or type(deadline_ns) is not int
+                    or not 0 < deadline_ns <= 9223372036854775807
+                    or time.monotonic_ns() >= deadline_ns):
+                raise SupervisorRefusal()
+            for fd, expected in enumerate(expected_objects):
+                if type(expected) is not SourceInertFdExpectation:
+                    raise SupervisorRefusal()
+                if (any(type(value) is not int or not 0 <= value <= 18446744073709551615
+                        for value in (expected.device, expected.inode, expected.rdev))
+                        or expected.device < 1 or expected.inode < 1
+                        or expected.rdev != (0 if fd >= 3 else os.makedev(1, 3))):
+                    raise SupervisorRefusal()
+            if len({(expected.device, expected.inode)
+                    for expected in expected_objects[3:]}) != 3:
+                raise SupervisorRefusal()
+            if pinned.parent_pid != self._owner_pid:
+                raise SupervisorRefusal()
+            _check_pidfd_subject(pinned.pidfd, pinned.pid)
+            _require_live_waitable_child(pinned.pidfd)
+            linux.check_process(pinned)
+            boot_id = _boot_id()
+            first = _source_inert_fd_pass(pinned.pid)
+            if time.monotonic_ns() >= deadline_ns:
+                raise SupervisorRefusal()
+            linux.check_process(pinned)
+            _require_live_waitable_child(pinned.pidfd)
+            second = _source_inert_fd_pass(pinned.pid)
+            observed_ns = time.monotonic_ns()
+            if observed_ns >= deadline_ns or first != second:
+                raise SupervisorRefusal()
+            for actual, expected in zip(second, expected_objects):
+                if ((actual.device, actual.inode, actual.rdev)
+                        != (expected.device, expected.inode, expected.rdev)):
+                    raise SupervisorRefusal()
+            _check_pidfd_subject(pinned.pidfd, pinned.pid)
+            _require_live_waitable_child(pinned.pidfd)
+            linux.check_process(pinned)
+            if _boot_id() != boot_id or time.monotonic_ns() >= deadline_ns:
+                raise SupervisorRefusal()
+            return SourceInertFdFacts(pinned.pid, pinned.start_ticks,
+                                      observed_ns, second)
+        except (OSError, ValueError, linux.PeerRefusal, SupervisorRefusal):
             self._state = 'failed'
             raise SupervisorRefusal() from None
 

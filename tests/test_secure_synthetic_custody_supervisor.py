@@ -1,8 +1,10 @@
 """Local inert-child checks for the original supervisor process monitor."""
 
+import array
 import os
 import select
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -48,6 +50,45 @@ sys.stdin.buffer.read(1)
 '''
 
 
+_INERT_FD_CHILD = '''\
+import fcntl
+import os
+import sys
+
+# Popen passes three original endpoints. Move them before assigning fixed slots
+# so an original endpoint in slot 3, 4, or 5 cannot be overwritten early.
+originals = tuple(map(int, sys.argv[2:5]))
+staged = tuple(fcntl.fcntl(fd, fcntl.F_DUPFD_CLOEXEC, 16) for fd in originals)
+for fd in originals:
+    os.close(fd)
+for slot, fd in zip((3, 4, 5), staged):
+    os.dup2(fd, slot)
+for fd in staged:
+    os.close(fd)
+
+# Popen's DEVNULL may open all three stdio slots O_RDWR. Give each fixed slot
+# the access mode required by the pre-secret source contract instead.
+for slot, access in ((0, os.O_RDONLY), (1, os.O_WRONLY), (2, os.O_WRONLY)):
+    replacement = os.open('/dev/null', access | os.O_CLOEXEC)
+    os.dup2(replacement, slot)
+    os.close(replacement)
+
+if sys.argv[1] == 'wrong_object':
+    os.dup2(0, 4)  # Exact slot set, but the broker endpoint is a null device.
+if sys.argv[1] == 'extra_fd':
+    extra = os.open('/dev/null', os.O_RDONLY | os.O_CLOEXEC)
+for fd in range(6):
+    os.set_inheritable(fd, False)
+
+os.write(3, b'R')  # The parent holds its endpoint and keeps this child blocked.
+os.read(3, 1)
+if sys.argv[1] == 'change_between_passes':
+    os.dup2(3, 4)
+    os.write(3, b'C')
+    os.read(3, 1)
+'''
+
+
 def _child(mode='normal'):
     process = subprocess.Popen(
         [sys.executable, '-c', _CHILD, mode], stdin=subprocess.PIPE,
@@ -62,6 +103,47 @@ def _birth_child():
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, close_fds=True)
     assert process.stdout.read(1) == b'B'
     return process
+
+
+def _inert_fd_child(mode='exact'):
+    """Own all original objects; pin expectations before starting the child."""
+    peers = []
+    child_ends = []
+    process = None
+    try:
+        for _ in range(3):
+            peer, child_end = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+            peer.settimeout(3)
+            peers.append(peer)
+            child_ends.append(child_end)
+        null = os.stat('/dev/null')
+        identities = [null] * 3 + [os.fstat(end.fileno()) for end in child_ends]
+        expected = tuple(supervisor.SourceInertFdExpectation(
+            item.st_dev, item.st_ino, item.st_rdev) for item in identities)
+        process = subprocess.Popen(
+            [sys.executable, '-c', _INERT_FD_CHILD, mode,
+             *(str(end.fileno()) for end in child_ends)],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            pass_fds=tuple(end.fileno() for end in child_ends))
+        for end in child_ends:
+            end.close()
+        child_ends.clear()
+        assert peers[0].recv(1) == b'R'
+        return process, peers, expected
+    except BaseException:
+        if process is not None:
+            process.kill()
+            process.wait(timeout=3)
+        for item in child_ends + peers:
+            item.close()
+        raise
+
+
+def _cleanup_inert_fd_child(process, peers, monitor):
+    _cleanup(process, monitor)
+    for peer in peers:
+        peer.close()
 
 
 def _deadline():
@@ -335,3 +417,133 @@ def test_failed_birth_handoff_still_kills_and_reaps_with_valid_deadline():
             os.waitpid(process.pid, os.WNOHANG)
     finally:
         _cleanup_birth(process, pin, None)
+
+
+def test_inert_source_fd_observation_matches_pinned_objects_but_cannot_reap_success():
+    process, peers, expected = _inert_fd_child()
+    monitor = None
+    try:
+        monitor = supervisor.SourceChildMonitor(process.pid)
+        facts = monitor.observe_inert_source_fds(expected, deadline_ns=_deadline())
+        assert facts.pid == process.pid and facts.start_ticks > 0
+        assert 0 < facts.observed_monotonic_ns < time.monotonic_ns()
+        assert tuple(item.fd_number for item in facts.descriptors) == tuple(range(6))
+        assert tuple(item.object_kind for item in facts.descriptors) == (
+            'null_sink', 'null_sink', 'null_sink',
+            'channel_socket', 'channel_socket', 'channel_socket')
+        assert tuple(item.access_mode for item in facts.descriptors) == (
+            os.O_RDONLY, os.O_WRONLY, os.O_WRONLY,
+            os.O_RDWR, os.O_RDWR, os.O_RDWR)
+        assert all(item.close_on_exec and item.mount_id > 0
+                   for item in facts.descriptors)
+        assert all(item.scm_fds == 0 for item in facts.descriptors[3:])
+        assert tuple((item.device, item.inode, item.rdev)
+                     for item in facts.descriptors) == tuple(
+                         (item.device, item.inode, item.rdev) for item in expected)
+        assert monitor.state == 'live' and monitor._observed is False
+        with pytest.raises(supervisor.SupervisorRefusal, match='^supervisor_refused$'):
+            monitor.reap_success(deadline_ns=_deadline())
+        assert monitor.state == 'failed'
+        monitor.abort(deadline_ns=_deadline())
+        process.returncode = -signal.SIGKILL
+        assert monitor.state == 'reaped'
+        with pytest.raises(ChildProcessError):
+            os.waitpid(process.pid, os.WNOHANG)
+    finally:
+        _cleanup_inert_fd_child(process, peers, monitor)
+
+
+@pytest.mark.parametrize('mode', ['extra_fd', 'wrong_object'])
+def test_inert_source_fd_observation_refuses_unexpected_slot_or_object_and_reaps(mode):
+    process, peers, expected = _inert_fd_child(mode)
+    monitor = None
+    try:
+        monitor = supervisor.SourceChildMonitor(process.pid)
+        with pytest.raises(supervisor.SupervisorRefusal, match='^supervisor_refused$'):
+            monitor.observe_inert_source_fds(expected, deadline_ns=_deadline())
+        assert monitor.state == 'failed' and monitor._observed is False
+        monitor.abort(deadline_ns=_deadline())
+        process.returncode = -signal.SIGKILL
+        assert monitor.state == 'reaped'
+        with pytest.raises(ChildProcessError):
+            os.waitpid(process.pid, os.WNOHANG)
+    finally:
+        _cleanup_inert_fd_child(process, peers, monitor)
+
+
+def test_inert_source_fd_observation_refuses_queued_rights_and_reaps():
+    process, peers, expected = _inert_fd_child()
+    monitor = None
+    owned_fd = os.open('/dev/null', os.O_RDONLY | os.O_CLOEXEC)
+    try:
+        peers[1].sendmsg([b'Q'], [
+            (socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array('i', [owned_fd]))])
+        with open(f'/proc/{process.pid}/fdinfo/4', 'rb') as stream:
+            assert b'scm_fds: 1\n' in stream.read()
+        monitor = supervisor.SourceChildMonitor(process.pid)
+        with pytest.raises(supervisor.SupervisorRefusal, match='^supervisor_refused$'):
+            monitor.observe_inert_source_fds(expected, deadline_ns=_deadline())
+        assert monitor.state == 'failed' and monitor._observed is False
+        monitor.abort(deadline_ns=_deadline())
+        process.returncode = -signal.SIGKILL
+        assert monitor.state == 'reaped'
+        with pytest.raises(ChildProcessError):
+            os.waitpid(process.pid, os.WNOHANG)
+    finally:
+        os.close(owned_fd)
+        _cleanup_inert_fd_child(process, peers, monitor)
+
+
+def test_inert_source_fd_observation_refuses_change_between_passes_and_reaps(monkeypatch):
+    process, peers, expected = _inert_fd_child('change_between_passes')
+    monitor = None
+    original_pass = supervisor._source_inert_fd_pass
+    passes = 0
+
+    def change_after_first_pass(pid):
+        nonlocal passes
+        passes += 1
+        result = original_pass(pid)
+        if passes == 1:
+            os.write(peers[0].fileno(), b'C')
+            assert peers[0].recv(1) == b'C'
+        return result
+
+    try:
+        monitor = supervisor.SourceChildMonitor(process.pid)
+        monkeypatch.setattr(supervisor, '_source_inert_fd_pass', change_after_first_pass)
+        with pytest.raises(supervisor.SupervisorRefusal, match='^supervisor_refused$'):
+            monitor.observe_inert_source_fds(expected, deadline_ns=_deadline())
+        assert passes == 2 and monitor.state == 'failed' and monitor._observed is False
+        monitor.abort(deadline_ns=_deadline())
+        process.returncode = -signal.SIGKILL
+        assert monitor.state == 'reaped'
+        with pytest.raises(ChildProcessError):
+            os.waitpid(process.pid, os.WNOHANG)
+    finally:
+        _cleanup_inert_fd_child(process, peers, monitor)
+
+
+def test_inert_source_fd_observation_refuses_inaccessible_metadata_and_reaps(monkeypatch):
+    process, peers, expected = _inert_fd_child()
+    monitor = None
+    real_open = open
+
+    def refuse_one_fdinfo(path, *args, **kwargs):
+        if path == f'/proc/{process.pid}/fdinfo/4':
+            raise PermissionError('inert test denial')
+        return real_open(path, *args, **kwargs)
+
+    try:
+        monitor = supervisor.SourceChildMonitor(process.pid)
+        monkeypatch.setattr(supervisor, 'open', refuse_one_fdinfo, raising=False)
+        with pytest.raises(supervisor.SupervisorRefusal, match='^supervisor_refused$'):
+            monitor.observe_inert_source_fds(expected, deadline_ns=_deadline())
+        assert monitor.state == 'failed' and monitor._observed is False
+        monitor.abort(deadline_ns=_deadline())
+        process.returncode = -signal.SIGKILL
+        assert monitor.state == 'reaped'
+        with pytest.raises(ChildProcessError):
+            os.waitpid(process.pid, os.WNOHANG)
+    finally:
+        _cleanup_inert_fd_child(process, peers, monitor)
