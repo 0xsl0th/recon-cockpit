@@ -11309,6 +11309,25 @@
         "recon_cockpit_synthetic/supervisor.py": "88bb1cfd59df50679666a8a16552ff4388f633f5c8e59efdb669b36cd0513de3",
         "tests/test_secure_synthetic_custody_supervisor.py": "6b2d6b3a37c67b86c1b44b59209c9665093f08c8c9cc1ce7554eb5ae2b6b0113"
       }
+    },
+    "later_v04_public_copy_file_consistency": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/inspect.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [
+        "tests/test_secure_synthetic_public_copy_inspect.py"
+      ],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "boundary": "Owned inherited-parent-FD offline nine-member copy file consistency only: exact nofollow private root and regular single-link members, bounded held-descriptor double reads, path/descriptor identity, exact intrinsic canonical manifest/context/result and trusted-position JSONL grammar and hash/size/count checks. CLI prints only fixed status; no valid original reader receipt, authority, credential, native execution or case credit.",
+      "remaining_proof": "The inert synthetic fixture has no physical history. Formal S4-V04 still needs qualifying original immutable public bundles and original Python/CLI reader receipts, all nine owned-copy mutations with retained before/after metadata and bounded no-echo outcomes through both original interfaces, including deterministic CLI race evidence, plus independent acceptance review. Nonempty JSONL requires external trusted expectations and all typed crosslinks, ordering, provenance and semantic proof remain gated.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/inspect.py": "939e30976195d4edee6e7a48232cad57fdf2318702089b8ebad2699fcb48936a",
+        "docs/stage4-synthetic-custody-gates.json": "ae681345f2787c09b6fbe330d087be91dcb2433eddf4203d3d540ac45ec37bc0"
+      }
     }
   },
   "stage4_acceptance": false,

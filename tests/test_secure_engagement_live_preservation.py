@@ -732,7 +732,7 @@ def test_exact_accepted_source_and_change_allowlist():
     reviewed_documents = {
         environment_proposal: '020fd3c5323dad959acdece5d2a93c65004a8aaefbf414e5c2cc9341017909de',
         'docs/stage4-synthetic-custody.md': 'cd168e352cc1542b8b8a30df03e13f43b0bf9783fbe96dd4bba7bfc5619e3100',
-        'docs/stage4-synthetic-custody-gates.json': 'ae681345f2787c09b6fbe330d087be91dcb2433eddf4203d3d540ac45ec37bc0',
+        'docs/stage4-synthetic-custody-gates.json': 'de649171eabd3961d951811f44ab99848030ca8a0b992912eede556818816afd',
         'docs/stage4-synthetic-decision-ingress.md': 'dcfb977b47dcc4378af9ce8dd1989341437f078636f0ea9b326d14c7c9312484',
         'docs/stage4-synthetic-authority-store.md': 'f4a015a094b67bab009f49b99e4f57383d0268b67360c2ae39b5906e9f5f99bd',
         'docs/stage4-synthetic-integrated-runtime.md': '7c57f044d7c546337c420ab9db93f1bdd1272ad3991d778df9209d195e3f1f69',
@@ -904,7 +904,7 @@ def test_exact_accepted_source_and_change_allowlist():
     assert archive_amendment['execution_and_acceptance_unchanged'] is True
     s43_archive_files = {
         'recon_cockpit_synthetic/evidence.py': 'e8a4d7365c057d3090157f54a3335cf531ee11676966f99d009a76317dc2708f',
-        'recon_cockpit_synthetic/inspect.py': '939e30976195d4edee6e7a48232cad57fdf2318702089b8ebad2699fcb48936a',
+        'recon_cockpit_synthetic/inspect.py': '2854d2f0f3ef8f8f01f1fbbac50c3329189df56cc3d3e1e5988c9421f72ea843',
         'tests/test_secure_synthetic_custody_archive.py': '6e6bfee589be28d41eecac212cf36a14a57fa65ad418c37cbad2eaae0030c5d2',
     }
     s43_archive_imports = {
@@ -913,8 +913,9 @@ def test_exact_accepted_source_and_change_allowlist():
             'recon_cockpit_synthetic.contract', 'stat',
         },
         'recon_cockpit_synthetic/inspect.py': {
-            'dataclasses', 'hashlib', 'recon_cockpit_synthetic.codec',
+            'dataclasses', 'hashlib', 'os', 'recon_cockpit_synthetic.codec',
             'recon_cockpit_synthetic.contract', 'recon_cockpit_synthetic.evidence',
+            'stat', 'sys', 'time',
         },
         'tests/test_secure_synthetic_custody_archive.py': {
             'hashlib', 'json', 'os', 'pytest', 'recon_cockpit_synthetic', 'sys',
@@ -934,6 +935,42 @@ def test_exact_accepted_source_and_change_allowlist():
                 assert node.level == 0 and all(alias.name != '*' for alias in node.names)
                 imports.add(node.module)
         assert imports == s43_archive_imports[name], name
+    public_copy_scope = gates['source_scope']['later_v04_public_copy_file_consistency']
+    assert public_copy_scope['status'] == 'independent_narrow_scope_review_passed_offline_only'
+    assert public_copy_scope['modified_paths'] == [
+        'recon_cockpit_synthetic/inspect.py',
+        'docs/stage4-synthetic-custody-gates.json',
+        'tests/test_secure_engagement_live_preservation.py',
+    ]
+    assert public_copy_scope['new_paths'] == [
+        'tests/test_secure_synthetic_public_copy_inspect.py',
+    ]
+    assert public_copy_scope['implementation_authorized_for_this_slice_only'] is True
+    assert public_copy_scope['native_execution_and_acceptance_unchanged'] is True
+    assert public_copy_scope['previous_sha256'] == {
+        'recon_cockpit_synthetic/inspect.py': '939e30976195d4edee6e7a48232cad57fdf2318702089b8ebad2699fcb48936a',
+        'docs/stage4-synthetic-custody-gates.json': 'ae681345f2787c09b6fbe330d087be91dcb2433eddf4203d3d540ac45ec37bc0',
+    }
+    public_copy_files = {
+        'tests/test_secure_synthetic_public_copy_inspect.py': '09da66a66bf00ecc5f6d217b36a561d24ddcc2620ae029a20a8802069438ae7f',
+    }
+    for name, expected_sha256 in public_copy_files.items():
+        path = ROOT / name
+        mode = path.lstat().st_mode
+        assert stat.S_ISREG(mode) and not mode & 0o111
+        raw = path.read_bytes()
+        assert hashlib.sha256(raw).hexdigest() == expected_sha256, name
+        imports = set()
+        for node in ast.walk(ast.parse(raw)):
+            if isinstance(node, ast.Import):
+                imports.update(alias.name for alias in node.names)
+            elif isinstance(node, ast.ImportFrom):
+                assert node.level == 0 and all(alias.name != '*' for alias in node.names)
+                imports.add(node.module)
+        assert imports == {
+            'hashlib', 'json', 'os', 'pytest', 'recon_cockpit_synthetic',
+            'shutil', 'stat', 'subprocess', 'sys',
+        }, name
     integrated = gates['source_scope']['later_integrated_runtime_amendment']
     assert integrated['status'] == 'integrated_offline_design_review_passed_native_and_acceptance_locked'
     assert integrated['new_paths'] == [
@@ -1151,7 +1188,7 @@ def test_exact_accepted_source_and_change_allowlist():
         blob = hashlib.sha1(b"blob " + str(len(raw)).encode("ascii") + b"\0" + raw).hexdigest()
         assert subprocess.check_output(["git", "ls-files", "--stage", "-z", "--", name], cwd=ROOT) == (
             f"100644 {blob} 0\t{name}\0".encode())
-    assert tracked <= {row['path'] for row in baseline} | _new_paths() | sync_additions | reviewed_documents.keys() | s43_codec_files.keys() | s43_authority_files.keys() | s43_k07_files.keys() | s43_archive_files.keys() | integrated_files.keys() | monitor_files.keys() | bootstrap_files.keys() | desktop_files.keys() | disposition_files.keys() | finding_report_files.keys()
+    assert tracked <= {row['path'] for row in baseline} | _new_paths() | sync_additions | reviewed_documents.keys() | s43_codec_files.keys() | s43_authority_files.keys() | s43_k07_files.keys() | s43_archive_files.keys() | public_copy_files.keys() | integrated_files.keys() | monitor_files.keys() | bootstrap_files.keys() | desktop_files.keys() | disposition_files.keys() | finding_report_files.keys()
     assert all((ROOT / name).is_file() for name in _new_paths())
 
 
