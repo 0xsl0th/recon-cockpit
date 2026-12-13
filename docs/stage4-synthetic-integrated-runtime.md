@@ -2,13 +2,64 @@
 
 This contract advances the merged PR #169 foundations toward one owned, disconnected synthetic laboratory runtime. It adds no real credential, external route, native case credit, S4.3 acceptance or S4.4 authorization. The canonical strategy and gates inventory retain every accepted case, limit and obligation. An independent review of this complete contract and its exact source scope is required before the production paths below are implemented. The native launch review remains separate.
 
+## Pending correction for the ordinary K07 original launch
+
+The owner approved the bounded inert-bootstrap design direction and independent
+security review passed only its **non-operative proposal**. The merged private
+K07 candidate below still uses a v1 final manifest before role exec and spawns
+source after the final proposal. That sequence cannot launch the original graph:
+its final RuntimeLock needs actual child identities and installed-policy facts.
+The v1 codec, saved fixtures and historical evidence remain unchanged, but its
+pre-exec/source-after-proposal ordering and packet widths below do not authorize
+an original launch. No implementation or execution flag changes here.
+
+The proposed original path first fixes one canonical authority-free K07 inert
+plan with selected IDs, static image/policy pins and original deadline, **without**
+a runtime-lock hash or application stand-in. Driver retains its exact bytes and
+opens a separate durable owner-private prelock attempt record. A fixed direct
+PID1 native stub creates each child under a birth pidfd, scrubs unrelated parent
+FDs before role code, uses a single temporary zero-rights setup pair for that
+child, installs confinement, closes setup handles and enters its fixed role image
+with only the inert plan as its launch argument. PID1 verifies that child's
+inert entry and closes its setup endpoint before creating the next. The staged
+roles have no application permission; ordinary START is not a setup message.
+
+Only after original PID1 observations of all inert images, namespace/UID/FD/
+resource and installed-policy facts may driver validate the actual RuntimeLock
+and seal a plan-bound prelock checkpoint. A proposed K07-only final manifest v2
+contains the v1 fields plus exact `inert_plan_sha256` and
+`prelock_record_sha256`. The checkpoint commits the plan and measured lock but
+contains no final-manifest hash; the lock contains neither checkpoint nor final-
+manifest hash. Driver creates the existing revision-0 selection with the v2
+manifest digest and retains its durable ack **before** sending the final K07
+proposal or any START. Source was born inert before that proposal; source READY,
+proceed and effects remain after revision 0 and authenticated START. The K07-only
+proposal and START would add one zero-rights `prelock_record_sha256` field; each
+role derives `inert_plan_sha256` locally from its immutable argv plan and
+reconstructs exact v2 bytes from the plan plus authenticated final START fields.
+This replaces the former role-local final pre-exec preimage with reliance on the
+original PID1/driver evidence chain. A digest alone proves no installation.
+The eventual cold verifier needs the exact plan, prelock checkpoint and v2
+manifest bytes plus original process/confinement/descriptor observations.
+
+The temporary setup grammar, prelock record and export path, v2 packet/argument
+costs, exact FD schedule, first/second scrub, signal state, negative witnesses
+and failure cleanup need separate independent review before implementation.
+The existing ready FD ceilings, global 204-FD/process/task/deadline limits,
+K04/recovery boundaries and all native acceptance obligations stay unchanged.
+Credential release, external connectivity, native execution and S4.4 stay locked.
+
 ## One trust chain and implementation order
 
 The ordinary terminal profile uses the inventoried nine base roles: driver, PID1 supervisor, broker, reviewer, fixture source, connector, operation worker, release guard and owned service. The driver alone preselects an owned case and finite variant, creates the private original archive and retains each successful `OwnerRevisionAck` in driver-private state outside the per-attempt archive. `linux.py` currently implements kernel peer binding and candidate source barriers; the original supervisor event loop, direct child launch and reap remain planned responsibilities behind the native gate. `driver.py` implements a private candidate owner archive/handshake path, while its public entrypoint stays locked. Supervisor directly parents and reaps its children; no shell/helper or post-READY fork/exec is permitted. Role channels and one-right limits are the inventoried `runtime_role_graph.channels` and `bootstrap_contract`, with only the explicit K07 additive zero-rights message arms below. No generic bus, caller-selected issuer or new transfer is introduced. The driver may export only after the original closure and final archive acknowledgement have completed. Failure or uncertain send, commit, fsync, transfer or close leaves a failed prefix and forbids a success report; it is never retried into a different decision.
 
 Implementation proceeds in one branch and one consolidated PR through three dependent code slices. First, implement the K07 source/driver packet, peer and owner-ingress state machines through candidate durable revision 1, without credential construction or transfer. Public driver selection/ingress and source READY remain locked while the actual execution lock, original supervisor launch, confinement/descriptor producers and source observation chain are absent; offline positive tests of private candidate seams confer no original evidence credit. Revision 2 and complete export additionally require independently observed cutoff, source/worker/service effects and graph closure producers and separate integrated review. Second, implement a private broker-owned SQLite writer that bootstraps one synthetic ROE and revokes an engagement with canonical audit events. Public broker start remains locked while its local approved resource preimages and original launcher are absent; private offline writer tests confer no live authority. This first code scope exposes no ROE revision, lease grant or credential release. Ordered ROE revision requires its later reviewed live clock/cancellation integration. Third, approval/action/source/clock/TLS/worker observations, prepare/reserve/release and the useful synthetic control path may be added only after their exact integrated contract and code review. An incomplete slice must fail closed and has no native evidence credit. The third slice is a required dependency for formal S4.3 acceptance, not permission to weaken any case denominator.
 
-## Authenticated K07 original ingress
+## K07 v1 private candidate ingress — original launch locked
+
+The v1 pre-exec manifest, source-after-proposal order and packet bounds in this
+section describe the merged offline candidate. The pending correction above is
+the proposed original launch order; neither path authorizes native execution.
 
 For this bounded K07 attempt, driver creates one canonical ASCII JSON bootstrap-manifest preimage before revision 0. It is a closed object with exactly `schema_version` (`s43-bootstrap-manifest-v1`), `case_id`, `variant_id`, `graph_id`, `owner_id`, `session_id`, `clock_epoch_id`, `engagement_id`, `supervisor_instance_id`, `broker_instance_id`, `source_instance_id`, `operation_id`, `selected_receipt_id`, `runtime_lock_sha256`, `fd_layout_sha256`, `mount_policy_sha256`, `syscall_policy_sha256` and `session_deadline_ns`. Every ID is canonical UUID4, every hash lowercase SHA-256, the case/variant is one finite K07 pair, and the deadline is bounded by the original session. Canonical bytes use sorted keys, ASCII escaping and no whitespace or newline, at most 2,048 bytes. They contain only public synthetic metadata, never the stand-in value, a stand-in digest, a credential or an authority token. `bootstrap_manifest_sha256` is SHA-256 of these exact bytes, not a self-referential field. Driver retains the bytes and digest in owner-private memory, puts that digest in revision 0, and supplies the exact bytes as the sole fixed data argument to the original supervisor at its pre-READY exec. Supervisor validates the canonical bytes before accepting the authenticated driver proposal, compares every shared proposal field and selected operation/receipt ID, and supplies the same immutable bytes as the sole fixed data argument when it directly launches broker/source before their READY. Each role parses its own launch argument before `start`, requires byte-identical canonical form and a matching `start.bootstrap_manifest_sha256`, and compares every relevant start field, role instance, runtime/resource hash and deadline against the local preimage. The role accepts no replacement argument, environment override, file lookup, sender-selected digest or unknown digest. Driver and supervisor keep the same expected digest, bind it to their exclusive endpoints and original process identities, and refuse a child with missing or mismatched bytes. This argv transport is a reviewed proposed launch allocation for pre-native code; actual exec provenance, `/proc` exposure, argument bound, process confinement and timing still require native review. It adds no FD, packet, service or credential route. Supervisor MUST create each child socketpair after its own launch, before that child is created, so the child endpoint's `SO_PEERCRED` identifies the actual supervisor. A socketpair precreated by driver is not accepted as proof of the child's supervisor peer; the kernel identity and postlaunch endpoint provenance must both pass before `start`.
 

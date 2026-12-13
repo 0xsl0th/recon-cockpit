@@ -4598,7 +4598,7 @@
     }
   ],
   "contract": "docs/stage4-synthetic-custody.md",
-  "contract_sha256": "e1f5a000104db113058ae112f3e5b25df5d17536c06b5afae4a13bbc1d8e4dd5",
+  "contract_sha256": "fe0f7da407265c10945ea8f69a3bcefc284c1d0455a3adc974ed9872167aaa78",
   "counting_rules": [
     "Canonical19 obligations remain unchanged; planned variants/node IDs are not executions.",
     "K01 terminal and A01 reference one physical outcome; do not execute or count it twice.",
@@ -11247,6 +11247,18 @@
       ],
       "implementation_authorized_for_this_slice_only": true,
       "native_execution_and_acceptance_unchanged": true
+    },
+    "later_k07_inert_bootstrap_proposal": {
+      "status": "independent_nonoperative_direction_review_passed",
+      "paths": [
+        "docs/stage4-synthetic-custody.md",
+        "docs/stage4-synthetic-custody-gates.json",
+        "docs/stage4-synthetic-integrated-runtime.md",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "implementation_authorized": false,
+      "execution_authorized": false,
+      "historical_evidence_and_acceptance_unchanged": true
     }
   },
   "stage4_acceptance": false,
@@ -12773,5 +12785,69 @@
     "implementation_authorized": false,
     "execution_authorized": false,
     "acceptance": false
+  },
+  "k07_inert_bootstrap_proposal": {
+    "status": "independent_direction_review_passed_details_pending_nonoperative",
+    "implementation_authorized": false,
+    "staging_authorized": false,
+    "native_execution_authorized": false,
+    "scope": "Ordinary inert K07 base graph only; no K04, recovery, optional display/probe or S4.4 exception.",
+    "changed_guarantees_if_later_approved": [
+      "A direct PID1 child briefly inherits unrelated parent endpoints and pidfds at raw birth; this would be an explicit exception to current per-role at-birth FD ceilings and exact inherited-channel membership.",
+      "The K07 role image would receive an immutable authority-free inert plan at pre-exec rather than a final lock-bound manifest; final v2 manifest is reconstructed from authenticated START after driver revision-0 acknowledgement."
+    ],
+    "unchanged_limits": [
+      "Per-role ready FD ceilings",
+      "204 simultaneous global FDs including every transient alias",
+      "Nine base and eleven all-variant simultaneous processes",
+      "Twelve lifetime processes",
+      "All task ceilings",
+      "Original session, operation, work and cleanup deadlines",
+      "All formal portable/native/reader case obligations"
+    ],
+    "static_birth_model_not_a_limit": {
+      "order": [
+        "release_guard",
+        "broker",
+        "fixture_source",
+        "operation_worker",
+        "reviewer",
+        "connector",
+        "owned_service"
+      ],
+      "included": "Supervisor baseline FDs0-3, six supervisor pairs, five cross-role pairs, two guard pipes and one current-child bootstrap pair; excludes proc/namespace, installer, observation and host transient FDs.",
+      "inherited_fd_counts": [
+        10,
+        17,
+        17,
+        19,
+        17,
+        18,
+        19
+      ],
+      "modeled_global_subtotal": 123,
+      "modeled_global_subtotal_with_three_supervisor_proc_namespace_refs": 129,
+      "measured": false
+    },
+    "startup_order": [
+      "Driver fixes one closed canonical s43-k07-inert-plan-v1 with selected IDs, static image/policy pins and deadline, but no runtime lock, stand-in, credential, authority or grant; creates and fsyncs separate owner-private prelock record before graph birth.",
+      "Single-task PID1 checks actual FD table and clones through fixed native shim with CLONE_PIDFD; child native branch blocks inherited signals, closes unrelated FDs before role code, and retains only declared role ends plus named setup handles and its temporary bootstrap endpoint.",
+      "One zero-rights bootstrap-only seqpacket pair supports exact scrubbed, UID-map, installed and enter-inert phases. Child closes all setup handles including this endpoint before fixed role image; PID1 observes same birth-pidfd inert entry and closes parent endpoint before next clone.",
+      "Guard waits on private input; worker may hold its writer but cannot write before authenticated START. Any premature input/output is failure.",
+      "PID1 makes original child/image/UID/namespace/FD/resource and installed-policy observations; driver authenticates and binds those observations, validates actual RuntimeLock, and seals plan-bound prelock checkpoint.",
+      "K07-only s43-bootstrap-manifest-v2 adds inert_plan_sha256 and prelock_record_sha256 to the v1 fields; RuntimeLock and checkpoint omit final-manifest hash, so derivation is acyclic.",
+      "Driver durably creates existing revision-0 selection with final v2 manifest digest and retains ack before final case proposal or any START. K07-only proposal and START add prelock_record_sha256 with zero rights; role derives inert_plan_sha256 locally and validates exact reconstructed v2 bytes.",
+      "Any failure preserves bounded prelock failed prefix, kills and reaps original children, closes aliases, grants nothing and cannot retry as a clean attempt."
+    ],
+    "evidence_rule": "Final manifest hash alone proves no original installation. Future cold verifier must read exact plan, checkpoint and v2 manifest bytes, verify their digest/ID/stage chain and resolve original process, confinement and descriptor observations.",
+    "preimplementation_review_gates": [
+      "Exact immutable plan/packet/checkpoint schemas and byte/queue/deadline costs",
+      "Measured per-role inherited/setup/final FD unions and global maximum within 204",
+      "Fixed native shim source/binary/ABI and first/second scrub plus signal order",
+      "Original UID/mount/seccomp/BPF/resource installation and physical denial witnesses",
+      "Owner-private prelock failure retention/export and bounded cleanup",
+      "K07 final manifest/proposal/START codec and role/cold-verifier changes",
+      "Exact reviewed code scope and actual nonnull execution lock"
+    ]
   }
 }
