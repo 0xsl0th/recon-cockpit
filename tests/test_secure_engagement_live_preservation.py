@@ -732,7 +732,7 @@ def test_exact_accepted_source_and_change_allowlist():
     reviewed_documents = {
         environment_proposal: '020fd3c5323dad959acdece5d2a93c65004a8aaefbf414e5c2cc9341017909de',
         'docs/stage4-synthetic-custody.md': '024f16d4a36d6a0a6800bf5b95141ad08751b6e76f98ed086889c06762890e89',
-        'docs/stage4-synthetic-custody-gates.json': '6c256a8a993f50bb9910231a7bf89824d11f9f4b0d85e7391d00068535f2aece',
+        'docs/stage4-synthetic-custody-gates.json': 'f0481864aac1c039b7254a212e4a2035270bb8349d924050792d86a09600df14',
         'docs/stage4-synthetic-decision-ingress.md': 'dcfb977b47dcc4378af9ce8dd1989341437f078636f0ea9b326d14c7c9312484',
         'docs/stage4-synthetic-authority-store.md': 'f4a015a094b67bab009f49b99e4f57383d0268b67360c2ae39b5906e9f5f99bd',
         'docs/stage4-synthetic-integrated-runtime.md': '7c57f044d7c546337c420ab9db93f1bdd1272ad3991d778df9209d195e3f1f69',
@@ -1200,6 +1200,47 @@ def test_exact_accepted_source_and_change_allowlist():
             elif isinstance(node, ast.Name):
                 assert node.id not in forbidden, (name, node.id)
         assert imports == response_imports[name], name
+    fixture_scope = gates['source_scope']['later_owned_fixture_memfd']
+    assert fixture_scope['status'] == (
+        'independent_narrow_scope_review_passed_native_and_acceptance_locked')
+    assert fixture_scope['new_paths'] == [
+        'recon_cockpit_synthetic/fixture.py',
+        'tests/test_secure_synthetic_fixture.py',
+    ]
+    assert fixture_scope['modified_paths'] == [
+        'docs/stage4-synthetic-custody-gates.json',
+        'tests/test_secure_engagement_live_preservation.py',
+    ]
+    assert fixture_scope['implementation_authorized_for_this_slice_only'] is True
+    assert fixture_scope['native_execution_and_acceptance_unchanged'] is True
+    assert fixture_scope['previous_sha256'] == {
+        'docs/stage4-synthetic-custody-gates.json': '6c256a8a993f50bb9910231a7bf89824d11f9f4b0d85e7391d00068535f2aece',
+    }
+    fixture_files = {
+        'recon_cockpit_synthetic/fixture.py': '8a0f9cd0ddd4d8dd9914e73bfda6c0c7f4da9c511d370ed823516408d6d3249f',
+        'tests/test_secure_synthetic_fixture.py': '00800a158b2019da92900802118c5af0aeb93e597b8076fc2aac0c7bad7d28b7',
+    }
+    fixture_imports = {
+        'recon_cockpit_synthetic/fixture.py': {'fcntl', 'os', 'stat'},
+        'tests/test_secure_synthetic_fixture.py': {
+            'errno', 'fcntl', 'json', 'os', 'pathlib', 'pytest',
+            'recon_cockpit_synthetic', 'stat', 'sys',
+        },
+    }
+    for name, expected_sha256 in fixture_files.items():
+        path = ROOT / name
+        mode = path.lstat().st_mode
+        assert stat.S_ISREG(mode) and not mode & 0o111
+        raw = path.read_bytes()
+        assert hashlib.sha256(raw).hexdigest() == expected_sha256, name
+        imports = set()
+        for node in ast.walk(ast.parse(raw)):
+            if isinstance(node, ast.Import):
+                imports.update(alias.name for alias in node.names)
+            elif isinstance(node, ast.ImportFrom):
+                assert node.level == 0 and all(alias.name != '*' for alias in node.names)
+                imports.add(node.module)
+        assert imports == fixture_imports[name], name
     tracked = set(subprocess.check_output(['git', 'ls-files', '-z'], cwd=ROOT).decode().rstrip('\0').split('\0'))
     desktop_files = {
         "tests/desktop_engagement_preservation.py": "a67f03f78bca6932bd8474f105c9e0075bcf20547cfcdb011e2d67e7c8ea78f7",
@@ -1232,7 +1273,7 @@ def test_exact_accepted_source_and_change_allowlist():
         blob = hashlib.sha1(b"blob " + str(len(raw)).encode("ascii") + b"\0" + raw).hexdigest()
         assert subprocess.check_output(["git", "ls-files", "--stage", "-z", "--", name], cwd=ROOT) == (
             f"100644 {blob} 0\t{name}\0".encode())
-    assert tracked <= {row['path'] for row in baseline} | _new_paths() | sync_additions | reviewed_documents.keys() | s43_codec_files.keys() | s43_authority_files.keys() | s43_k07_files.keys() | s43_archive_files.keys() | public_copy_files.keys() | integrated_files.keys() | monitor_files.keys() | bootstrap_files.keys() | response_files.keys() | desktop_files.keys() | disposition_files.keys() | finding_report_files.keys()
+    assert tracked <= {row['path'] for row in baseline} | _new_paths() | sync_additions | reviewed_documents.keys() | s43_codec_files.keys() | s43_authority_files.keys() | s43_k07_files.keys() | s43_archive_files.keys() | public_copy_files.keys() | integrated_files.keys() | monitor_files.keys() | bootstrap_files.keys() | response_files.keys() | fixture_files.keys() | desktop_files.keys() | disposition_files.keys() | finding_report_files.keys()
     assert all((ROOT / name).is_file() for name in _new_paths())
 
 

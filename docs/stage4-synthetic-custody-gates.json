@@ -11348,6 +11348,24 @@
         "docs/stage4-synthetic-custody.md": "cd168e352cc1542b8b8a30df03e13f43b0bf9783fbe96dd4bba7bfc5619e3100",
         "docs/stage4-synthetic-custody-gates.json": "de649171eabd3961d951811f44ab99848030ca8a0b992912eede556818816afd"
       }
+    },
+    "later_owned_fixture_memfd": {
+      "status": "independent_narrow_scope_review_passed_native_and_acceptance_locked",
+      "new_paths": [
+        "recon_cockpit_synthetic/fixture.py",
+        "tests/test_secure_synthetic_fixture.py"
+      ],
+      "modified_paths": [
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "boundary": "One selected deliberately public synthetic stand-in becomes a sealed read-only memfd inside a future fixture_source build/bootstrap phase before READY. The helper checks local inode, size, seals and read-only alias closure only; no authority, release, FD transfer, role execution, credential read or case credit.",
+      "remaining_proof": "Future locked source must prove installed pre-READY confinement and FD slots, authenticated one-use release, transfer and ACK, source/root alias closure, worker-side provenance and verified TLS identity before any original native or acceptance claim. No post-READY proc reopen is authorized by this helper.",
+      "previous_sha256": {
+        "docs/stage4-synthetic-custody-gates.json": "6c256a8a993f50bb9910231a7bf89824d11f9f4b0d85e7391d00068535f2aece"
+      }
     }
   },
   "stage4_acceptance": false,
