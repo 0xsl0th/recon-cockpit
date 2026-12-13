@@ -11292,6 +11292,23 @@
         "recon_cockpit_synthetic/supervisor.py": "173d5738c92588e6e5cc4a92967b2c1816eeeb700554f3724217fddd0acda371",
         "tests/test_secure_synthetic_custody_supervisor.py": "6c1b9f9aef9c9af15b2370fd4c7aa1d82646d4056b883de87f77442c4faf8fd0"
       }
+    },
+    "later_source_inert_fd_observer": {
+      "status": "independent_narrow_scope_review_passed_native_and_acceptance_locked",
+      "modified_paths": [
+        "recon_cockpit_synthetic/supervisor.py",
+        "tests/test_secure_synthetic_custody_supervisor.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "boundary": "Metadata-only two-pass observation of exact source pre-secret inert FD slots 0-5 under a held live direct-child pidfd, comparing original PID1-pinned object identities and refusing extra/missing/changed/inaccessible metadata or queued rights. No read or duplication of child FDs; no _observed success flag, READY, process/descriptor receipt, credential or authority action.",
+      "remaining_proof": "The local inert tests establish only point-in-time monitor/refusal/abort behavior. Fixed original quiescence and peer identity, cross-UID proc access, transient/global FD accounting, at-clone table, installed isolation and cold-resolvable original evidence remain native gates.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/supervisor.py": "88bb1cfd59df50679666a8a16552ff4388f633f5c8e59efdb669b36cd0513de3",
+        "tests/test_secure_synthetic_custody_supervisor.py": "6b2d6b3a37c67b86c1b44b59209c9665093f08c8c9cc1ce7554eb5ae2b6b0113"
+      }
     }
   },
   "stage4_acceptance": false,

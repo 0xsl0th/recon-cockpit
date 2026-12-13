@@ -732,7 +732,7 @@ def test_exact_accepted_source_and_change_allowlist():
     reviewed_documents = {
         environment_proposal: '020fd3c5323dad959acdece5d2a93c65004a8aaefbf414e5c2cc9341017909de',
         'docs/stage4-synthetic-custody.md': 'cd168e352cc1542b8b8a30df03e13f43b0bf9783fbe96dd4bba7bfc5619e3100',
-        'docs/stage4-synthetic-custody-gates.json': '250e4dd2a1676ef7a30713845126064d91fa98503f64fbd276e506fbff9c9020',
+        'docs/stage4-synthetic-custody-gates.json': 'ae681345f2787c09b6fbe330d087be91dcb2433eddf4203d3d540ac45ec37bc0',
         'docs/stage4-synthetic-decision-ingress.md': 'dcfb977b47dcc4378af9ce8dd1989341437f078636f0ea9b326d14c7c9312484',
         'docs/stage4-synthetic-authority-store.md': 'f4a015a094b67bab009f49b99e4f57383d0268b67360c2ae39b5906e9f5f99bd',
         'docs/stage4-synthetic-integrated-runtime.md': '7c57f044d7c546337c420ab9db93f1bdd1272ad3991d778df9209d195e3f1f69',
@@ -1077,18 +1077,32 @@ def test_exact_accepted_source_and_change_allowlist():
         'recon_cockpit_synthetic/supervisor.py': '173d5738c92588e6e5cc4a92967b2c1816eeeb700554f3724217fddd0acda371',
         'tests/test_secure_synthetic_custody_supervisor.py': '6c1b9f9aef9c9af15b2370fd4c7aa1d82646d4056b883de87f77442c4faf8fd0',
     }
-    monitor_files = {
+    inert_fd_scope = gates['source_scope']['later_source_inert_fd_observer']
+    assert inert_fd_scope['status'] == 'independent_narrow_scope_review_passed_native_and_acceptance_locked'
+    assert inert_fd_scope['modified_paths'] == [
+        'recon_cockpit_synthetic/supervisor.py',
+        'tests/test_secure_synthetic_custody_supervisor.py',
+        'docs/stage4-synthetic-custody-gates.json',
+        'tests/test_secure_engagement_live_preservation.py',
+    ]
+    assert inert_fd_scope['implementation_authorized_for_this_slice_only'] is True
+    assert inert_fd_scope['native_execution_and_acceptance_unchanged'] is True
+    assert inert_fd_scope['previous_sha256'] == {
         'recon_cockpit_synthetic/supervisor.py': '88bb1cfd59df50679666a8a16552ff4388f633f5c8e59efdb669b36cd0513de3',
         'tests/test_secure_synthetic_custody_supervisor.py': '6b2d6b3a37c67b86c1b44b59209c9665093f08c8c9cc1ce7554eb5ae2b6b0113',
+    }
+    monitor_files = {
+        'recon_cockpit_synthetic/supervisor.py': '17e58dc13779ff06a4cfdf30268dc70d392d66e2a6c00724a1cdf07a82a231d7',
+        'tests/test_secure_synthetic_custody_supervisor.py': '62aeec35ab74a1de45f50d5ab5e14433da7f906b284e6a2b3200db5186db5257',
     }
     monitor_imports = {
         'recon_cockpit_synthetic/supervisor.py': {
             'dataclasses', 'os', 'recon_cockpit_synthetic', 'select', 'signal',
-            'time', 'uuid',
+            'stat', 'time', 'uuid',
         },
         'tests/test_secure_synthetic_custody_supervisor.py': {
-            'os', 'pytest', 'recon_cockpit_synthetic', 'select', 'signal', 'subprocess',
-            'sys', 'time',
+            'array', 'os', 'pytest', 'recon_cockpit_synthetic', 'select', 'signal',
+            'socket', 'subprocess', 'sys', 'time',
         },
     }
     for name, expected_sha256 in monitor_files.items():
