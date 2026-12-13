@@ -4598,7 +4598,7 @@
     }
   ],
   "contract": "docs/stage4-synthetic-custody.md",
-  "contract_sha256": "fe0f7da407265c10945ea8f69a3bcefc284c1d0455a3adc974ed9872167aaa78",
+  "contract_sha256": "cd168e352cc1542b8b8a30df03e13f43b0bf9783fbe96dd4bba7bfc5619e3100",
   "counting_rules": [
     "Canonical19 obligations remain unchanged; planned variants/node IDs are not executions.",
     "K01 terminal and A01 reference one physical outcome; do not execute or count it twice.",
@@ -11249,7 +11249,7 @@
       "native_execution_and_acceptance_unchanged": true
     },
     "later_k07_inert_bootstrap_proposal": {
-      "status": "independent_nonoperative_direction_review_passed",
+      "status": "independent_nonoperative_detail_review_passed",
       "paths": [
         "docs/stage4-synthetic-custody.md",
         "docs/stage4-synthetic-custody-gates.json",
@@ -11259,6 +11259,22 @@
       "implementation_authorized": false,
       "execution_authorized": false,
       "historical_evidence_and_acceptance_unchanged": true
+    },
+    "later_k07_bootstrap_frame_codec": {
+      "status": "independent_narrow_offline_scope_review_passed",
+      "new_paths": [
+        "recon_cockpit_synthetic/bootstrap.py",
+        "tests/test_secure_synthetic_bootstrap.py"
+      ],
+      "modified_paths": [
+        "docs/stage4-synthetic-custody.md",
+        "docs/stage4-synthetic-custody-gates.json",
+        "docs/stage4-synthetic-integrated-runtime.md",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "boundary": "Pure 73-byte setup-frame codec and four-phase local state helper only; no IO, peer authentication, process, FD, UID map, policy, inert-entry or durable-evidence claim.",
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true
     },
     "later_source_birth_pidfd_handoff_amendment": {
       "status": "independent_narrow_scope_review_passed_native_and_acceptance_locked",
@@ -12804,7 +12820,7 @@
     "acceptance": false
   },
   "k07_inert_bootstrap_proposal": {
-    "status": "independent_direction_review_passed_details_pending_nonoperative",
+    "status": "independent_detail_review_passed_nonoperative_native_gates_pending",
     "implementation_authorized": false,
     "staging_authorized": false,
     "native_execution_authorized": false,
@@ -12822,6 +12838,18 @@
       "Original session, operation, work and cleanup deadlines",
       "All formal portable/native/reader case obligations"
     ],
+    "reviewed_nonoperative_detail": {
+      "plan": "One canonical ASCII s43-k07-inert-plan-v1 <=4096 bytes with selected IDs, seven ordered role instances, static image/policy/resource pins and original deadline; no actual runtime lock, credential, stand-in, authority, grant or final-manifest hash. Exact keys/types and maximum witness remain a code-review gate.",
+      "setup_frame": "One temporary current-child SOCK_SEQPACKET pair; exact 73 bytes: ASCII S43BOOT1 (8), phase (1), raw plan SHA256 (32), role-instance UUID4 bytes (16), fresh PID1 nonce (16). Fixed child scrubbed, PID1 map_written, child installed, PID1 enter_inert order. Four legitimate frames/292 payload bytes per child; seven children/28 frames/2044 payload bytes. No rights, retry, runtime lock or application authority. Actual queue/transient FD/memory/deadline costs remain unmeasured.",
+      "setup_peer": "SO_PASSCRED on both ends before clone. Every receive requires exactly one SCM_CREDENTIALS, exclusive endpoint and same live birth-pidfd/PID/start/parent/namespace binding; SO_PEERCRED or SCM_CREDENTIALS alone is insufficient. Phase UID/GID map must make PID1 visible unambiguously to child; overflow/unmapped IDs refuse. Unexpected rights close before abort and count globally.",
+      "image_entry_gate": "Four frames, endpoint closure and final proc/FD snapshot alone do not prove fixed inert wait or exact installed BPF. FD-number-only execveat filter has absolute-path bypass and is excluded. Pinned native wrapper under interim deny-effect policy is a candidate only; exact loader, final filter before Python role code, original entry and denial proof remain unresolved.",
+      "prelock_private": "Separate owned 0700 attempt directory outside strict four-name K07 archive: exact plan <=4096 bytes, <=9 chained canonical journal rows each <=3072 bytes plus LF (<=27657 total), success-only exact actual RuntimeLock preimage <=16384 bytes. Opened, seven ordered role_staged, then staged or failed; torn/uncertain prefix permanently failed, no repair/retry. Fsync/readback and nonoverlapping driver FD5/6/7 phases require exact review.",
+      "prelock_transport": "Proposed zero-rights supervisor_driver:prelock_role_observation on existing endpoint, one complete canonical <=2048-byte packet per role with operation_id null; exact packet object and observed PID1 peer retained in journal row. After fsync/readback, proposed zero-rights driver_supervisor:prelock_role_retained, one complete <=768-byte ACK per role binding plan/attempt/role and packet/row digests, required before next clone. All sends/receives count within 3960 existing transport attempts; exact payload/row width witnesses pending.",
+      "preclone_fd_preimage_gate": "The exact PID1 parent FD table immediately before each clone, including aliases and transient handles, must be durably retained and cold-resolvable. A first-FD-set digest or final child snapshot cannot reconstruct it. The candidate 9-row/3-member format has not proved this preimage fits; separately review bounded reallocation or a further v2 member under unchanged 4MiB/1530-record limits before staging.",
+      "hash_order": "Actual RuntimeLock hash in successful prelock journal; journal and lock omit final-manifest hash; K07-only v2 manifest binds plan+journal+lock hashes; existing revision-0 selection binds v2 manifest hash before proposal/START. Historical v1 unaffected.",
+      "future_public_format": "K07-only v2 candidate would add exact plan, journal and RuntimeLock as three public data members, changing the current nine-member/reader bound to twelve after separate operative review. Candidate aggregate 4184073 bytes and 1441 records fit unchanged 4MiB/1530-record global caps, but the exact preclone FD-table preimages are not yet allocated; further reviewed member or reallocation may be necessary. Current nine-member v1 rule remains operative.",
+      "independent_review_result": "Passed for non-operative tracked contract detail only; no at-birth exception, transient cap, staged process, native launch, v2 reader or prelock writer/codec approval."
+    },
     "static_birth_model_not_a_limit": {
       "order": [
         "release_guard",
@@ -12849,20 +12877,24 @@
     "startup_order": [
       "Driver fixes one closed canonical s43-k07-inert-plan-v1 with selected IDs, static image/policy pins and deadline, but no runtime lock, stand-in, credential, authority or grant; creates and fsyncs separate owner-private prelock record before graph birth.",
       "Single-task PID1 checks actual FD table and clones through fixed native shim with CLONE_PIDFD; child native branch blocks inherited signals, closes unrelated FDs before role code, and retains only declared role ends plus named setup handles and its temporary bootstrap endpoint.",
-      "One zero-rights bootstrap-only seqpacket pair supports exact scrubbed, UID-map, installed and enter-inert phases. Child closes all setup handles including this endpoint before fixed role image; PID1 observes same birth-pidfd inert entry and closes parent endpoint before next clone.",
+      "One zero-rights bootstrap-only seqpacket pair carries four fixed setup frames. Child closes setup handles before role code; PID1 must obtain an independently reviewed original inert-entry witness, not infer it from frame/endpoint closure alone, before next clone.",
       "Guard waits on private input; worker may hold its writer but cannot write before authenticated START. Any premature input/output is failure.",
-      "PID1 makes original child/image/UID/namespace/FD/resource and installed-policy observations; driver authenticates and binds those observations, validates actual RuntimeLock, and seals plan-bound prelock checkpoint.",
+      "PID1 makes original child/image/UID/namespace/FD/resource and installed-policy observations; existing public physical packets require final lock, so proposed prelock_role_observation and durable prelock_role_retained ACKs must bind and retain seven original stage packets before the next clone. Driver validates actual RuntimeLock and seals plan-bound prelock checkpoint only after original proof.",
       "K07-only s43-bootstrap-manifest-v2 adds inert_plan_sha256 and prelock_record_sha256 to the v1 fields; RuntimeLock and checkpoint omit final-manifest hash, so derivation is acyclic.",
       "Driver durably creates existing revision-0 selection with final v2 manifest digest and retains ack before final case proposal or any START. K07-only proposal and START add prelock_record_sha256 with zero rights; role derives inert_plan_sha256 locally and validates exact reconstructed v2 bytes.",
-      "Any failure preserves bounded prelock failed prefix, kills and reaps original children, closes aliases, grants nothing and cannot retry as a clean attempt."
+      "Any failure preserves bounded prelock failed or torn/unknown prefix, kills and reaps original children, closes aliases, grants nothing and cannot retry as a clean attempt."
     ],
     "evidence_rule": "Final manifest hash alone proves no original installation. Future cold verifier must read exact plan, checkpoint and v2 manifest bytes, verify their digest/ID/stage chain and resolve original process, confinement and descriptor observations.",
     "preimplementation_review_gates": [
       "Exact immutable plan/packet/checkpoint schemas and byte/queue/deadline costs",
       "Measured per-role inherited/setup/final FD unions and global maximum within 204",
+      "Exact retained and cold-resolvable preclone PID1 parent FD-table preimages for all seven births within unchanged public limits",
       "Fixed native shim source/binary/ABI and first/second scrub plus signal order",
       "Original UID/mount/seccomp/BPF/resource installation and physical denial witnesses",
       "Owner-private prelock failure retention/export and bounded cleanup",
+      "Exact original prelock stage observation and durable ACK payload/row widths within existing transport and journal caps",
+      "Exact fixed inert-entry and final filter proof; no FD-number-only execveat rule or copied-Python-heap assumption",
+      "Separately reviewed K07 v2 nine-to-twelve public member/reader amendment before complete export or cold acceptance",
       "K07 final manifest/proposal/START codec and role/cold-verifier changes",
       "Exact reviewed code scope and actual nonnull execution lock"
     ]

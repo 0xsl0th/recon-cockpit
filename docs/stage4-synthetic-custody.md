@@ -1072,7 +1072,8 @@ execution and S4.3 acceptance remain disabled.
 ## Proposed ordinary K07 inert bootstrap correction — not operative
 
 The owner approved the bounded-bootstrap **design direction** on 2026-12-13;
-independent security review passed only a non-operative K07 proposal. The strict
+independent security review passed the narrowed contract below only as a
+non-operative K07 proposal. The strict
 inherited-FD rule above still applies. An eventual ordinary K07 exception would
 acknowledge that a direct PID1 child briefly copies PID1's unrelated endpoints
 and pidfds at birth. It would allow those copies only inside a fixed native
@@ -1114,9 +1115,56 @@ counts are 10, 17, 17, 19, 17, 18 and 19 before proc/namespace references,
 installer handles and transient opens; these are **not** measured limits or
 launch permission. The 204-FD global ceiling, per-role ready ceilings, process/
 task totals and original deadlines remain unchanged from the first setup step.
-An exact per-role startup union, packet/record grammar and cost, failure-retention
-path, native image/policy pins, physical denial witnesses and independent review
-are required before any operative exception or code scope. `execution_lock`
+The proposed temporary pair uses exactly four directional 73-byte binary frames:
+`S43BOOT1`, phase byte, plan SHA-256, role-instance UUID4 bytes and a fresh
+per-child nonce. The child sends `scrubbed`; PID1 sends `map_written` only after
+mapping readback; the child sends `installed` only after final policy installation;
+PID1 sends `enter_inert` only after live checks. Each receive requires exactly
+one `SCM_CREDENTIALS` on the exclusive endpoint and binding to the held birth
+pidfd and live process facts. A phase-specific UID/GID map must make the parent
+credential unambiguous; unmapped/overflow identities refuse. No rights, payload
+extension, retry or application permission exists. Four legitimate frames cost
+292 payload bytes per child, 2,044 over seven children; actual queue/memory,
+ancillary FD and deadline cost still need measurement under existing caps.
+Endpoint closure, a final FD snapshot and four frames alone do not prove an
+inert wait or the exact installed filter. A one-FD `execveat` seccomp exception
+would leave reusable exec authority through an absolute path, so it is excluded.
+A pinned native wrapper under an interim deny-effect policy is a candidate only;
+its loader, final filter before Python role code, and original entry witness
+require separate review.
+
+The proposed owner-private prelock attempt lives outside the exact K07 archive:
+one <=4,096-byte canonical inert plan, an append-only journal of at most nine
+<=3,072-byte canonical rows plus LF (<=27,657 bytes), and a success-only exact
+RuntimeLock preimage <=16,384 bytes. Row zero opens the attempt, seven ordered
+role rows retain the original PID1 observations and their exact packet objects,
+and one success or failure row closes it. Each row binds the prior exact-row
+hash. The existing PID1-to-driver channel would gain one zero-rights, <=2,048-
+byte complete `prelock_role_observation` bootstrap message per role; the reverse
+channel would gain one <=768-byte `prelock_role_retained` ACK after driver fsync
+and readback, binding the exact observation and row digests. PID1 must receive
+the matching ACK before the next clone. Every attempt counts within the existing
+3,960 transport limit. A torn or uncertain prefix is permanently failed and
+cannot be repaired or retried. The driver retains its eight-FD ceiling through
+nonoverlapping private FD phases and closes these FDs before revision zero.
+
+The actual RuntimeLock hash enters the successful journal, then K07 manifest v2
+binds plan and journal hashes, then existing revision zero binds the v2 manifest
+hash. No backward hash edge exists. A K07-only v2 public bundle would need
+three exact added members and a separately reviewed nine-to-twelve member/reader
+rule; the current nine-member v1 rule remains operative. Candidate worst-case
+arithmetic is 4,184,073 bytes and 1,441 records, inside the unchanged 4-MiB
+and 1,530-record global caps, but no codec witness or reader approval exists.
+The journal is evidence of PID1's authenticated claims, not standalone kernel
+proof. In particular, the exact PID1 parent FD table immediately before each
+clone must be durably retained and cold-resolvable; a first-FD-set digest or
+final child snapshot cannot reconstruct it. The three added v2 members and
+twelve-member count are candidates only until this preclone preimage fits a
+reviewed bounded format; another member or reallocation may be necessary under
+the unchanged 4-MiB total. Exact plan/row/payload types and measured widths, per-role startup FD
+unions, native image/policy pins, inert-entry and negative physical witnesses,
+failure export/cleanup and independent code review remain prerequisites before
+an operative exception or native staging. `execution_lock`
 remains null; implementation, staging, native cases, credential release, S4.3
 acceptance and S4.4 authorization remain disabled. The separate pending entry
 in the gates inventory records this direction without changing a gate.

@@ -731,11 +731,11 @@ def test_exact_accepted_source_and_change_allowlist():
     environment_proposal = 'docs/professional-v1-release-environment.md'
     reviewed_documents = {
         environment_proposal: '020fd3c5323dad959acdece5d2a93c65004a8aaefbf414e5c2cc9341017909de',
-        'docs/stage4-synthetic-custody.md': 'fe0f7da407265c10945ea8f69a3bcefc284c1d0455a3adc974ed9872167aaa78',
-        'docs/stage4-synthetic-custody-gates.json': 'adb0b1263733897ec7b821a5028d992bf0414b4e216e04d959831ebb6dcc2cc5',
+        'docs/stage4-synthetic-custody.md': 'cd168e352cc1542b8b8a30df03e13f43b0bf9783fbe96dd4bba7bfc5619e3100',
+        'docs/stage4-synthetic-custody-gates.json': '250e4dd2a1676ef7a30713845126064d91fa98503f64fbd276e506fbff9c9020',
         'docs/stage4-synthetic-decision-ingress.md': 'dcfb977b47dcc4378af9ce8dd1989341437f078636f0ea9b326d14c7c9312484',
         'docs/stage4-synthetic-authority-store.md': 'f4a015a094b67bab009f49b99e4f57383d0268b67360c2ae39b5906e9f5f99bd',
-        'docs/stage4-synthetic-integrated-runtime.md': '191e9448491de0a6d3c06dcf3476778890ed9e99e1606f766212f1a52474d920',
+        'docs/stage4-synthetic-integrated-runtime.md': '7c57f044d7c546337c420ab9db93f1bdd1272ad3991d778df9209d195e3f1f69',
     }
     for name, expected_sha256 in reviewed_documents.items():
         path = ROOT / name
@@ -1009,7 +1009,7 @@ def test_exact_accepted_source_and_change_allowlist():
     assert monitor_scope['native_execution_and_acceptance_unchanged'] is True
     inert_bootstrap_scope = gates['source_scope']['later_k07_inert_bootstrap_proposal']
     assert inert_bootstrap_scope == {
-        'status': 'independent_nonoperative_direction_review_passed',
+        'status': 'independent_nonoperative_detail_review_passed',
         'paths': [
             'docs/stage4-synthetic-custody.md',
             'docs/stage4-synthetic-custody-gates.json',
@@ -1023,6 +1023,46 @@ def test_exact_accepted_source_and_change_allowlist():
     assert gates['k07_inert_bootstrap_proposal']['implementation_authorized'] is False
     assert gates['k07_inert_bootstrap_proposal']['staging_authorized'] is False
     assert gates['k07_inert_bootstrap_proposal']['native_execution_authorized'] is False
+    assert gates['k07_inert_bootstrap_proposal']['status'] == (
+        'independent_detail_review_passed_nonoperative_native_gates_pending')
+    bootstrap_scope = gates['source_scope']['later_k07_bootstrap_frame_codec']
+    assert bootstrap_scope['status'] == 'independent_narrow_offline_scope_review_passed'
+    assert bootstrap_scope['new_paths'] == [
+        'recon_cockpit_synthetic/bootstrap.py',
+        'tests/test_secure_synthetic_bootstrap.py',
+    ]
+    assert bootstrap_scope['modified_paths'] == [
+        'docs/stage4-synthetic-custody.md',
+        'docs/stage4-synthetic-custody-gates.json',
+        'docs/stage4-synthetic-integrated-runtime.md',
+        'tests/test_secure_engagement_live_preservation.py',
+    ]
+    assert bootstrap_scope['implementation_authorized_for_this_slice_only'] is True
+    assert bootstrap_scope['native_execution_and_acceptance_unchanged'] is True
+    bootstrap_files = {
+        'recon_cockpit_synthetic/bootstrap.py': '1b07278d334756a9b70f04bb672d7af79d0d35d73a27b3b81547781476f991c0',
+        'tests/test_secure_synthetic_bootstrap.py': '0f47ffcf2b3467366a229fff80ee36fbf8ed48d9eb9102a1ba9fb36ae8fddb6a',
+    }
+    bootstrap_imports = {
+        'recon_cockpit_synthetic/bootstrap.py': set(),
+        'tests/test_secure_synthetic_bootstrap.py': {'pytest', 'recon_cockpit_synthetic'},
+    }
+    for name, expected_sha256 in bootstrap_files.items():
+        path = ROOT / name
+        mode = path.lstat().st_mode
+        assert stat.S_ISREG(mode) and not mode & 0o111
+        raw = path.read_bytes()
+        assert hashlib.sha256(raw).hexdigest() == expected_sha256, name
+        imports = set()
+        for node in ast.walk(ast.parse(raw)):
+            if isinstance(node, ast.Import):
+                imports.update(alias.name for alias in node.names)
+            elif isinstance(node, ast.ImportFrom):
+                assert node.level == 0 and all(alias.name != '*' for alias in node.names)
+                imports.add(node.module)
+            elif isinstance(node, ast.Name):
+                assert node.id not in forbidden, (name, node.id)
+        assert imports == bootstrap_imports[name], name
     birth_handoff_scope = gates['source_scope']['later_source_birth_pidfd_handoff_amendment']
     assert birth_handoff_scope['status'] == 'independent_narrow_scope_review_passed_native_and_acceptance_locked'
     assert birth_handoff_scope['modified_paths'] == [
@@ -1097,7 +1137,7 @@ def test_exact_accepted_source_and_change_allowlist():
         blob = hashlib.sha1(b"blob " + str(len(raw)).encode("ascii") + b"\0" + raw).hexdigest()
         assert subprocess.check_output(["git", "ls-files", "--stage", "-z", "--", name], cwd=ROOT) == (
             f"100644 {blob} 0\t{name}\0".encode())
-    assert tracked <= {row['path'] for row in baseline} | _new_paths() | sync_additions | reviewed_documents.keys() | s43_codec_files.keys() | s43_authority_files.keys() | s43_k07_files.keys() | s43_archive_files.keys() | integrated_files.keys() | monitor_files.keys() | desktop_files.keys() | disposition_files.keys() | finding_report_files.keys()
+    assert tracked <= {row['path'] for row in baseline} | _new_paths() | sync_additions | reviewed_documents.keys() | s43_codec_files.keys() | s43_authority_files.keys() | s43_k07_files.keys() | s43_archive_files.keys() | integrated_files.keys() | monitor_files.keys() | bootstrap_files.keys() | desktop_files.keys() | disposition_files.keys() | finding_report_files.keys()
     assert all((ROOT / name).is_file() for name in _new_paths())
 
 
