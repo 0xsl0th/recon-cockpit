@@ -732,7 +732,7 @@ def test_exact_accepted_source_and_change_allowlist():
     reviewed_documents = {
         environment_proposal: '020fd3c5323dad959acdece5d2a93c65004a8aaefbf414e5c2cc9341017909de',
         'docs/stage4-synthetic-custody.md': 'fe0f7da407265c10945ea8f69a3bcefc284c1d0455a3adc974ed9872167aaa78',
-        'docs/stage4-synthetic-custody-gates.json': '7672ba1d337792d1945477c791aed72b949749b4c3652762ffd3cc9fedddba0d',
+        'docs/stage4-synthetic-custody-gates.json': 'adb0b1263733897ec7b821a5028d992bf0414b4e216e04d959831ebb6dcc2cc5',
         'docs/stage4-synthetic-decision-ingress.md': 'dcfb977b47dcc4378af9ce8dd1989341437f078636f0ea9b326d14c7c9312484',
         'docs/stage4-synthetic-authority-store.md': 'f4a015a094b67bab009f49b99e4f57383d0268b67360c2ae39b5906e9f5f99bd',
         'docs/stage4-synthetic-integrated-runtime.md': '191e9448491de0a6d3c06dcf3476778890ed9e99e1606f766212f1a52474d920',
@@ -1023,9 +1023,23 @@ def test_exact_accepted_source_and_change_allowlist():
     assert gates['k07_inert_bootstrap_proposal']['implementation_authorized'] is False
     assert gates['k07_inert_bootstrap_proposal']['staging_authorized'] is False
     assert gates['k07_inert_bootstrap_proposal']['native_execution_authorized'] is False
-    monitor_files = {
+    birth_handoff_scope = gates['source_scope']['later_source_birth_pidfd_handoff_amendment']
+    assert birth_handoff_scope['status'] == 'independent_narrow_scope_review_passed_native_and_acceptance_locked'
+    assert birth_handoff_scope['modified_paths'] == [
+        'recon_cockpit_synthetic/supervisor.py',
+        'tests/test_secure_synthetic_custody_supervisor.py',
+        'docs/stage4-synthetic-custody-gates.json',
+        'tests/test_secure_engagement_live_preservation.py',
+    ]
+    assert birth_handoff_scope['implementation_authorized_for_this_slice_only'] is True
+    assert birth_handoff_scope['native_execution_and_acceptance_unchanged'] is True
+    assert birth_handoff_scope['previous_sha256'] == {
         'recon_cockpit_synthetic/supervisor.py': '173d5738c92588e6e5cc4a92967b2c1816eeeb700554f3724217fddd0acda371',
         'tests/test_secure_synthetic_custody_supervisor.py': '6c1b9f9aef9c9af15b2370fd4c7aa1d82646d4056b883de87f77442c4faf8fd0',
+    }
+    monitor_files = {
+        'recon_cockpit_synthetic/supervisor.py': '88bb1cfd59df50679666a8a16552ff4388f633f5c8e59efdb669b36cd0513de3',
+        'tests/test_secure_synthetic_custody_supervisor.py': '6b2d6b3a37c67b86c1b44b59209c9665093f08c8c9cc1ce7554eb5ae2b6b0113',
     }
     monitor_imports = {
         'recon_cockpit_synthetic/supervisor.py': {

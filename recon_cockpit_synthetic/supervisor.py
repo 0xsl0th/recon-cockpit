@@ -80,6 +80,157 @@ def _boot_id() -> str:
         raise SupervisorRefusal() from None
 
 
+def _check_pidfd_subject(pidfd: int, pid: int) -> None:
+    """Require one bounded kernel pidfd target in the caller's PID namespace."""
+    try:
+        if os.readlink(f'/proc/self/fd/{pidfd}') != 'anon_inode:[pidfd]':
+            raise SupervisorRefusal()
+        with open(f'/proc/self/fdinfo/{pidfd}', 'rb') as stream:
+            raw = stream.read(1025)
+        if len(raw) > 1024:
+            raise SupervisorRefusal()
+        lines = raw.splitlines()
+        target = _status_integer(_status_field(lines, b'Pid'), 2147483647)
+        coordinates = _status_field(lines, b'NSpid')
+        if not 1 <= len(coordinates) <= 32:
+            raise SupervisorRefusal()
+        namespace_pids = tuple(_status_integer([part], 2147483647)
+                               for part in coordinates)
+        if (target != pid or namespace_pids[0] != pid
+                or any(item < 1 for item in namespace_pids)):
+            raise SupervisorRefusal()
+    except OSError:
+        raise SupervisorRefusal() from None
+
+
+def _require_live_waitable_child(pidfd: int) -> None:
+    """Check direct-child waitability without consuming its terminal event."""
+    try:
+        result = os.waitid(os.P_PIDFD, pidfd,
+                           os.WEXITED | os.WNOHANG | os.WNOWAIT)
+        poller = select.poll()
+        poller.register(pidfd, select.POLLIN | select.POLLHUP | select.POLLERR)
+        if result is not None or poller.poll(0):
+            raise SupervisorRefusal()
+    except (ChildProcessError, OSError):
+        raise SupervisorRefusal() from None
+
+
+class BirthChildPin:
+    """Own a launcher-supplied direct-child pidfd through expected installation.
+
+    This class does not create a child or prove that a pidfd came from clone3.
+    The caller keeps ownership if construction refuses. A successful handoff
+    moves the same pidfd into SourceChildMonitor without opening another one.
+    """
+
+    def __init__(self, pid: int, birth_pidfd: int):
+        if (type(pid) is not int or pid < 1 or type(birth_pidfd) is not int
+                or birth_pidfd < 0 or not hasattr(os, 'P_PIDFD')
+                or not hasattr(os, 'WNOWAIT') or not hasattr(os, 'waitid')
+                or not callable(getattr(signal, 'pidfd_send_signal', None))):
+            raise SupervisorRefusal()
+        owner_pid = os.getpid()
+        try:
+            boot_id = _boot_id()
+            _check_pidfd_subject(birth_pidfd, pid)
+            identity = linux._kernel_identity(pid)
+            if identity[1] != owner_pid:
+                raise SupervisorRefusal()
+            _require_live_waitable_child(birth_pidfd)
+            _check_pidfd_subject(birth_pidfd, pid)
+            if linux._kernel_identity(pid) != identity or _boot_id() != boot_id:
+                raise SupervisorRefusal()
+        except linux.PeerRefusal:
+            raise SupervisorRefusal() from None
+        self._pid = pid
+        self._pidfd = birth_pidfd
+        self._owner_pid = owner_pid
+        self._boot_id = boot_id
+        self._birth_identity = identity
+        self._state = 'live'
+
+    @property
+    def state(self) -> str:
+        return self._state
+
+    def _require_owned(self) -> int:
+        if (self._state not in ('live', 'failed')
+                or self._pidfd < 0 or os.getpid() != self._owner_pid):
+            raise SupervisorRefusal()
+        return self._pidfd
+
+    def handoff(self, *, expected_uid: int, expected_gid: int,
+                expected_namespaces: tuple[int, int, int, int]) -> 'SourceChildMonitor':
+        """Move the birth pidfd once after the fixed installer has completed."""
+        pidfd = self._require_owned()
+        if self._state != 'live':
+            raise SupervisorRefusal()
+        self._state = 'failed'
+        if (type(expected_uid) is not int or not 0 <= expected_uid <= 4294967294
+                or type(expected_gid) is not int
+                or not 0 <= expected_gid <= 4294967294
+                or type(expected_namespaces) is not tuple
+                or len(expected_namespaces) != 4
+                or any(type(item) is not int or item < 1
+                       for item in expected_namespaces)
+                or expected_namespaces[0] != self._birth_identity[4][0]):
+            raise SupervisorRefusal()
+        try:
+            _check_pidfd_subject(pidfd, self._pid)
+            _require_live_waitable_child(pidfd)
+            identity = linux._kernel_identity(self._pid)
+            if (identity[0] != self._birth_identity[0]
+                    or identity[1] != self._owner_pid
+                    or identity[2:] != (expected_uid, expected_gid,
+                                        expected_namespaces)
+                    or _boot_id() != self._boot_id):
+                raise SupervisorRefusal()
+            pinned = linux.PinnedProcess(self._pid, pidfd, *identity)
+            monitor = SourceChildMonitor._from_birth_pinned(pinned)
+            self._pidfd = -1
+            self._state = 'transferred'
+            return monitor
+        except (OSError, linux.PeerRefusal):
+            raise SupervisorRefusal() from None
+
+    def abort(self, *, deadline_ns: int) -> None:
+        """Kill and reap the birth child; UID may change during installation."""
+        pidfd = self._require_owned()
+        self._state = 'failed'
+        if (type(deadline_ns) is not int or not 0 < deadline_ns <= 9223372036854775807
+                or time.monotonic_ns() >= deadline_ns):
+            raise SupervisorRefusal()
+        _check_pidfd_subject(pidfd, self._pid)
+        try:
+            signal.pidfd_send_signal(pidfd, signal.SIGKILL, None, 0)
+        except ProcessLookupError:
+            pass  # An exited but unreaped child still needs waitid below.
+        except OSError:
+            raise SupervisorRefusal() from None
+        try:
+            poller = select.poll()
+            poller.register(pidfd, select.POLLIN | select.POLLHUP | select.POLLERR)
+            while True:
+                if time.monotonic_ns() >= deadline_ns:
+                    raise SupervisorRefusal()
+                result = os.waitid(os.P_PIDFD, pidfd, os.WEXITED | os.WNOHANG)
+                if result is not None:
+                    observed_ns = time.monotonic_ns()
+                    os.close(pidfd)
+                    self._pidfd = -1
+                    self._state = 'reaped'
+                    if (result.si_signo != signal.SIGCHLD
+                            or result.si_pid != self._pid
+                            or observed_ns >= deadline_ns):
+                        raise SupervisorRefusal()
+                    return
+                remaining = deadline_ns - time.monotonic_ns()
+                poller.poll(min(1000, max(1, (remaining + 999999) // 1000000)))
+        except (ChildProcessError, OSError):
+            raise SupervisorRefusal() from None
+
+
 class SourceChildMonitor:
     """Pin one unreaped direct source child and own its terminal wait.
 
@@ -105,6 +256,22 @@ class SourceChildMonitor:
             self._state = 'live'
         except linux.PeerRefusal:
             raise SupervisorRefusal() from None
+
+    @classmethod
+    def _from_birth_pinned(cls, pinned: linux.PinnedProcess) -> 'SourceChildMonitor':
+        """Adopt a checked post-install snapshot without reopening its pidfd."""
+        if type(pinned) is not linux.PinnedProcess or pinned.parent_pid != os.getpid():
+            raise SupervisorRefusal()
+        try:
+            linux.check_process(pinned)
+        except linux.PeerRefusal:
+            raise SupervisorRefusal() from None
+        monitor = cls.__new__(cls)
+        monitor._owner_pid = os.getpid()
+        monitor._state = 'live'
+        monitor._observed = False
+        monitor._pinned = pinned
+        return monitor
 
     @property
     def state(self) -> str:
