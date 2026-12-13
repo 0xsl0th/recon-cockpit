@@ -42,9 +42,49 @@ original PID1/driver evidence chain. A digest alone proves no installation.
 The eventual cold verifier needs the exact plan, prelock checkpoint and v2
 manifest bytes plus original process/confinement/descriptor observations.
 
-The temporary setup grammar, prelock record and export path, v2 packet/argument
-costs, exact FD schedule, first/second scrub, signal state, negative witnesses
-and failure cleanup need separate independent review before implementation.
+Independent security review passed only the following **non-operative** detail.
+One current-child setup pair carries four fixed 73-byte frames in order:
+`scrubbed`, `map_written`, `installed`, `enter_inert`. Each frame has `S43BOOT1`,
+one phase byte, exact plan hash, role-instance UUID4 bytes and one fresh nonce.
+Each endpoint enables `SO_PASSCRED` before clone; every receive requires exact
+per-message kernel credentials and exclusive-endpoint/live-pidfd binding, with
+phase-specific mapped UID/GID. Overflow/unmapped credentials, rights, malformed
+or duplicate frames and uncertain sends abort. There is no runtime-lock, START,
+grant or application field. The four legitimate frames cost 292 payload bytes
+per child and 2,044 across seven; hostile queue and transient FD cost must be
+measured. Endpoint closure and a final process snapshot are insufficient by
+themselves to prove inert entry or the exact installed filter. A seccomp rule
+allowing `execveat` only for a high FD is unsafe because an absolute path ignores
+the FD. A pinned native wrapper under a bounded interim policy is a candidate,
+not an approved handoff; the final filter must precede Python role code.
+
+The separate private prelock attempt would retain a <=4,096-byte exact plan,
+<=9 chained journal rows of <=3,072 bytes plus LF each, and on success the exact
+<=16,384-byte RuntimeLock preimage. The seven role rows need authenticated
+original PID1 observations before a final RuntimeLock exists; current public
+physical envelopes require that lock and cannot serve this phase. A proposed
+zero-rights `supervisor_driver:prelock_role_observation` bootstrap lifecycle arm
+on the existing endpoint carries exactly one <=2,048-byte complete canonical
+packet per role, with null operation ID. Driver embeds its exact packet object
+and observed PID1 peer binding in the row, fsyncs and reads back, then sends one
+zero-rights <=768-byte `driver_supervisor:prelock_role_retained` ACK on the
+existing reverse endpoint, bound to plan/attempt/role and exact packet/row
+digests. PID1 advances to the next child only after a matching durable ACK.
+Every send and receive counts within the existing 3,960 transport attempts.
+The exact worst-case packet and journal widths have not been proven. Storage or
+transport uncertainty leaves an unrepaired failed prefix and aborts/reaps the
+graph; a disk crash need not produce a terminal failure row.
+
+On success, fsynced/readback plan, journal and actual RuntimeLock bytes feed
+the acyclic v2 manifest and existing revision-0 selection before ordinary
+proposal/START. A future K07-only v2 public format would add exactly three
+members for those bytes and raise only its member/reader bound from nine to
+twelve after separate review. The v1 nine-member reader remains unchanged;
+4-MiB and 1,530-record global caps remain. Candidate maximum is 4,184,073 bytes
+and 1,441 records; exact grammar and witness must still be verified. The
+temporary setup, prelock and v2 transport types, exact FD schedule, native
+image/filter installation and inert-entry proof, signal state, negative
+witnesses and failure cleanup need separate independent review before staging.
 The existing ready FD ceilings, global 204-FD/process/task/deadline limits,
 K04/recovery boundaries and all native acceptance obligations stay unchanged.
 Credential release, external connectivity, native execution and S4.4 stay locked.
