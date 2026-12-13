@@ -26,6 +26,7 @@ LINUX_MEMFD = (sys.platform == 'linux' and hasattr(os, 'memfd_create')
 REQUIRED_SEALS = ((fcntl.F_SEAL_WRITE | fcntl.F_SEAL_GROW |
                    fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_SEAL)
                   if LINUX_MEMFD else None)
+linux_memfd_test = (lambda test: test) if sys.platform == 'linux' else pytest.mark.integration
 
 
 def test_fixed_public_selection_matches_inventory_without_runtime_json_dependency():
@@ -58,7 +59,7 @@ def test_selection_does_not_call_untrusted_object_repr():
     assert str(caught.value) == 'fixture_unavailable'
 
 
-@pytest.mark.skipif(not LINUX_MEMFD, reason='requires Linux memfd and proc')
+@linux_memfd_test
 @pytest.mark.parametrize('fixture_id', ['allowed', 'invalid', 'restricted'])
 def test_actual_memfd_seals_proc_reopen_readonly_and_local_alias_closure(
         monkeypatch, fixture_id):
@@ -97,7 +98,7 @@ def test_actual_memfd_seals_proc_reopen_readonly_and_local_alias_closure(
     owned.close()
 
 
-@pytest.mark.skipif(not LINUX_MEMFD, reason='requires Linux memfd and proc')
+@linux_memfd_test
 @pytest.mark.parametrize('fault', ['short_write', 'seal_failure', 'alias_mismatch'])
 def test_failures_close_all_local_descriptors_and_return_one_fixed_code(
         monkeypatch, fault):

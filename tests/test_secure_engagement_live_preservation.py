@@ -1218,7 +1218,7 @@ def test_exact_accepted_source_and_change_allowlist():
     }
     fixture_files = {
         'recon_cockpit_synthetic/fixture.py': '8a0f9cd0ddd4d8dd9914e73bfda6c0c7f4da9c511d370ed823516408d6d3249f',
-        'tests/test_secure_synthetic_fixture.py': '531a33adbcb01d991d1421deefa49a46c0421efe4fe708107d93bd5f68c652eb',
+        'tests/test_secure_synthetic_fixture.py': '00800a158b2019da92900802118c5af0aeb93e597b8076fc2aac0c7bad7d28b7',
     }
     fixture_imports = {
         'recon_cockpit_synthetic/fixture.py': {'fcntl', 'os', 'stat'},
