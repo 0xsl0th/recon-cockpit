@@ -81,7 +81,12 @@ proposal/START. A future K07-only v2 public format would add exactly three
 members for those bytes and raise only its member/reader bound from nine to
 twelve after separate review. The v1 nine-member reader remains unchanged;
 4-MiB and 1,530-record global caps remain. Candidate maximum is 4,184,073 bytes
-and 1,441 records; exact grammar and witness must still be verified. The
+and 1,441 records; exact grammar and witness must still be verified. An exact
+preclone PID1 parent FD-table preimage for each child must be retained and cold-
+resolvable to prove the first scrub; its digest or a final child snapshot is
+insufficient. The proposed three added members/twelve-member format has not
+yet shown where those preimages fit, so a separately reviewed bounded member
+or reallocation may be required without increasing the 4-MiB total. The
 temporary setup, prelock and v2 transport types, exact FD schedule, native
 image/filter installation and inert-entry proof, signal state, negative
 witnesses and failure cleanup need separate independent review before staging.

@@ -1156,7 +1156,12 @@ rule; the current nine-member v1 rule remains operative. Candidate worst-case
 arithmetic is 4,184,073 bytes and 1,441 records, inside the unchanged 4-MiB
 and 1,530-record global caps, but no codec witness or reader approval exists.
 The journal is evidence of PID1's authenticated claims, not standalone kernel
-proof. Exact plan/row/payload types and measured widths, per-role startup FD
+proof. In particular, the exact PID1 parent FD table immediately before each
+clone must be durably retained and cold-resolvable; a first-FD-set digest or
+final child snapshot cannot reconstruct it. The three added v2 members and
+twelve-member count are candidates only until this preclone preimage fits a
+reviewed bounded format; another member or reallocation may be necessary under
+the unchanged 4-MiB total. Exact plan/row/payload types and measured widths, per-role startup FD
 unions, native image/policy pins, inert-entry and negative physical witnesses,
 failure export/cleanup and independent code review remain prerequisites before
 an operative exception or native staging. `execution_lock`

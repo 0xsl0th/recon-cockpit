@@ -731,11 +731,11 @@ def test_exact_accepted_source_and_change_allowlist():
     environment_proposal = 'docs/professional-v1-release-environment.md'
     reviewed_documents = {
         environment_proposal: '020fd3c5323dad959acdece5d2a93c65004a8aaefbf414e5c2cc9341017909de',
-        'docs/stage4-synthetic-custody.md': '8fc9c47b03f4fe9df10b3bf69822b9fadce548b7a262f07648d91ee9fd7ca7fd',
-        'docs/stage4-synthetic-custody-gates.json': '29ff6fa7aed778239ae1c3ddcd25f3c1dc903f2795f52466e64ef18123323b64',
+        'docs/stage4-synthetic-custody.md': 'cd168e352cc1542b8b8a30df03e13f43b0bf9783fbe96dd4bba7bfc5619e3100',
+        'docs/stage4-synthetic-custody-gates.json': '250e4dd2a1676ef7a30713845126064d91fa98503f64fbd276e506fbff9c9020',
         'docs/stage4-synthetic-decision-ingress.md': 'dcfb977b47dcc4378af9ce8dd1989341437f078636f0ea9b326d14c7c9312484',
         'docs/stage4-synthetic-authority-store.md': 'f4a015a094b67bab009f49b99e4f57383d0268b67360c2ae39b5906e9f5f99bd',
-        'docs/stage4-synthetic-integrated-runtime.md': '13fc1bf1c863969e8f166528a8e7332def7a0024e697ad96d931422351e23cfd',
+        'docs/stage4-synthetic-integrated-runtime.md': '7c57f044d7c546337c420ab9db93f1bdd1272ad3991d778df9209d195e3f1f69',
     }
     for name, expected_sha256 in reviewed_documents.items():
         path = ROOT / name

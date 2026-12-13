@@ -4598,7 +4598,7 @@
     }
   ],
   "contract": "docs/stage4-synthetic-custody.md",
-  "contract_sha256": "8fc9c47b03f4fe9df10b3bf69822b9fadce548b7a262f07648d91ee9fd7ca7fd",
+  "contract_sha256": "cd168e352cc1542b8b8a30df03e13f43b0bf9783fbe96dd4bba7bfc5619e3100",
   "counting_rules": [
     "Canonical19 obligations remain unchanged; planned variants/node IDs are not executions.",
     "K01 terminal and A01 reference one physical outcome; do not execute or count it twice.",
@@ -12845,8 +12845,9 @@
       "image_entry_gate": "Four frames, endpoint closure and final proc/FD snapshot alone do not prove fixed inert wait or exact installed BPF. FD-number-only execveat filter has absolute-path bypass and is excluded. Pinned native wrapper under interim deny-effect policy is a candidate only; exact loader, final filter before Python role code, original entry and denial proof remain unresolved.",
       "prelock_private": "Separate owned 0700 attempt directory outside strict four-name K07 archive: exact plan <=4096 bytes, <=9 chained canonical journal rows each <=3072 bytes plus LF (<=27657 total), success-only exact actual RuntimeLock preimage <=16384 bytes. Opened, seven ordered role_staged, then staged or failed; torn/uncertain prefix permanently failed, no repair/retry. Fsync/readback and nonoverlapping driver FD5/6/7 phases require exact review.",
       "prelock_transport": "Proposed zero-rights supervisor_driver:prelock_role_observation on existing endpoint, one complete canonical <=2048-byte packet per role with operation_id null; exact packet object and observed PID1 peer retained in journal row. After fsync/readback, proposed zero-rights driver_supervisor:prelock_role_retained, one complete <=768-byte ACK per role binding plan/attempt/role and packet/row digests, required before next clone. All sends/receives count within 3960 existing transport attempts; exact payload/row width witnesses pending.",
+      "preclone_fd_preimage_gate": "The exact PID1 parent FD table immediately before each clone, including aliases and transient handles, must be durably retained and cold-resolvable. A first-FD-set digest or final child snapshot cannot reconstruct it. The candidate 9-row/3-member format has not proved this preimage fits; separately review bounded reallocation or a further v2 member under unchanged 4MiB/1530-record limits before staging.",
       "hash_order": "Actual RuntimeLock hash in successful prelock journal; journal and lock omit final-manifest hash; K07-only v2 manifest binds plan+journal+lock hashes; existing revision-0 selection binds v2 manifest hash before proposal/START. Historical v1 unaffected.",
-      "future_public_format": "K07-only v2 would add exact plan, journal and RuntimeLock as three public data members, changing the current nine-member/reader bound to twelve after separate operative review. Candidate aggregate 4184073 bytes and 1441 records fit unchanged 4MiB/1530-record global caps; exact codec/export/reader witnesses missing. Current nine-member v1 rule remains operative.",
+      "future_public_format": "K07-only v2 candidate would add exact plan, journal and RuntimeLock as three public data members, changing the current nine-member/reader bound to twelve after separate operative review. Candidate aggregate 4184073 bytes and 1441 records fit unchanged 4MiB/1530-record global caps, but the exact preclone FD-table preimages are not yet allocated; further reviewed member or reallocation may be necessary. Current nine-member v1 rule remains operative.",
       "independent_review_result": "Passed for non-operative tracked contract detail only; no at-birth exception, transient cap, staged process, native launch, v2 reader or prelock writer/codec approval."
     },
     "static_birth_model_not_a_limit": {
@@ -12887,6 +12888,7 @@
     "preimplementation_review_gates": [
       "Exact immutable plan/packet/checkpoint schemas and byte/queue/deadline costs",
       "Measured per-role inherited/setup/final FD unions and global maximum within 204",
+      "Exact retained and cold-resolvable preclone PID1 parent FD-table preimages for all seven births within unchanged public limits",
       "Fixed native shim source/binary/ABI and first/second scrub plus signal order",
       "Original UID/mount/seccomp/BPF/resource installation and physical denial witnesses",
       "Owner-private prelock failure retention/export and bounded cleanup",
