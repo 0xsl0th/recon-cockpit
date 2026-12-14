@@ -16,7 +16,64 @@ This slice does not implement ROE adoption, lease preparation, reservation, rele
 
 ## Validation and review
 
-Run focused offline Linux tests for private disk creation and reopen, exact schema/setting readback, pristine emptiness (not the future row-cap transaction rules), missing-state and orphan-journal refusal, path and symlink refusal, unexpected schema/corruption refusal, and read-only behavior. Ubuntu portable CI executes the storage tests; non-Linux CI deselects them with the project's existing integration marker because `O_PATH` and `/proc/self/fd` are Linux interfaces. These tests do not establish XFS quota, physical owner or native runtime readiness. Compare the embedded DDL byte for byte to the pinned inventory in tests; do not use the inventory as a runtime source. Run the affected preservation check after exact pins are recorded. Preserve any failed test output and correct the cause. Independent review must check the implementation and the amended preservation rule before publication. This validation cannot substitute for original refusal/clock issuance, authenticated credential use, physical cleanup, native isolation, trust/fixture/runtime pins, or an accepted S4.3 node.
+Run focused offline Linux tests for private disk creation and reopen, exact schema/setting readback, pristine emptiness (not the future row-cap transaction rules), missing-state and orphan-journal refusal, path and symlink refusal, unexpected schema/corruption refusal, and read-only behavior. Ubuntu portable CI executes the storage tests; non-Linux CI deselects them with the project's existing integration marker because `O_PATH` and `/proc/self/fd` are Linux interfaces. These tests do not establish project quota enforcement, physical owner or native runtime readiness. Compare the embedded DDL byte for byte to the pinned inventory in tests; do not use the inventory as a runtime source. Run the affected preservation check after exact pins are recorded. Preserve any failed test output and correct the cause. Independent review must check the implementation and the amended preservation rule before publication. This validation cannot substitute for original refusal/clock issuance, authenticated credential use, physical cleanup, native isolation, trust/fixture/runtime pins, or an accepted S4.3 node.
+
+## Ext4 compatibility amendment
+
+The preceding foundation scope and its original pins remain historical.
+This later amendment covers the seven existing paths in
+`source_scope.later_ext4_storage_compatibility`. It updates the [storage
+specification](stage4-synthetic-custody.md#authority-storage-on-the-reference-platform)
+and its runtime references. All existing operational gates remain closed.
+
+The reference machine is the Lenovo with Kali Linux x86_64 and standard ext4.
+Offline schema creation, management tests and cold inspection need no project
+setup. The inventory now matches the existing store's sole names,
+`authority.sqlite3` and `authority.sqlite3-journal`. Never search for the
+old proposed spelling or copy data to a new store on failure.
+
+The shared audit bounds enumeration to the permitted names and counts the
+directory and each member. It checks device, ownership and logical sizes and
+separately sums [Linux allocated blocks](https://man7.org/linux/man-pages/man7/inode.7.html)
+in 512-byte units. Excess and unknown allocation metadata cause refusal.
+Preallocation can exceed logical length and sparse files can consume less.
+This snapshot misses transient charges and unlinked open inodes, so the hard
+kernel limit remains mandatory. Creation syncs the held directory after SQL
+commit. A sync failure leaves creation unavailable without automatic cleanup
+or retry. A management sync failure after COMMIT leaves `commit_unknown`.
+Cold inspection never syncs, repairs or grants authority.
+
+`authority.inspect_storage_project(directory)` is a separate read-only
+diagnostic for an explicitly owned, empty 0700 directory on Linux x86_64.
+The locally imported `fcntl` reads the fixed `FS_IOC_FSGETXATTR` request.
+Project zero or absent inheritance yields `project_inheritance_missing`.
+Even a stable nonzero project with inheritance yields only
+`project_quota_unverified`. Unsafe paths, unsupported platforms, metadata
+drift or query failures raise the existing fixed `AuthorityStoreUnavailable`.
+The diagnostic is outside broker execution and introduces no broker syscall
+permission. It never configures, mounts, enables or certifies a project.
+
+### Reproduce the offline storage checks
+
+From a checkout on the target filesystem, use an owned private temporary
+directory on that filesystem. Confirm its type before attributing results.
+The tests use new synthetic stores only.
+
+```sh
+scratch=$(mktemp -d "$PWD/.storage-check.XXXXXXXX") || exit 1
+findmnt -n -T "$scratch" -o FSTYPE
+TMPDIR="$scratch" RECON_LINUX_INTEGRATION=0 python3 -m pytest -q --strict-markers \
+  -m 'not integration' tests/test_secure_synthetic_custody_authority.py
+```
+
+Retain failed evidence and remove only disposable fixtures after review.
+The tests cover the real SQLite page limit, rollback and reopen, child-only
+file-size denial, injected allocation and sync faults and project diagnostics.
+An ordinary ext4 directory may still permit a fourth inode or preallocation
+past 80 MiB. Check [project quota status](https://man7.org/linux/man-pages/man2/quotactl.2.html)
+separately. Inability to verify hard enforcement blocks native eligibility
+without blocking these offline tests. Successful reopens cannot demonstrate
+power-loss recovery, continuous quota enforcement or the AUTH05/06/07 faults.
 
 S4.4 remains separately gated. Restored defensive-tool access is not an engagement authorization. A named real credential, owned target, operation/effects, window, trust/routing, cleanup and revocation need the distinct operator authorization in `docs/stage4-engagement-custody.md` after S4.3 acceptance; no real credential is used by this slice.
 

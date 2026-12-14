@@ -1246,18 +1246,51 @@ authorized. Zero child capabilities do not establish supervisor metadata
 visibility; the retained metadata privileges are explicitly scoped and cannot
 authorize secret FD duplication or process-memory inspection.
 
-Physical storage is proposed on a dedicated **owned XFS project with enforced
-80MiB hard quota**, plus a three-inode limit for directory/database/journal.
-Database logical length remains32MiB through SQLite's page cap; broker FSIZE40MiB
-bounds journal length. Allocated-block quota and logical file limits are distinct.
-The directory is broker-only,0700, with constant database/journal names and0600
-files; inode/project identity and exact entries are checked. Filename semantics
-still trust the reviewed broker/SQLite/VFS. No quota is claimed to enforce honest
-code. Verify actual quota/inode/FSIZE denials on a separate disposable owned
-allocation, then bind controlled store faults to the authority witnesses.
-[Kernel XFS documentation](https://docs.kernel.org/admin-guide/xfs.html) distinguishes
-project quota accounting from enforcement. No filesystem, quota, mount or live
-store has been created or modified in this design work.
+### Authority storage on the reference platform
+
+The primary development and offline test environment is the existing Lenovo
+running Kali Linux x86_64 on ext4. No repartitioning, filesystem migration,
+new hardware or dedicated server is required. The original custody contract
+requires bounded storage, durability and fail-closed handling of uncertainty.
+The subsequent XFS-only proposal in `94fa650` selected one implementation.
+This amendment makes the safety properties mandatory across backends.
+
+- Keep one private 0700 directory with `authority.sqlite3` and only its
+  transactional `authority.sqlite3-journal`, both 0600. No aliases, migration,
+  alternate database names, links or live-store fallback. Pin device, root,
+  inode, ownership, project identity and inherited membership before use.
+  Preserve the broker-only mount, exclusive custody across broker death,
+  DELETE journaling, EXTRA synchronization, directory sync and readback.
+- Limit the database to 8,192 pages of 4,096 bytes (32 MiB) per connection.
+  Cap journal length and broker FSIZE at 40 MiB. Independently enforce a hard
+  80 MiB allocated-block budget and three charged inodes including the directory
+  for the full lifetime, including transient and unlinked open objects.
+  A logical size check, free-space estimate or later allocation snapshot cannot
+  enforce these bounds. Filename semantics still depend on the reviewed VFS,
+  SQLite and broker.
+- For native use, require a dedicated isolated project with verified hard
+  enforcement. [ext4](https://man7.org/linux/man-pages/man5/ext4.5.html) and
+  [XFS](https://docs.kernel.org/admin-guide/xfs.html) projects must meet the
+  same proof. Refuse absent, unknown, mutable, accounting-only or mismatched
+  limits. Verify identity, assignment and hard limits independently. Prevent
+  reassignment, escape, bypass or external writable aliases. Bind observations
+  to the runtime lock. Filesystem type alone never qualifies a store.
+- Before native use demonstrate actual block and inode quota denials separately
+  in a disposable owned allocation, with other limits allowing the operation.
+  Distinguish quota exhaustion from filesystem exhaustion. Independently
+  exercise FSIZE and SQLite page denial. Preserve the actual AUTH05/06/07
+  transaction fault and cleanup requirements. Unknown commit outcomes cannot
+  become permission. No retry, repair, quota reset or fallback.
+
+Stock ext4 without an enforced project supports offline work. It must refuse
+native admission. A private file-backed ext4 project on the same disk is a
+candidate for a separately reviewed deployment, with no required change to the
+host root filesystem. Its inner project would still need every proof above,
+plus bounded, reserved and exclusive backing storage, durable flush propagation
+and recovery, private attachment and verified cleanup. The backing file and
+filesystem metadata need their own explicit resource accounting. An image size
+or feature flag cannot replace a quota. No image attachment, host configuration
+or execution is authorized by this amendment.
 
 The public bundle has exactly nine members: manifest, context, result, authority,
 physical, progress, transaction-witness, observation and binding files. Inventory
