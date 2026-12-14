@@ -735,7 +735,7 @@ def test_exact_accepted_source_and_change_allowlist():
         'docs/stage4-synthetic-custody-gates.json': 'f0481864aac1c039b7254a212e4a2035270bb8349d924050792d86a09600df14',
         'docs/stage4-synthetic-decision-ingress.md': 'dcfb977b47dcc4378af9ce8dd1989341437f078636f0ea9b326d14c7c9312484',
         'docs/stage4-synthetic-authority-store.md': 'f4a015a094b67bab009f49b99e4f57383d0268b67360c2ae39b5906e9f5f99bd',
-        'docs/stage4-synthetic-integrated-runtime.md': '7c57f044d7c546337c420ab9db93f1bdd1272ad3991d778df9209d195e3f1f69',
+        'docs/stage4-synthetic-integrated-runtime.md': 'a4943e3dea0746c1455f443dd1f5a7418bdb0fe8c3c92b09fc0ad3ffb941e73a',
     }
     for name, expected_sha256 in reviewed_documents.items():
         path = ROOT / name
