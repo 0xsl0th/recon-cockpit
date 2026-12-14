@@ -732,7 +732,7 @@ def test_exact_accepted_source_and_change_allowlist():
     reviewed_documents = {
         environment_proposal: '020fd3c5323dad959acdece5d2a93c65004a8aaefbf414e5c2cc9341017909de',
         'docs/stage4-synthetic-custody.md': '024f16d4a36d6a0a6800bf5b95141ad08751b6e76f98ed086889c06762890e89',
-        'docs/stage4-synthetic-custody-gates.json': 'f0481864aac1c039b7254a212e4a2035270bb8349d924050792d86a09600df14',
+        'docs/stage4-synthetic-custody-gates.json': '5075e95656e0f6f774e7a50dac048e3347e273a1a592d8ffe38af428fafb0037',
         'docs/stage4-synthetic-decision-ingress.md': 'dcfb977b47dcc4378af9ce8dd1989341437f078636f0ea9b326d14c7c9312484',
         'docs/stage4-synthetic-authority-store.md': 'f4a015a094b67bab009f49b99e4f57383d0268b67360c2ae39b5906e9f5f99bd',
         'docs/stage4-synthetic-integrated-runtime.md': '7c57f044d7c546337c420ab9db93f1bdd1272ad3991d778df9209d195e3f1f69',
@@ -753,7 +753,7 @@ def test_exact_accepted_source_and_change_allowlist():
     s43_codec_files = {
         'recon_cockpit_synthetic/__init__.py': 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
         'recon_cockpit_synthetic/contract.py': 'bafa09249e47e0183d6c8f10285a8096afc6c0fc13dfe8acf87469e5998edfc7',
-        'recon_cockpit_synthetic/codec.py': 'e4b1f0920509b758d72cb0b34f3036574a832673a34fcd35ea008ca41b083c1c',
+        'recon_cockpit_synthetic/codec.py': 'b5ad1fac427712972eb964fac55da83857449309f7f7bea75e8a408b2348effe',
         'tests/test_secure_synthetic_custody_contract.py': '4283deae8bd83fd3804f96e53114cf7b130eebd26364e1f29cd9568d4f959c72',
     }
     s43_codec_imports = {
@@ -904,7 +904,7 @@ def test_exact_accepted_source_and_change_allowlist():
     assert archive_amendment['execution_and_acceptance_unchanged'] is True
     s43_archive_files = {
         'recon_cockpit_synthetic/evidence.py': 'e8a4d7365c057d3090157f54a3335cf531ee11676966f99d009a76317dc2708f',
-        'recon_cockpit_synthetic/inspect.py': '2854d2f0f3ef8f8f01f1fbbac50c3329189df56cc3d3e1e5988c9421f72ea843',
+        'recon_cockpit_synthetic/inspect.py': 'f3901817604ffda59a0148e1a807a83fa7ad66fc95f4de2b327f746018c6029f',
         'tests/test_secure_synthetic_custody_archive.py': '6e6bfee589be28d41eecac212cf36a14a57fa65ad418c37cbad2eaae0030c5d2',
     }
     s43_archive_imports = {
@@ -952,7 +952,7 @@ def test_exact_accepted_source_and_change_allowlist():
         'docs/stage4-synthetic-custody-gates.json': 'ae681345f2787c09b6fbe330d087be91dcb2433eddf4203d3d540ac45ec37bc0',
     }
     public_copy_files = {
-        'tests/test_secure_synthetic_public_copy_inspect.py': '09da66a66bf00ecc5f6d217b36a561d24ddcc2620ae029a20a8802069438ae7f',
+        'tests/test_secure_synthetic_public_copy_inspect.py': '515a17894bc0f34bda5242c7486daf346df0625456a9767f13266b221c3cc1af',
     }
     for name, expected_sha256 in public_copy_files.items():
         path = ROOT / name
@@ -971,6 +971,25 @@ def test_exact_accepted_source_and_change_allowlist():
             'hashlib', 'json', 'os', 'pytest', 'recon_cockpit_synthetic',
             'shutil', 'stat', 'subprocess', 'sys',
         }, name
+    progress_scope = gates['source_scope']['later_public_copy_progress_integrity']
+    assert progress_scope['status'] == 'independent_narrow_scope_review_passed_offline_only'
+    assert progress_scope['modified_paths'] == [
+        'recon_cockpit_synthetic/codec.py',
+        'recon_cockpit_synthetic/inspect.py',
+        'tests/test_secure_synthetic_public_copy_inspect.py',
+        'docs/stage4-synthetic-custody-gates.json',
+        'tests/test_secure_engagement_live_preservation.py',
+    ]
+    assert progress_scope['new_paths'] == []
+    assert progress_scope['implementation_authorized_for_this_slice_only'] is True
+    assert progress_scope['native_execution_and_acceptance_unchanged'] is True
+    assert progress_scope['previous_sha256'] == {
+        'recon_cockpit_synthetic/codec.py': 'e4b1f0920509b758d72cb0b34f3036574a832673a34fcd35ea008ca41b083c1c',
+        'recon_cockpit_synthetic/inspect.py': '2854d2f0f3ef8f8f01f1fbbac50c3329189df56cc3d3e1e5988c9421f72ea843',
+        'tests/test_secure_synthetic_public_copy_inspect.py': '09da66a66bf00ecc5f6d217b36a561d24ddcc2620ae029a20a8802069438ae7f',
+        'docs/stage4-synthetic-custody-gates.json': 'f0481864aac1c039b7254a212e4a2035270bb8349d924050792d86a09600df14',
+        'tests/test_secure_engagement_live_preservation.py': '30f93282d735fb686cc3c96eb8a20708428013a74e58594aeab0286b9e0edb52',
+    }
     integrated = gates['source_scope']['later_integrated_runtime_amendment']
     assert integrated['status'] == 'integrated_offline_design_review_passed_native_and_acceptance_locked'
     assert integrated['new_paths'] == [

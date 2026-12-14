@@ -2548,6 +2548,11 @@ def decode_progress_producer_claims(frame: bytes, expected_subjects: tuple) -> l
     granted; nulls remain unknown and never reset a prior cumulative claim.
     """
     records = decode_progress_jsonl(frame, expected_subjects)
+    return _check_progress_producer_claims(records)
+
+
+def _check_progress_producer_claims(records: list[dict]) -> list[dict]:
+    """Check one ordered producer stream after positional and grammar checks."""
     if len(records) > 16:
         raise ResultCodecError('invalid_result')
     if not records:
