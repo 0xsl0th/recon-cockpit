@@ -246,6 +246,126 @@ def test_untrusted_nonempty_jsonl_and_bad_cli_name_fail_closed(tmp_path):
         os.close(parent_fd)
 
 
+def _progress_id(number):
+    return f'00000000-0000-4000-8000-{number:012x}'
+
+
+def _sample(role, sequence, **changes):
+    instance = {'connector': 1, 'operation_worker': 2, 'owned_service': 3}[role]
+    record = dict(
+        schema_version='s43-progress-v1', record_id=_progress_id(instance * 100 + sequence),
+        issuer_role=role, issuer_instance_id=_progress_id(instance),
+        perspective=contract.PROGRESS_ROLE_PERSPECTIVES[role],
+        owner_id=_progress_id(4), session_id=_progress_id(5), clock_epoch_id=_progress_id(6),
+        graph_id=_progress_id(7), runtime_lock_sha256='c' * 64, operation_id=OPERATION,
+        sample_sequence=sequence, observed_monotonic_ns=sequence, stage='exchange',
+        reason=None, **dict.fromkeys(contract.PROGRESS_COUNTER_FIELDS))
+    record.update(changes)
+    return record
+
+
+def _inspect_progress(tmp_path, records):
+    original = _source(tmp_path)
+    before = _original_snapshot(original)
+    candidate = tmp_path / 'candidate'
+    shutil.copytree(original, candidate)
+    result = json.loads((candidate / 'result.json').read_bytes())
+    result['outcome'] = 'interrupted_unknown'
+    _write(candidate / 'result.json', _canonical(result))
+    frame = b''.join(_canonical(row) + b'\n' for row in records)
+    _write(candidate / 'progress.jsonl', frame)
+    _manifest_for(candidate)
+    # Derive the positional plan from fixture inputs, never from copied files.
+    plan = tuple((r['owner_id'], r['operation_id'], r['graph_id'], r['record_id'])
+                 for r in records)
+    assert codec.decode_public_jsonl_member(
+        (candidate / 'manifest.json').read_bytes(), frame, BUNDLE,
+        'progress.jsonl', plan) == records
+    snapshot = _original_snapshot(candidate)
+    parent = _parent_fd(tmp_path)
+    try:
+        status = inspect.inspect_owned_public_copy(
+            parent, 'candidate', CASE, BUNDLE, OPERATION,
+            {**EMPTY_RECORDS, 'progress.jsonl': plan})
+    finally:
+        os.close(parent)
+    assert _original_snapshot(original) == before
+    assert _original_snapshot(candidate) == snapshot
+    return status
+
+
+def _full_progress():
+    records = []
+    for sequence in range(1, 17):
+        records.extend([
+            _sample('connector', sequence, connection_attempts=1),
+            _sample('operation_worker', sequence, tls_outbound_bytes=sequence * 10),
+            _sample('owned_service', sequence, tls_outbound_bytes=sequence),
+        ])
+    return records
+
+
+def test_owned_progress_interleaved_at_limit(tmp_path):
+    assert _inspect_progress(tmp_path, _full_progress()) == 'structural_consistency'
+
+
+def test_owned_progress_partial_histories_keep_separate_counters(tmp_path):
+    records = [
+        _sample('operation_worker', 2, http_requests=1),
+        _sample('operation_worker', 1, operation_id=_progress_id(8), graph_id=_progress_id(9),
+                session_id=_progress_id(10), issuer_instance_id=_progress_id(11), http_requests=0),
+        _sample('operation_worker', 6),
+        _sample('operation_worker', 7, http_requests=1),
+    ]
+    assert _inspect_progress(tmp_path, records) == 'structural_consistency'
+
+
+@pytest.mark.parametrize('change, expected', [
+    ({'sample_sequence': 1}, 'ordering'),
+    ({'sample_sequence': 3}, 'ordering'),
+    ({'http_requests': 0}, 'ordering'),
+    ({'tls_outbound_bytes': 10}, 'ordering'),
+    ({'issuer_instance_id': _progress_id(9)}, 'identity'),
+])
+def test_owned_progress_rehashed_producer_conflict(tmp_path, change, expected):
+    records = [
+        _sample('operation_worker', 1, http_requests=1, tls_outbound_bytes=11),
+        _sample('owned_service', 1, server_received_requests=0),
+        _sample('operation_worker', 3),
+        _sample('connector', 1, connection_attempts=1),
+        _sample('operation_worker', 4),
+    ]
+    records[-1].update(change)
+    assert _inspect_progress(tmp_path, records) == expected
+
+
+@pytest.mark.parametrize('change', [
+    {'runtime_lock_sha256': 'd' * 64},
+    {'session_id': _progress_id(8)},
+    {'clock_epoch_id': _progress_id(8)},
+    {'graph_id': _progress_id(8)},
+    {'owner_id': _progress_id(8)},
+    {'issuer_instance_id': _progress_id(1)},
+])
+def test_owned_progress_cross_role_conflict(tmp_path, change):
+    records = [_sample('connector', 1), _sample('owned_service', 1, **change)]
+    assert _inspect_progress(tmp_path, records) == 'identity'
+
+
+def test_owned_progress_foreign_runtime_even_if_producers_agree(tmp_path):
+    records = [_sample(role, 1, runtime_lock_sha256='d' * 64)
+               for role in contract.PROGRESS_ROLE_PERSPECTIVES]
+    assert _inspect_progress(tmp_path, records) == 'identity'
+
+
+@pytest.mark.parametrize('all_roles', [False, True])
+def test_owned_progress_new_operation_cannot_reset_budget(tmp_path, all_roles):
+    records = _full_progress() if all_roles else _full_progress()[::3]
+    records.append(_sample('connector', 1, record_id=_progress_id(999),
+                           operation_id=_progress_id(8), graph_id=_progress_id(9)))
+    assert _inspect_progress(tmp_path, records) == 'budget'
+
+
 def test_huge_parent_fd_refuses_without_os_exception_or_echo():
     assert inspect.inspect_owned_public_copy(
         10 ** 100, 'candidate', CASE, BUNDLE, OPERATION,

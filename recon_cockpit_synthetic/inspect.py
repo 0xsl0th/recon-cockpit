@@ -200,10 +200,46 @@ def _copy_names(directory_fd: int, deadline_ns: int) -> set[str]:
     return names
 
 
+def _copy_check_progress(records: list[dict], runtime_lock_sha256: str) -> None:
+    """Check local consistency of verified rows, without authenticating producers."""
+    if len(records) > 48:
+        _copy_fail('budget')
+    # Recovery may retain multiple operations. Only the sample budget is
+    # shared across them. Never partition a stream by a claimed instance ID.
+    role_counts = {}
+    operations = {}
+    for row in records:
+        if row['runtime_lock_sha256'] != runtime_lock_sha256:
+            _copy_fail('identity')
+        role = row['issuer_role']
+        role_counts[role] = role_counts.get(role, 0) + 1
+        if role_counts[role] > 16:
+            _copy_fail('budget')
+        roles = operations.setdefault(row['operation_id'], {})
+        samples = roles.setdefault(role, [])
+        if samples and row['issuer_instance_id'] != samples[0]['issuer_instance_id']:
+            _copy_fail('identity')
+        samples.append(row)
+
+    for roles in operations.values():
+        subjects = {
+            (row['owner_id'], row['graph_id'], row['session_id'], row['clock_epoch_id'])
+            for samples in roles.values() for row in samples
+        }
+        instances = {samples[0]['issuer_instance_id'] for samples in roles.values()}
+        if len(subjects) != 1 or len(instances) != len(roles):
+            _copy_fail('identity')
+        for samples in roles.values():
+            try:
+                codec._check_progress_producer_claims(samples)
+            except codec.ResultCodecError:
+                _copy_fail('ordering')
+
+
 def _copy_inspect(parent_fd: int, bundle_name: str, expected_case_id: str,
                   expected_bundle_id: str, expected_operation_id: str,
                   expected_jsonl_records: dict[str, tuple]) -> str:
-    """Validate owned stable files and intrinsic grammar, never case semantics."""
+    """Check owned stable files, grammar and local progress, never case semantics."""
     deadline_ns = time.monotonic_ns() + _PUBLIC_READ_NS
     if (type(parent_fd) is not int or not 0 <= parent_fd <= 2147483647
             or type(bundle_name) is not str
@@ -249,7 +285,7 @@ def _copy_inspect(parent_fd: int, bundle_name: str, expected_case_id: str,
                 or sum(entry['records'] for entry in manifest['members']) > 1530):
             _copy_fail('custody')
         context_frame = held['context.json'][2]
-        codec.decode_case_context_record(
+        context = codec.decode_case_context_record(
             context_frame, expected_case_id, expected_bundle_id)
         context_entry = manifest['members'][2]
         if (context_entry['records'] != 1
@@ -261,9 +297,11 @@ def _copy_inspect(parent_fd: int, bundle_name: str, expected_case_id: str,
             expected_operation_id)
         for name in contract.PUBLIC_MANIFEST_NAMES:
             if name in _PUBLIC_JSONL:
-                codec.decode_public_jsonl_member(
+                records = codec.decode_public_jsonl_member(
                     manifest_frame, held[name][2], expected_bundle_id,
                     name, expected_jsonl_records[name])
+                if name == 'progress.jsonl':
+                    _copy_check_progress(records, context['runtime_lock_sha256'])
         for name, (opened_fd, original, frame) in held.items():
             _copy_check_time(deadline_ns)
             _copy_same_path(root_fd, name, opened_fd, original)

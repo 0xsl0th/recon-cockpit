@@ -11366,6 +11366,28 @@
       "previous_sha256": {
         "docs/stage4-synthetic-custody-gates.json": "6c256a8a993f50bb9910231a7bf89824d11f9f4b0d85e7391d00068535f2aece"
       }
+    },
+    "later_public_copy_progress_integrity": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/codec.py",
+        "recon_cockpit_synthetic/inspect.py",
+        "tests/test_secure_synthetic_public_copy_inspect.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "boundary": "Owned offline public-copy progress consistency after positional and grammar checks. Bind the claimed runtime to context and compare operation identities, role instances, sequences and known counters within each operation. Share the 16 per role and 48 total sample limits across histories. Unknown remains unknown. No producer authentication, original receipt, native execution or case credit.",
+      "remaining_proof": "S4-A01 and K01 terminal still require the original independent native observations and counters. S4-V03 still requires authoritative crosslinks, provenance and semantic verification on qualifying original evidence through both readers. Structural consistency cannot establish completeness or acceptance.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/codec.py": "e4b1f0920509b758d72cb0b34f3036574a832673a34fcd35ea008ca41b083c1c",
+        "recon_cockpit_synthetic/inspect.py": "2854d2f0f3ef8f8f01f1fbbac50c3329189df56cc3d3e1e5988c9421f72ea843",
+        "tests/test_secure_synthetic_public_copy_inspect.py": "09da66a66bf00ecc5f6d217b36a561d24ddcc2620ae029a20a8802069438ae7f",
+        "docs/stage4-synthetic-custody-gates.json": "f0481864aac1c039b7254a212e4a2035270bb8349d924050792d86a09600df14",
+        "tests/test_secure_engagement_live_preservation.py": "30f93282d735fb686cc3c96eb8a20708428013a74e58594aeab0286b9e0edb52"
+      }
     }
   },
   "stage4_acceptance": false,
