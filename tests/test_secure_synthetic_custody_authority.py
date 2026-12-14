@@ -226,6 +226,252 @@ def test_management_postcommit_readback_error_is_sticky_unknown(tmp_path, monkey
     assert authority.inspect_populated_store(directory) == 'offline_consistent'
 
 
+@pytest.mark.parametrize('project, flags, expected', [
+    (0, 0x200, 'project_inheritance_missing'),
+    (8, 0x100, 'project_inheritance_missing'),
+    (8, 0x200, 'project_quota_unverified'),
+])
+def test_storage_project_hints_never_authorize(tmp_path, monkeypatch, project, flags, expected):
+    directory = _private_directory(tmp_path)
+    before = directory.stat()
+    calls = []
+    monkeypatch.setattr(os, 'uname', lambda: os.uname_result(('Linux', '', '', '', 'x86_64')))
+
+    def get_attributes(fd, request, buf):
+        assert request == 0x801C581F and buf == bytes(28)
+        calls.append(os.fstat(fd).st_ino)
+        return (flags.to_bytes(4, 'little') + bytes(8)
+                + project.to_bytes(4, 'little') + bytes(12))
+
+    monkeypatch.setattr('fcntl.ioctl', get_attributes)
+    assert authority.inspect_storage_project(directory) == expected
+    assert calls == [before.st_ino, before.st_ino]
+    assert os.listdir(directory) == []
+    assert directory.stat().st_ctime_ns == before.st_ctime_ns
+
+
+@pytest.mark.parametrize('fault', [
+    'unsupported', 'ioctl', 'truncated', 'drift', 'replace', 'nonempty', 'symlink', 'mode',
+])
+def test_storage_project_uncertainty_refuses(tmp_path, monkeypatch, fault):
+    directory = _private_directory(tmp_path)
+    probe = directory
+    machine = 'unknown' if fault == 'unsupported' else 'x86_64'
+    monkeypatch.setattr(os, 'uname', lambda: os.uname_result(('Linux', '', '', '', machine)))
+    if fault == 'symlink':
+        probe = tmp_path / 'linked'
+        probe.symlink_to(directory)
+    if fault == 'mode':
+        directory.chmod(0o755)
+    calls = []
+
+    def get_attributes(fd, request, buf):
+        calls.append(fd)
+        if fault == 'ioctl':
+            raise OSError('unavailable')
+        if fault == 'truncated':
+            return bytes(27)
+        if fault == 'replace' and len(calls) == 1:
+            directory.rename(tmp_path / 'old')
+            directory.mkdir(mode=0o700)
+        if fault == 'nonempty' and len(calls) == 2:
+            (directory / 'unexpected').touch()
+        project = len(calls) if fault == 'drift' else 7
+        return (0x200).to_bytes(4, 'little') + bytes(8) + project.to_bytes(4, 'little') + bytes(12)
+
+    monkeypatch.setattr('fcntl.ioctl', get_attributes)
+    _refused(lambda: authority.inspect_storage_project(probe))
+    if fault in ('unsupported', 'mode', 'symlink'):
+        assert not calls
+    else:
+        with pytest.raises(OSError):
+            os.fstat(calls[0])
+
+
+@pytest.mark.parametrize('missing', ['uname', 'O_DIRECTORY', 'O_NOFOLLOW', 'O_CLOEXEC'])
+def test_storage_project_missing_platform_features(tmp_path, monkeypatch, missing):
+    directory = _private_directory(tmp_path)
+    with monkeypatch.context() as patch:
+        patch.delattr(os, missing)
+        _refused(lambda: authority.inspect_storage_project(directory))
+
+
+def test_storage_directory_replaced_during_final_audit(tmp_path, monkeypatch):
+    directory = _created(tmp_path)
+    old = tmp_path / 'original'
+    scan = authority._store_names
+    calls = 0
+
+    def replace_after_scan(fd, **kwargs):
+        nonlocal calls
+        names = scan(fd, **kwargs)
+        calls += 1
+        if calls == 3:  # preliminary scan, pre-open audit, final audit
+            directory.rename(old)
+            directory.mkdir(mode=0o700)
+        return names
+
+    monkeypatch.setattr(authority, '_store_names', replace_after_scan)
+    _invalid_existing_store(directory)
+    assert calls == 3 and not os.listdir(directory)
+    assert authority.verify_empty_store(old) == 'uninitialized'
+
+
+def test_storage_contract_matches_actual_files_and_limits():
+    inventory = json.loads((Path(__file__).resolve().parents[1]
+                            / 'docs/stage4-synthetic-custody-gates.json').read_text())
+    policy = inventory['runtime_policy_contract']['storage_enforcement']
+    assert policy['members'] == [authority.DATABASE_NAME, authority.DATABASE_NAME + '-journal']
+    assert policy['database_logical_max_bytes'] == authority.DATABASE_MAX_BYTES == 32 << 20
+    assert policy['broker_RLIMIT_FSIZE'] == policy['journal_logical_max_bytes']
+    assert policy['broker_RLIMIT_FSIZE'] == authority.JOURNAL_MAX_BYTES == 40 << 20
+    assert policy['project_hard_bytes'] == authority.DIRECTORY_MAX_BYTES == 80 << 20
+    assert policy['project_inode_hard_limit'] == 3
+    assert policy['project_filesystems'] == ['ext4', 'xfs']
+
+
+def _replace_metadata(monkeypatch, member, *, blocks=None, foreign=False):
+    original = os.stat
+
+    def changed(path, *args, **kwargs):
+        item = original(path, *args, **kwargs)
+        if path != member or kwargs.get('dir_fd') is None:
+            return item
+        fields = list(item)
+        if foreign:
+            fields[stat.ST_DEV] += 1
+        return os.stat_result(fields, {'st_blocks': blocks})
+
+    monkeypatch.setattr(os, 'stat', changed)
+
+
+@pytest.mark.parametrize('extra', [0, 1])
+def test_storage_counts_directory_allocation_even_on_cold_reopen(tmp_path, monkeypatch, extra):
+    directory = _created(tmp_path)
+    remaining = authority.DIRECTORY_MAX_BYTES // 512 - directory.stat().st_blocks
+    _replace_metadata(monkeypatch, authority.DATABASE_NAME, blocks=remaining + extra)
+    if extra:
+        _invalid_existing_store(directory)
+    else:
+        assert authority.verify_empty_store(directory) == 'uninitialized'
+
+
+@pytest.mark.parametrize('fault', ['missing', 'negative', 'allocated', 'foreign'])
+def test_storage_journal_allocation_and_device_fail_closed(tmp_path, monkeypatch, fault):
+    directory = _created(tmp_path)
+    writer = authority._ManagementStore(directory, _management_binding(monkeypatch))
+    journal = directory / (authority.DATABASE_NAME + '-journal')
+    try:
+        journal.touch(mode=0o600)
+        blocks = {'missing': None, 'negative': -1, 'allocated': 80 * 2048, 'foreign': 0}
+        _replace_metadata(monkeypatch, journal.name, blocks=blocks[fault],
+                          foreign=fault == 'foreign')
+        _refused(lambda: authority._audit_writer_files(
+            directory, writer._directory_fd, writer._file_fd, mutating=True))
+    finally:
+        journal.unlink()
+        writer.close()
+
+
+def test_storage_fourth_inode_refused_during_mutation(tmp_path, monkeypatch):
+    directory = _created(tmp_path)
+    writer = authority._ManagementStore(directory, _management_binding(monkeypatch))
+    try:
+        (directory / (authority.DATABASE_NAME + '-journal')).touch(mode=0o600)
+        (directory / 'extra').touch(mode=0o600)
+        _refused(lambda: authority._audit_writer_files(
+            directory, writer._directory_fd, writer._file_fd, mutating=True))
+    finally:
+        writer.close()
+
+
+def test_storage_directory_sync_failure_after_schema_commit(tmp_path, monkeypatch):
+    directory = _private_directory(tmp_path)
+    calls = []
+
+    def fault(fd):
+        calls.append(os.fstat(fd).st_ino)
+        raise OSError('synthetic sync failure')
+
+    monkeypatch.setattr(os, 'fsync', fault)
+    _refused(lambda: authority.create_empty_store(directory))
+    _refused(lambda: authority.create_empty_store(directory))
+    assert authority.verify_empty_store(directory) == 'uninitialized'
+    assert calls == [directory.stat().st_ino]
+
+
+def test_storage_directory_sync_failure_after_management_commit(tmp_path, monkeypatch):
+    directory = _created(tmp_path)
+    binding = _management_binding(monkeypatch)
+    writer = authority._ManagementStore(directory, binding)
+    calls = []
+
+    def fault(fd):
+        calls.append(fd)
+        raise OSError('synthetic sync failure')
+
+    monkeypatch.setattr(os, 'fsync', fault)
+    try:
+        _refused(lambda: writer.bootstrap_roe(_management_roe(binding)))
+        assert writer.state == 'commit_unknown'
+        _refused(lambda: writer.revoke_engagement(0))
+        assert calls == [writer._directory_fd]
+    finally:
+        writer.close()
+    assert authority.inspect_populated_store(directory) == 'offline_consistent'
+    assert len(calls) == 1
+
+
+def test_storage_real_sqlite_page_denial_preserves_store(tmp_path):
+    directory = _created(tmp_path)
+    database = directory / authority.DATABASE_NAME
+    before = database.read_bytes()
+    connection = sqlite3.connect(database, isolation_level=None)
+    try:
+        authority._settings(connection, reopening=True)
+        assert connection.execute('PRAGMA max_page_count').fetchone() == (8192,)
+        assert connection.execute('PRAGMA synchronous').fetchone() == (3,)
+        assert connection.execute('PRAGMA journal_mode').fetchone() == ('delete',)
+        connection.execute('BEGIN IMMEDIATE')
+        connection.execute('CREATE TABLE scratch (payload BLOB)')
+        with pytest.raises(sqlite3.OperationalError) as exc:
+            connection.execute('INSERT INTO scratch VALUES (zeroblob(?))',
+                               (authority.DATABASE_MAX_BYTES,))
+        assert exc.value.sqlite_errorcode == sqlite3.SQLITE_FULL
+        assert not connection.in_transaction
+    finally:
+        connection.close()
+    assert database.read_bytes() == before
+    assert authority.verify_empty_store(directory) == 'uninitialized'
+
+
+def test_storage_real_fsize_denial_is_child_local(tmp_path):
+    # This isolated interpreter owns only a disposable sparse file. The
+    # parent and SQLite are never subjected to the child's file size limit.
+    path = _private_directory(tmp_path) / 'size-test'
+    child = """
+import errno, os, resource, signal, sys
+limit = int(sys.argv[2])
+signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+fd = os.open(sys.argv[1], os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+try:
+    os.pwrite(fd, b'x', limit - 1)
+    try:
+        os.pwrite(fd, b'x', limit)
+    except OSError as exc:
+        if exc.errno != errno.EFBIG:
+            raise
+    else:
+        sys.exit(1)
+finally:
+    os.close(fd)
+"""
+    subprocess.run([sys.executable, '-I', '-c', child, str(path),
+                    str(authority.JOURNAL_MAX_BYTES)], check=True, timeout=10)
+    assert path.stat().st_size == 40 << 20
+
+
 def test_management_journal_quota_is_checked_without_opening_it(tmp_path, monkeypatch):
     directory = _created(tmp_path)
     binding = _management_binding(monkeypatch)

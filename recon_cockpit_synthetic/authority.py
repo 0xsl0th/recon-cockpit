@@ -421,10 +421,71 @@ def _assert_file_identity(directory_fd, file_fd, *, allow_empty=False):
         _refuse()
 
 
-def _assert_only_database(directory_fd):
-    # An empty foundation has no legitimate recovery journal or sidecar.
-    if os.listdir(directory_fd) != [DATABASE_NAME]:
+def _allocated_bytes(item):
+    # Linux reports st_blocks in 512-byte units, independent of page/block size.
+    blocks = getattr(item, 'st_blocks', None)
+    if type(blocks) is not int or blocks < 0:
         _refuse()
+    return blocks * 512
+
+
+def _store_names(directory_fd, *, empty=False, mutating=False):
+    allowed = set() if empty else {DATABASE_NAME}
+    if mutating:
+        allowed.add(DATABASE_NAME + '-journal')
+    names = set()
+    with os.scandir(directory_fd) as entries:
+        for entry in entries:
+            if entry.name not in allowed or entry.name in names:
+                _refuse()
+            names.add(entry.name)
+    if not empty and DATABASE_NAME not in names:
+        _refuse()
+    return names
+
+
+def _check_empty_directory(directory_fd):
+    item = os.fstat(directory_fd)
+    if not 0 <= item.st_size <= DIRECTORY_MAX_BYTES or _allocated_bytes(item) > DIRECTORY_MAX_BYTES:
+        _refuse()
+    _store_names(directory_fd, empty=True)
+
+
+def _project_attributes(directory_fd):
+    # Linux x86_64 UAPI, _IOR('X', 31, struct fsxattr). Never set attributes.
+    import fcntl
+    raw = fcntl.ioctl(directory_fd, 0x801C581F, bytes(28))
+    if type(raw) is not bytes or len(raw) != 28:
+        _refuse()
+    flags = int.from_bytes(raw[:4], 'little')
+    project_id = int.from_bytes(raw[12:16], 'little')
+    return project_id, bool(flags & 0x200)  # FS_XFLAG_PROJINHERIT
+
+
+def inspect_storage_project(directory):
+    """Read only an empty owned directory's project hints. No readiness result."""
+    try:
+        if not all(hasattr(os, name) for name in ('uname', 'O_DIRECTORY', 'O_NOFOLLOW', 'O_CLOEXEC')):
+            _refuse()
+        host = os.uname()
+        if host.sysname != 'Linux' or host.machine != 'x86_64':
+            _refuse()
+        fd = _directory_fd(directory)
+        try:
+            _check_empty_directory(fd)
+            project_id, inherited = _project_attributes(fd)
+            _assert_directory_identity(directory, fd)
+            if _project_attributes(fd) != (project_id, inherited):
+                _refuse()
+            _check_empty_directory(fd)
+            _assert_directory_identity(directory, fd)
+            if not project_id or not inherited:
+                return 'project_inheritance_missing'
+            return 'project_quota_unverified'
+        finally:
+            os.close(fd)
+    except (ImportError, OSError, ValueError, TypeError, AuthorityStoreUnavailable):
+        raise AuthorityStoreUnavailable() from None
 
 
 def _connect(directory_fd, file_fd, *, create):
@@ -807,12 +868,14 @@ def _verify_populated(connection):
 def _run(directory, *, create, populated=False):
     directory_fd = _directory_fd(directory)
     try:
-        if create and os.listdir(directory_fd):
-            _refuse()
-        if not create:
-            _assert_only_database(directory_fd)
+        if create:
+            _check_empty_directory(directory_fd)
+        else:
+            _store_names(directory_fd)
         file_fd = _file_fd(directory_fd, create=create)
         try:
+            _audit_writer_files(directory, directory_fd, file_fd, mutating=False,
+                                allow_empty=create)
             connection = _connect(directory_fd, file_fd, create=create)
             try:
                 _assert_file_identity(directory_fd, file_fd, allow_empty=create)
@@ -826,15 +889,14 @@ def _run(directory, *, create, populated=False):
                     except BaseException:
                         connection.execute('ROLLBACK;')
                         raise
+                    os.fsync(directory_fd)
                 if populated:
                     _verify_populated(connection)
                 else:
                     _verify(connection)
             finally:
                 connection.close()
-            _assert_file_identity(directory_fd, file_fd)
-            _assert_only_database(directory_fd)
-            _assert_directory_identity(directory, directory_fd)
+            _audit_writer_files(directory, directory_fd, file_fd, mutating=False)
         finally:
             os.close(file_fd)
     finally:
@@ -878,27 +940,32 @@ def _new_id():
     return str(uuid.uuid4())
 
 
-def _audit_writer_files(directory, directory_fd, file_fd, *, mutating):
+def _audit_writer_files(directory, directory_fd, file_fd, *, mutating, allow_empty=False):
+    """Veto inconsistent writer files even on cold open. No quota inference."""
     _assert_directory_identity(directory, directory_fd)
-    _assert_file_identity(directory_fd, file_fd)
-    names = set(os.listdir(directory_fd))
-    allowed = {DATABASE_NAME, DATABASE_NAME + '-journal'} if mutating else {DATABASE_NAME}
-    if DATABASE_NAME not in names or not names <= allowed:
-        _refuse()
-    total = os.fstat(directory_fd).st_size
+    _assert_file_identity(directory_fd, file_fd, allow_empty=allow_empty)
+    names = _store_names(directory_fd, mutating=mutating)
+    root = os.fstat(directory_fd)
+    total = root.st_size
+    allocated = _allocated_bytes(root)
     if total < 0:
         _refuse()
     for name in names:
         item = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
-        if (not stat.S_ISREG(item.st_mode) or item.st_uid != os.geteuid()
+        if (item.st_dev != root.st_dev
+                or not stat.S_ISREG(item.st_mode) or item.st_uid != os.geteuid()
                 or stat.S_IMODE(item.st_mode) != _DATABASE_MODE or item.st_nlink != 1):
+            _refuse()
+        if name == DATABASE_NAME and item.st_ino != os.fstat(file_fd).st_ino:
             _refuse()
         limit = DATABASE_MAX_BYTES if name == DATABASE_NAME else JOURNAL_MAX_BYTES
         if item.st_size < 0 or item.st_size > limit:
             _refuse()
         total += item.st_size
-    if total > DIRECTORY_MAX_BYTES:
+        allocated += _allocated_bytes(item)
+    if total > DIRECTORY_MAX_BYTES or allocated > DIRECTORY_MAX_BYTES:
         _refuse()
+    _assert_directory_identity(directory, directory_fd)
 
 
 class _ManagementStore:
@@ -920,7 +987,7 @@ class _ManagementStore:
                 _refuse()
             binding.check()
             self._directory_fd = _directory_fd(directory)
-            _assert_only_database(self._directory_fd)
+            _store_names(self._directory_fd)
             self._file_fd = _file_fd(self._directory_fd, create=False)
             _audit_writer_files(directory, self._directory_fd, self._file_fd,
                                 mutating=False)
@@ -1073,6 +1140,7 @@ class _ManagementStore:
         # From here, a failed COMMIT or readback has unknown durability.
         try:
             self._commit()
+            os.fsync(self._directory_fd)
             self._custody(mutating=False)
             state = self._readback()
             if any(state[key] != value for key, value in expected.items()):

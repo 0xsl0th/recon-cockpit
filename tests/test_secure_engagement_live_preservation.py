@@ -731,11 +731,11 @@ def test_exact_accepted_source_and_change_allowlist():
     environment_proposal = 'docs/professional-v1-release-environment.md'
     reviewed_documents = {
         environment_proposal: '020fd3c5323dad959acdece5d2a93c65004a8aaefbf414e5c2cc9341017909de',
-        'docs/stage4-synthetic-custody.md': '024f16d4a36d6a0a6800bf5b95141ad08751b6e76f98ed086889c06762890e89',
-        'docs/stage4-synthetic-custody-gates.json': '5075e95656e0f6f774e7a50dac048e3347e273a1a592d8ffe38af428fafb0037',
+        'docs/stage4-synthetic-custody.md': 'a55710bf771810f750708474d3d733cf4c88fe53f6ad791c9607f735226ca8a6',
+        'docs/stage4-synthetic-custody-gates.json': '96307238c9aac040005aefa40e39db091e8cf9ad39453586504aeb8621a95f3e',
         'docs/stage4-synthetic-decision-ingress.md': 'dcfb977b47dcc4378af9ce8dd1989341437f078636f0ea9b326d14c7c9312484',
-        'docs/stage4-synthetic-authority-store.md': 'f4a015a094b67bab009f49b99e4f57383d0268b67360c2ae39b5906e9f5f99bd',
-        'docs/stage4-synthetic-integrated-runtime.md': 'a4943e3dea0746c1455f443dd1f5a7418bdb0fe8c3c92b09fc0ad3ffb941e73a',
+        'docs/stage4-synthetic-authority-store.md': '87b6155beb29f9a390e810c4fed516722a9f92d5d4d86f6fed595c731e2766aa',
+        'docs/stage4-synthetic-integrated-runtime.md': 'eb195e100bd63565e166d95b11e39e5dd08e2d9414a6bb59fa75a3274cf4d3df',
     }
     for name, expected_sha256 in reviewed_documents.items():
         path = ROOT / name
@@ -804,13 +804,36 @@ def test_exact_accepted_source_and_change_allowlist():
         'tests/test_secure_engagement_live_preservation.py',
     ]
     assert amendment['execution_and_acceptance_unchanged'] is True
-    s43_authority_files = {
+    storage_scope = gates['source_scope']['later_ext4_storage_compatibility']
+    assert storage_scope['status'] == 'independent_narrow_scope_review_passed_offline_only'
+    assert storage_scope['modified_paths'] == [
+        'recon_cockpit_synthetic/authority.py',
+        'tests/test_secure_synthetic_custody_authority.py',
+        'docs/stage4-synthetic-custody.md',
+        'docs/stage4-synthetic-integrated-runtime.md',
+        'docs/stage4-synthetic-authority-store.md',
+        'docs/stage4-synthetic-custody-gates.json',
+        'tests/test_secure_engagement_live_preservation.py',
+    ]
+    assert storage_scope['new_paths'] == []
+    assert storage_scope['implementation_authorized_for_this_slice_only'] is True
+    assert storage_scope['native_execution_and_acceptance_unchanged'] is True
+    assert storage_scope['previous_sha256'] == {
         'recon_cockpit_synthetic/authority.py': 'c8b1684fa991d5d5d5e328422da535309770eecd04b4fcffdc1ac9615493acc8',
         'tests/test_secure_synthetic_custody_authority.py': '61312831b6111c0a7d3f281d1f143e428e666ad75db0735f0561603bef0fdad3',
+        'docs/stage4-synthetic-custody.md': '024f16d4a36d6a0a6800bf5b95141ad08751b6e76f98ed086889c06762890e89',
+        'docs/stage4-synthetic-integrated-runtime.md': 'a4943e3dea0746c1455f443dd1f5a7418bdb0fe8c3c92b09fc0ad3ffb941e73a',
+        'docs/stage4-synthetic-authority-store.md': 'f4a015a094b67bab009f49b99e4f57383d0268b67360c2ae39b5906e9f5f99bd',
+        'docs/stage4-synthetic-custody-gates.json': '5075e95656e0f6f774e7a50dac048e3347e273a1a592d8ffe38af428fafb0037',
+        'tests/test_secure_engagement_live_preservation.py': '4a7df10a824a71a29bfe3887d8cba0e9b8b7f93bdfb66b58fc85670ea7b40ee4',
+    }
+    s43_authority_files = {
+        'recon_cockpit_synthetic/authority.py': '3b13580ef594af0c75b94e1b5b95d20d4ff5bacf2fcf4acb7245764dd6cf3498',
+        'tests/test_secure_synthetic_custody_authority.py': '61ae30194884fe5406f0f239142502e187a3e0baf5a3a70bb658ac8ad0dc5730',
     }
     s43_authority_imports = {
         'recon_cockpit_synthetic/authority.py': {
-            'hashlib', 'json', 'os', 'recon_cockpit_synthetic', 'sqlite3', 'stat', 'uuid',
+            'fcntl', 'hashlib', 'json', 'os', 'recon_cockpit_synthetic', 'sqlite3', 'stat', 'uuid',
         },
         'tests/test_secure_synthetic_custody_authority.py': {
             'hashlib', 'json', 'os', 'pathlib', 'pytest', 'recon_cockpit_synthetic',

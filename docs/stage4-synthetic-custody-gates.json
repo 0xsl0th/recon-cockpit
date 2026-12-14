@@ -4598,7 +4598,7 @@
     }
   ],
   "contract": "docs/stage4-synthetic-custody.md",
-  "contract_sha256": "024f16d4a36d6a0a6800bf5b95141ad08751b6e76f98ed086889c06762890e89",
+  "contract_sha256": "a55710bf771810f750708474d3d733cf4c88fe53f6ad791c9607f735226ca8a6",
   "counting_rules": [
     "Canonical19 obligations remain unchanged; planned variants/node IDs are not executions.",
     "K01 terminal and A01 reference one physical outcome; do not execute or count it twice.",
@@ -9420,29 +9420,36 @@
     },
     "official_references": [
       "https://docs.kernel.org/admin-guide/xfs.html",
+      "https://man7.org/linux/man-pages/man5/ext4.5.html",
+      "https://man7.org/linux/man-pages/man2/quotactl.2.html",
+      "https://man7.org/linux/man-pages/man7/inode.7.html",
       "https://man7.org/linux/man-pages/man2/waitid.2.html",
       "https://docs.python.org/3/library/sqlite3.html"
     ],
     "status": "proposed_review_pending",
     "storage_enforcement": {
-      "availability": "Host/project setup permission and quota support must be verified before launch. No project/disk/mount/quota has been created or changed by this design turn.",
+      "availability": "Kali Linux x86_64 on the Lenovo with standard ext4 is the reference for development and offline tests. No mandatory repartitioning, migration, new hardware or server. Native use requires separately verified application, permissions and hard limits on the selected private allocation.",
       "broker_RLIMIT_FSIZE": 41943040,
       "database_logical_max_bytes": 33554432,
       "directory_mode": "0700",
       "durability": "DELETE journal, synchronous EXTRA, directory sync/readback and independently configured connections remain required. Keep the owned filesystem/store alive across broker death; no tmpfs durability claim or reset on recovery.",
-      "filesystem": "Dedicated owned XFS project with quota enforcement, not accounting-only pqnoenforce; no fallback to the live filesystem/database.",
-      "identity": "ProjectID/device/inode/root ownership and inherited project assignment read back before store creation, frozen to owned allocation. Only broker private mount; no cross-project hardlinks/symlinks or writable external aliases.",
+      "filesystem": "Dedicated private project with continuous kernel enforcement of allocated bytes and charged inodes including the directory, transient and unlinked open objects. No accounting-only, unchecked, shared, tmpfs or live storage fallback. A filesystem label, feature, image, snapshot or free-space reading cannot qualify.",
+      "identity": "Pin device, root ownership, inode and nonzero ProjectID with inherited assignment before store creation. Independently verify the hard limits, assignment, immutability, isolation and continuing enforcement. Only broker private mount, no quota bypass, reassignment, external writable aliases, cross-project hardlinks or symlinks.",
       "journal_logical_max_bytes": 41943040,
       "logical_vs_allocated": "SQL max_page_count bounds database logical length; RLIMIT_FSIZE bounds journal file length; project hard quota bounds allocated blocks. They are separate checks, not interchangeable. Exact two-file enumeration and stat sizes checked before/after each transaction; unexpected entries block authority.",
       "member_mode": "0600",
       "members": [
-        "authority.sqlite",
-        "authority.sqlite-journal"
+        "authority.sqlite3",
+        "authority.sqlite3-journal"
       ],
       "path_policy": "Broker and pinned SQLite/VFS are trusted. Constant absolute private paths with prechecked dir/inode and isolated mount; no caller-supplied SQL/path/URI options. Kernel quota is not a proof of filename semantics or honest broker behavior.",
       "positive_denial": "Before first native acceptance, separate disposable owned project allocation demonstrates real hard-block/inode/FSIZE denials plus SQLite page limit, without filling live disks. Bind controlled quota fault into AUTH05/06/07 and cleanup proof. This is an explicit prerequisite, not executed evidence.",
       "project_hard_bytes": 83886080,
-      "project_inode_hard_limit": 3
+      "project_inode_hard_limit": 3,
+      "project_filesystems": [
+        "ext4",
+        "xfs"
+      ]
     },
     "supervisor_identity": "Namespace root during bootstrap; retained post-bootstrap capabilities limited to CAP_KILL and CAP_SYS_PTRACE for metadata visibility only, with seccomp forbidding ptrace/process_vm_readv/process_vm_writev/pidfd_getfd. Exact capability effectiveness must be physically demonstrated. All other roles zero capabilities. Recovery profile retains no added capability: only its exact declared pidfd stop/continue/cleanup operations are proposed; native effectiveness remains unproved.",
     "syscall_candidate": {
@@ -11387,6 +11394,32 @@
         "tests/test_secure_synthetic_public_copy_inspect.py": "09da66a66bf00ecc5f6d217b36a561d24ddcc2620ae029a20a8802069438ae7f",
         "docs/stage4-synthetic-custody-gates.json": "f0481864aac1c039b7254a212e4a2035270bb8349d924050792d86a09600df14",
         "tests/test_secure_engagement_live_preservation.py": "30f93282d735fb686cc3c96eb8a20708428013a74e58594aeab0286b9e0edb52"
+      }
+    },
+    "later_ext4_storage_compatibility": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/authority.py",
+        "tests/test_secure_synthetic_custody_authority.py",
+        "docs/stage4-synthetic-custody.md",
+        "docs/stage4-synthetic-integrated-runtime.md",
+        "docs/stage4-synthetic-authority-store.md",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "boundary": "Portable storage specification and offline authority files only. Use the existing SQLite names. Bound entries, devices, logical length and visible allocations, require postcommit directory sync, and allow only a read-only x86_64 Linux project inheritance diagnostic via fcntl. No broker syscall expansion, host configuration, migration or eligibility decision.",
+      "remaining_proof": "The same identity, durability, kernel quota, positive denial, transaction fault and cleanup evidence remains mandatory on ext4 and XFS. A private file-backed allocation additionally requires independently reviewed backing limits, attachment and failure safety. No native, staging, credential or acceptance credit.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/authority.py": "c8b1684fa991d5d5d5e328422da535309770eecd04b4fcffdc1ac9615493acc8",
+        "tests/test_secure_synthetic_custody_authority.py": "61312831b6111c0a7d3f281d1f143e428e666ad75db0735f0561603bef0fdad3",
+        "docs/stage4-synthetic-custody.md": "024f16d4a36d6a0a6800bf5b95141ad08751b6e76f98ed086889c06762890e89",
+        "docs/stage4-synthetic-integrated-runtime.md": "a4943e3dea0746c1455f443dd1f5a7418bdb0fe8c3c92b09fc0ad3ffb941e73a",
+        "docs/stage4-synthetic-authority-store.md": "f4a015a094b67bab009f49b99e4f57383d0268b67360c2ae39b5906e9f5f99bd",
+        "docs/stage4-synthetic-custody-gates.json": "5075e95656e0f6f774e7a50dac048e3347e273a1a592d8ffe38af428fafb0037",
+        "tests/test_secure_engagement_live_preservation.py": "4a7df10a824a71a29bfe3887d8cba0e9b8b7f93bdfb66b58fc85670ea7b40ee4"
       }
     }
   },
