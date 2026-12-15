@@ -551,6 +551,29 @@ def _lease_reject(record, code):
     return _reject(lambda: codec.decode_public_lease(_wire(record), SUBJECT, OTHER, LEASE_ID), code)
 
 
+def test_public_operation_profile_matches_inventory(pytestconfig):
+    inventory = pytestconfig.rootpath / 'docs/stage4-synthetic-custody-gates.json'
+    operation = json.loads(inventory.read_bytes())['operation']
+    digest = hashlib.sha256(_wire(operation)).hexdigest()
+    roe, lease = _roe(), _lease()
+    assert digest == roe['operation_profile_sha256'] == lease['operation_profile_sha256']
+    _roe_roundtrip(roe)
+    _lease_accept(lease)
+
+    # Only the digest reaches these codecs. Actual endpoint checks require the runtime.
+    for field, value in (
+        ('numeric_address', '127.0.0.2'),
+        ('port', 9444),
+        ('host', 'other.owned.invalid:9443'),
+        ('sni', 'other.owned.invalid'),
+    ):
+        assert operation[field] != value
+        changed = hashlib.sha256(_wire({**operation, field: value})).hexdigest()
+        assert changed != digest
+        _roe_reject(dict(roe, operation_profile_sha256=changed), 'invalid_value')
+        _lease_reject(dict(lease, operation_profile_sha256=changed), 'invalid_value')
+
+
 def test_public_lease_canonical_examples():
     for state, kind, released in LEASE_STATES:
         for cancel in (False, True):

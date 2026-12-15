@@ -12427,6 +12427,24 @@
         "docs/stage4-synthetic-custody-gates.json": "4ace01424c8e3d242457450b3a3d6fde1b3af23874103c4214421caa61362ebc",
         "tests/test_secure_engagement_live_preservation.py": "fc431aea573a146054a15c35fbcf6f65458ef85b363ecec9cf317c02387564b3"
       }
+    },
+    "later_offline_operation_profile_digest": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "tests/test_secure_synthetic_custody_contract.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "boundary": "One unmapped offline test hashes the canonical public operation in this inventory. Check the ROE and lease examples against that digest and require both codecs to reject digests for individual address, port, Host and SNI changes.",
+      "remaining_proof": "S4-A06 still requires actual binding refusals, trust failures, controls and original observations. No execution or acceptance credit.",
+      "previous_sha256": {
+        "tests/test_secure_synthetic_custody_contract.py": "40aa9cf214e2564af6ec1d0a080610e5bfc76beea69863c8df9c2f2c37b64123",
+        "docs/stage4-synthetic-custody-gates.json": "9fc72db1a845e6a090b280b712a23733d74b6f84080f97dac8a4f87405e8e1b4",
+        "tests/test_secure_engagement_live_preservation.py": "838088563ef1037ee43919165f08d9ab51f86dfeb27c4c4b61b06c5fe2aa1073"
+      }
     }
   },
   "stage4_acceptance": false,
