@@ -2431,6 +2431,39 @@ def _copy_validate_inputs(inputs: tuple | None, positions: tuple) -> None:
         _copy_fail('unavailable_context')
 
 
+def _copy_context(frame, entry, case_id, bundle_id, expected_inputs):
+    context = codec.decode_case_context_record(frame, case_id, bundle_id)
+    if expected_inputs is not None:
+        mapping = context['parent_id'], context['variant_id'], context['node_id']
+        if (mapping, context['code_manifest_sha256'], context['runtime_lock_sha256'],
+                context['graph_manifest_sha256']) != expected_inputs[:4]:
+            _copy_fail('identity')
+    if (entry['records'] != 1 or entry['bytes'] != len(frame)
+            or entry['sha256'] != hashlib.sha256(frame).hexdigest()):
+        _copy_fail('custody')
+    return context
+
+
+def _copy_profile_lines(frame: bytes, limits: tuple, planned: int, *, budget_first: bool) -> None:
+    max_records, width = limits
+    count = frame.count(b'\n')
+    # AUTH01 transactions already require a budget check before plan matching.
+    if not budget_first and count != planned:
+        _copy_fail('schema')
+    if count > max_records:
+        _copy_fail('budget')
+    # Avoid allocating a list of lines from untrusted bytes. A missing final
+    # newline within the width is still rejected by the member codec.
+    start = 0
+    for _ in range(count):
+        end = frame.find(b'\n', start, start + width + 1)
+        if end < 0:
+            _copy_fail('budget')
+        start = end + 1
+    if len(frame) - start > width:
+        _copy_fail('budget')
+
+
 def _copy_inspect(parent_fd: int, bundle_name: str, expected_case_id: str,
                   expected_bundle_id: str, expected_operation_id: str,
                   expected_jsonl_records: dict[str, tuple], expected_inputs: tuple | None) -> str:
@@ -2476,28 +2509,24 @@ def _copy_inspect(parent_fd: int, bundle_name: str, expected_case_id: str,
         manifest_frame = held['manifest.json'][2]
         manifest = codec.decode_public_manifest_claims(manifest_frame, expected_bundle_id)
         total_bytes = len(manifest_frame)
+        context = None
+        limits = {}
         for entry in manifest['members']:
             name = entry['name']
             cap = contract.PUBLIC_MANIFEST_MEMBER_LIMITS[name][0]
+            if name in limits:
+                max_records, width = limits[name]
+                cap = min(cap, max_records * (width + 1))
             held[name] = _copy_member(root_fd, name, cap, deadline_ns)
             total_bytes += len(held[name][2])
             if total_bytes > contract.PUBLIC_MANIFEST_TOTAL_BYTES_MAX:
                 _copy_fail('oversize')
-        if (manifest['total_bytes'] != total_bytes - len(manifest_frame)
+            # The manifest codec fixes context before every profile-limited member.
+            if name == 'context.json':
+                context = _copy_context(held[name][2], entry, expected_case_id, expected_bundle_id, expected_inputs)
+                limits = _recovery_member_limits(context['parent_id'])
+        if (context is None or manifest['total_bytes'] != total_bytes - len(manifest_frame)
                 or sum(entry['records'] for entry in manifest['members']) > 1530):
-            _copy_fail('custody')
-        context_frame = held['context.json'][2]
-        context = codec.decode_case_context_record(
-            context_frame, expected_case_id, expected_bundle_id)
-        if expected_inputs is not None:
-            mapping = context['parent_id'], context['variant_id'], context['node_id']
-            if (mapping, context['code_manifest_sha256'], context['runtime_lock_sha256'],
-                    context['graph_manifest_sha256']) != expected_inputs[:4]:
-                _copy_fail('identity')
-        context_entry = manifest['members'][2]
-        if (context_entry['records'] != 1
-                or context_entry['bytes'] != len(context_frame)
-                or context_entry['sha256'] != hashlib.sha256(context_frame).hexdigest()):
             _copy_fail('custody')
         selected = codec.decode_public_result_member(
             manifest_frame, held['result.json'][2], expected_bundle_id,
@@ -2509,11 +2538,10 @@ def _copy_inspect(parent_fd: int, bundle_name: str, expected_case_id: str,
         transactions = []
         for name in contract.PUBLIC_MANIFEST_NAMES:
             if name in _PUBLIC_JSONL:
-                if name == 'transactions.jsonl' and context['parent_id'] == 'S43-AUTH01':
-                    frame = held[name][2]
-                    if (len(frame) > 104499 or frame.count(b'\n') > 51
-                            or any(len(line) > 2048 for line in frame.split(b'\n'))):
-                        _copy_fail('budget')
+                if name in limits:
+                    _copy_profile_lines(
+                        held[name][2], limits[name], len(plan[name]),
+                        budget_first=name == 'transactions.jsonl' and context['parent_id'] == 'S43-AUTH01')
                 records = codec.decode_public_jsonl_member(
                     manifest_frame, held[name][2], expected_bundle_id,
                     name, plan[name])

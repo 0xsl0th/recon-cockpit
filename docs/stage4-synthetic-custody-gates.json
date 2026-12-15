@@ -12465,6 +12465,26 @@
         "docs/stage4-synthetic-custody-gates.json": "35807fdfe222a4416777221e1c1c83bee68590df0b11f4558aaab5108070aab1",
         "tests/test_secure_engagement_live_preservation.py": "a55f3d80ba34bf298be0d1a6da31b7b6d11adba04f087c2bcd1e25ec7d8c0876"
       }
+    },
+    "later_offline_copy_profile_limits": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/inspect.py",
+        "tests/test_secure_synthetic_public_copy_inspect.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "boundary": "Inert public copies only. Validate screened context and supplied pins at the existing context position. Enforce the AUTH01 through AUTH04 physical, progress and transaction byte limits before reading those members. Check actual line counts and widths before decoding records.",
+      "remaining_proof": "A structurally consistent copy establishes no original provenance, live observation, authority, reader receipt or formal acceptance.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/inspect.py": "f9f5977cc5098aadee24b5f7bafe9f44ee2b52eaf44f98da263669945a7f6212",
+        "tests/test_secure_synthetic_public_copy_inspect.py": "26eb3cbf92feac4f0020d5e2b7c6cf65ae51c19bd210f6c9b838e73f2deb648d",
+        "docs/stage4-synthetic-custody-gates.json": "772b333a72f3c7bf0827167242faf63a902c54f144ab38bcd9be3c11f418f61b",
+        "tests/test_secure_engagement_live_preservation.py": "7888b078cc827fd81b69fb365a7dfb9d24bbc5379c1ed58961d970b4f8086043"
+      }
     }
   },
   "stage4_acceptance": false,

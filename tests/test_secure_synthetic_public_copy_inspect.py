@@ -892,6 +892,132 @@ def _inspect_history(tmp_path, member, records, plan, *, history=(), outcome='in
     return status
 
 
+def _profile_copy(tmp_path, parent_id):
+    source = _source(tmp_path)
+    candidate = tmp_path / 'candidate'
+    shutil.copytree(source, candidate)
+    if parent_id != 'S4-K01':
+        variant = {
+            'S43-AUTH01': 'distinct_actions_final_allowance',
+            'S43-AUTH02': 'broker_restart_after_reservation',
+            'S43-AUTH03': 'broker_restart_after_release',
+            'S43-AUTH04': 'broker_restart_after_completion_before_ack',
+        }[parent_id]
+        context = json.loads((source / 'context.json').read_bytes())
+        context.update(parent_id=parent_id, variant_id=variant,
+                       node_id=f'tests/test_secure_synthetic_custody_linux.py::test_s43_authority[{variant}]')
+        _write(candidate / 'context.json', codec.encode_case_context_record(context, CASE, BUNDLE))
+        _manifest_for(candidate)
+    return candidate
+
+
+@pytest.mark.parametrize('profile,member,cap', [
+    ('S43-AUTH01', 'physical.jsonl', 2196528), ('S43-AUTH02', 'physical.jsonl', 2192430),
+    ('S43-AUTH01', 'transactions.jsonl', 104499), ('S43-AUTH03', 'transactions.jsonl', 102450),
+    ('S43-AUTH04', 'progress.jsonl', 49200), ('S4-K01', 'progress.jsonl', 65536),
+])
+@pytest.mark.parametrize('extra', [0, 1])
+def test_profile_member_before_read(tmp_path, monkeypatch, capsys, profile, member, cap, extra):
+    candidate = _profile_copy(tmp_path, profile)
+    # Stale zero-byte declaration. Actual file size governs the descriptor probe.
+    _write(candidate / member, b'.' * (cap + extra))
+    source = tmp_path / 'source'
+    before = _original_snapshot(source), _original_snapshot(candidate)
+    inode = (candidate / member).stat().st_ino
+    opened, reads = [], []
+    real_open, real_read = os.open, inspect._copy_read_once
+
+    def capture_open(name, flags, *args, **kwargs):
+        fd = real_open(name, flags, *args, **kwargs)
+        if name == member:
+            opened.append((fd, bool(flags & os.O_PATH)))
+        return fd
+
+    def capture_read(fd, maximum, deadline):
+        if os.fstat(fd).st_ino == inode:
+            reads.append(maximum)
+        return real_read(fd, maximum, deadline)
+
+    parent = _parent_fd(tmp_path)
+    try:
+        monkeypatch.setattr(os, 'open', capture_open)
+        monkeypatch.setattr(inspect, '_copy_read_once', capture_read)
+        monkeypatch.setattr(sys, 'argv', ['inspect', 'public-copy', str(parent), 'candidate', CASE, BUNDLE, OPERATION])
+        reason = 'oversize' if extra else 'custody'
+        for cli in (False, True):
+            opened.clear()
+            reads.clear()
+            if cli:
+                assert inspect._main() == 1
+                assert capsys.readouterr() == (reason + '\n', '')
+            else:
+                assert _python(parent, 'candidate') == reason
+            assert [probe for _, probe in opened] == ([True] if extra else [True, False])
+            assert reads == ([] if extra else [cap])
+            for fd, _ in opened:
+                with pytest.raises(OSError):
+                    os.fstat(fd)
+    finally:
+        os.close(parent)
+    assert before == (_original_snapshot(source), _original_snapshot(candidate))
+
+
+@pytest.mark.parametrize('member,count,width', [
+    ('physical.jsonl', 1070, 2048), ('transactions.jsonl', 50, 2048), ('progress.jsonl', 48, 1024),
+])
+@pytest.mark.parametrize('change', ['edge', 'count', 'interior', 'unterminated'])
+def test_profile_lines_before_decode(tmp_path, monkeypatch, capsys, member, count, width, change):
+    candidate = _profile_copy(tmp_path, 'S43-AUTH04')
+    # Inert, deliberately invalid JSON. Only in-budget input may reach the codec.
+    if change in ('edge', 'count'):
+        frame = (b'.' * width + b'\n') + b'.\n' * (count - 1 + int(change == 'count'))
+    else:
+        frame = b'.\n' + b'.' * (width + 1) + (b'\n.\n' if change == 'interior' else b'')
+    _write(candidate / member, frame)
+    _manifest_for(candidate)
+    records = {**EMPTY_RECORDS, member: ((CASE, OPERATION),) * frame.count(b'\n')}
+    real_decode = codec.decode_public_jsonl_member
+    decoded = []
+
+    def capture_decode(manifest, data, bundle, name, expected):
+        if name == member:
+            decoded.append(name)
+        return real_decode(manifest, data, bundle, name, expected)
+
+    monkeypatch.setattr(codec, 'decode_public_jsonl_member', capture_decode)
+    parent = _parent_fd(tmp_path)
+    try:
+        reason = 'schema' if change == 'edge' else 'budget'
+        assert inspect.inspect_owned_public_copy(parent, 'candidate', CASE, BUNDLE, OPERATION, records) == reason
+        monkeypatch.setattr(sys, 'argv', ['inspect', 'public-copy', str(parent), 'candidate', CASE, BUNDLE, OPERATION])
+        assert inspect._main(expected_copy=(CASE, BUNDLE, OPERATION, records)) == 1
+        assert capsys.readouterr() == (reason + '\n', '')
+        assert decoded == ([member, member] if change == 'edge' else [])
+    finally:
+        os.close(parent)
+
+
+def test_profile_context_before_later_members(tmp_path, monkeypatch):
+    _profile_copy(tmp_path, 'S43-AUTH02')
+    mapping = ('S4-K01', 'terminal', 'tests/test_secure_synthetic_custody_linux.py::test_s43_k01[terminal]')
+    pins = mapping, 'a' * 64, 'c' * 64, 'b' * 64, ()
+    seen = []
+    real_member = inspect._copy_member
+
+    def capture_member(directory, name, maximum, deadline):
+        seen.append(name)
+        return real_member(directory, name, maximum, deadline)
+
+    monkeypatch.setattr(inspect, '_copy_member', capture_member)
+    parent = _parent_fd(tmp_path)
+    try:
+        assert inspect.inspect_owned_public_copy(
+            parent, 'candidate', CASE, BUNDLE, OPERATION, EMPTY_RECORDS, expected_inputs=pins) == 'identity'
+        assert seen == ['manifest.json', 'authority.jsonl', 'bindings.jsonl', 'context.json']
+    finally:
+        os.close(parent)
+
+
 def _progress_plan(records):
     # Derive the positional plan from fixture inputs, never from copied files.
     return tuple((r['owner_id'], r['operation_id'], r['graph_id'], r['record_id'])
