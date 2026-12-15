@@ -2431,6 +2431,22 @@ def _copy_validate_inputs(inputs: tuple | None, positions: tuple) -> None:
         _copy_fail('unavailable_context')
 
 
+def _copy_read_cap(name: str, limits: dict) -> int:
+    """Bound the descriptor probe using the grammar, never a claimed size or count."""
+    cap, records = contract.PUBLIC_MANIFEST_MEMBER_LIMITS[name]
+    if name == 'context.json':
+        cap = min(cap, contract.CASE_CONTEXT_MAX_BYTES)
+    elif name in ('authority.jsonl', 'observations.jsonl'):
+        # The public JSONL codecs allow 3072 bytes plus LF per record.
+        cap = min(cap, records * 3073)
+    elif name == 'bindings.jsonl':
+        cap = min(cap, records * max(_binding_line_sizes()))  # Already includes LF.
+    if name in limits:
+        max_records, width = limits[name]
+        cap = min(cap, max_records * (width + 1))
+    return cap
+
+
 def _copy_context(frame, entry, case_id, bundle_id, expected_inputs):
     context = codec.decode_case_context_record(frame, case_id, bundle_id)
     if expected_inputs is not None:
@@ -2513,11 +2529,7 @@ def _copy_inspect(parent_fd: int, bundle_name: str, expected_case_id: str,
         limits = {}
         for entry in manifest['members']:
             name = entry['name']
-            cap = contract.PUBLIC_MANIFEST_MEMBER_LIMITS[name][0]
-            if name in limits:
-                max_records, width = limits[name]
-                cap = min(cap, max_records * (width + 1))
-            held[name] = _copy_member(root_fd, name, cap, deadline_ns)
+            held[name] = _copy_member(root_fd, name, _copy_read_cap(name, limits), deadline_ns)
             total_bytes += len(held[name][2])
             if total_bytes > contract.PUBLIC_MANIFEST_TOTAL_BYTES_MAX:
                 _copy_fail('oversize')
