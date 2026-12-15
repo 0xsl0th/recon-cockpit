@@ -12485,6 +12485,26 @@
         "docs/stage4-synthetic-custody-gates.json": "772b333a72f3c7bf0827167242faf63a902c54f144ab38bcd9be3c11f418f61b",
         "tests/test_secure_engagement_live_preservation.py": "7888b078cc827fd81b69fb365a7dfb9d24bbc5379c1ed58961d970b4f8086043"
       }
+    },
+    "later_offline_copy_grammar_bounds": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/inspect.py",
+        "tests/test_secure_synthetic_public_copy_inspect.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "boundary": "Offline copy reader only. Enforce the existing public grammar bounds on authority, bindings, context and observation files at the descriptor probe. Keep the manifest and recovery caps, fixed order, marker checks, deadlines and cleanup.",
+      "remaining_proof": "No original inspection, observer attribution, execution grant or acceptance. The original reader pair and actual evidence remain required.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/inspect.py": "bd2653dcd496307b701335c9265ce15190d42368bc5138fc117c43271aa97c7c",
+        "tests/test_secure_synthetic_public_copy_inspect.py": "c65bb31b9b7748811cca996c1fe60af86ba1194b7bf8d6eacb0359edc9f108f9",
+        "docs/stage4-synthetic-custody-gates.json": "27c7d56042a94c7ea9dc6abf6ba20476c0d31afd75cb2dc90d8c1741f27052fd",
+        "tests/test_secure_engagement_live_preservation.py": "cc51d3abb14fb07f0938d46e15767a16c82b19ae2eecce6c1379e510e1a7c31c"
+      }
     }
   },
   "stage4_acceptance": false,

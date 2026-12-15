@@ -732,7 +732,7 @@ def test_exact_accepted_source_and_change_allowlist():
     reviewed_documents = {
         environment_proposal: '020fd3c5323dad959acdece5d2a93c65004a8aaefbf414e5c2cc9341017909de',
         'docs/stage4-synthetic-custody.md': 'a55710bf771810f750708474d3d733cf4c88fe53f6ad791c9607f735226ca8a6',
-        'docs/stage4-synthetic-custody-gates.json': '27c7d56042a94c7ea9dc6abf6ba20476c0d31afd75cb2dc90d8c1741f27052fd',
+        'docs/stage4-synthetic-custody-gates.json': '855b54b25267a2933dc5096215e2a165574a33e46858ffba4d9364954a5621c0',
         'docs/stage4-synthetic-decision-ingress.md': 'dcfb977b47dcc4378af9ce8dd1989341437f078636f0ea9b326d14c7c9312484',
         'docs/stage4-synthetic-authority-store.md': '87b6155beb29f9a390e810c4fed516722a9f92d5d4d86f6fed595c731e2766aa',
         'docs/stage4-synthetic-integrated-runtime.md': 'eb195e100bd63565e166d95b11e39e5dd08e2d9414a6bb59fa75a3274cf4d3df',
@@ -997,7 +997,7 @@ def test_exact_accepted_source_and_change_allowlist():
     assert archive_amendment['execution_and_acceptance_unchanged'] is True
     s43_archive_files = {
         'recon_cockpit_synthetic/evidence.py': '53cce47f7ed3c8cbe639d073c34b36aba3035d0e5508ee251a2ddd571aff99e5',
-        'recon_cockpit_synthetic/inspect.py': 'bd2653dcd496307b701335c9265ce15190d42368bc5138fc117c43271aa97c7c',
+        'recon_cockpit_synthetic/inspect.py': 'ca6c06dc2d32fb9cfe3747dccddac78e25a83b3062d53b11446d39dd6a918e75',
         'tests/test_secure_synthetic_custody_archive.py': '4ae39eaf152dcdefdfaacd0d2b21788a077415fb5f73af72af954987f52653e7',
     }
     s43_archive_imports = {
@@ -1045,7 +1045,7 @@ def test_exact_accepted_source_and_change_allowlist():
         'docs/stage4-synthetic-custody-gates.json': 'ae681345f2787c09b6fbe330d087be91dcb2433eddf4203d3d540ac45ec37bc0',
     }
     public_copy_files = {
-        'tests/test_secure_synthetic_public_copy_inspect.py': 'c65bb31b9b7748811cca996c1fe60af86ba1194b7bf8d6eacb0359edc9f108f9',
+        'tests/test_secure_synthetic_public_copy_inspect.py': 'df42d6f3d37eee2fd9b0001c50c60b79eaab23cfe585e5e10af2e87ebe03ba2b',
     }
     for name, expected_sha256 in public_copy_files.items():
         path = ROOT / name
@@ -1399,6 +1399,19 @@ def test_exact_accepted_source_and_change_allowlist():
     }
     assert copy_limits['modified_paths'] == list(copy_limit_inputs)
     assert copy_limits['previous_sha256'] == copy_limit_inputs
+    grammar_bounds = gates['source_scope']['later_offline_copy_grammar_bounds']
+    assert grammar_bounds['status'] == 'independent_narrow_scope_review_passed_offline_only'
+    assert grammar_bounds['implementation_authorized_for_this_slice_only'] is True
+    assert grammar_bounds['native_execution_and_acceptance_unchanged'] is True
+    assert grammar_bounds['new_paths'] == []
+    grammar_inputs = {
+        'recon_cockpit_synthetic/inspect.py': 'bd2653dcd496307b701335c9265ce15190d42368bc5138fc117c43271aa97c7c',
+        'tests/test_secure_synthetic_public_copy_inspect.py': 'c65bb31b9b7748811cca996c1fe60af86ba1194b7bf8d6eacb0359edc9f108f9',
+        'docs/stage4-synthetic-custody-gates.json': '27c7d56042a94c7ea9dc6abf6ba20476c0d31afd75cb2dc90d8c1741f27052fd',
+        'tests/test_secure_engagement_live_preservation.py': 'cc51d3abb14fb07f0938d46e15767a16c82b19ae2eecce6c1379e510e1a7c31c',
+    }
+    assert grammar_bounds['modified_paths'] == list(grammar_inputs)
+    assert grammar_bounds['previous_sha256'] == grammar_inputs
     terminal = gates['source_scope']['later_offline_terminal_and_lookup_links']
     assert terminal['status'] == 'independent_narrow_scope_review_passed_offline_only'
     assert terminal['implementation_authorized_for_this_slice_only'] is True

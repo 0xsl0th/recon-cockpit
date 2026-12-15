@@ -912,6 +912,10 @@ def _profile_copy(tmp_path, parent_id):
 
 
 @pytest.mark.parametrize('profile,member,cap', [
+    ('S4-K01', 'authority.jsonl', 393344), ('S43-AUTH01', 'authority.jsonl', 393344),
+    ('S4-K01', 'bindings.jsonl', 45312), ('S43-AUTH02', 'bindings.jsonl', 45312),
+    ('S4-K01', 'context.json', 3072), ('S43-AUTH03', 'context.json', 3072),
+    ('S4-K01', 'observations.jsonl', 98336), ('S43-AUTH04', 'observations.jsonl', 98336),
     ('S43-AUTH01', 'physical.jsonl', 2196528), ('S43-AUTH02', 'physical.jsonl', 2192430),
     ('S43-AUTH01', 'transactions.jsonl', 104499), ('S43-AUTH03', 'transactions.jsonl', 102450),
     ('S43-AUTH04', 'progress.jsonl', 49200), ('S4-K01', 'progress.jsonl', 65536),
@@ -919,7 +923,7 @@ def _profile_copy(tmp_path, parent_id):
 @pytest.mark.parametrize('extra', [0, 1])
 def test_profile_member_before_read(tmp_path, monkeypatch, capsys, profile, member, cap, extra):
     candidate = _profile_copy(tmp_path, profile)
-    # Stale zero-byte declaration. Actual file size governs the descriptor probe.
+    # Stale declaration. Actual file size governs the descriptor probe.
     _write(candidate / member, b'.' * (cap + extra))
     source = tmp_path / 'source'
     before = _original_snapshot(source), _original_snapshot(candidate)
@@ -943,7 +947,8 @@ def test_profile_member_before_read(tmp_path, monkeypatch, capsys, profile, memb
         monkeypatch.setattr(os, 'open', capture_open)
         monkeypatch.setattr(inspect, '_copy_read_once', capture_read)
         monkeypatch.setattr(sys, 'argv', ['inspect', 'public-copy', str(parent), 'candidate', CASE, BUNDLE, OPERATION])
-        reason = 'oversize' if extra else 'custody'
+        # At the exact cap, invalid context padding reaches the context codec.
+        reason = 'oversize' if extra else ('schema' if member == 'context.json' else 'custody')
         for cli in (False, True):
             opened.clear()
             reads.clear()
@@ -2153,15 +2158,16 @@ _COPY_MAPPING = ('S4-K01', 'terminal',
                  'tests/test_secure_synthetic_custody_linux.py::test_s43_k01[terminal]')
 
 
-def _binding_inputs(count):
+def _binding_inputs(count, *, maximum_width=False):
     uid = _progress_id
     ids = tuple((uid(500 + i), uid(500 if i == 0 else 600 + i)) for i in range(count))
     plan = {**EMPTY_RECORDS, 'bindings.jsonl': ids}
     claims = []
     for i, (subject, _) in enumerate(ids):
         digest = hashlib.sha256(b'fixed public input ' + str(i).encode('ascii')).hexdigest()
-        related = () if i == 1 else (subject, *(uid(800 + n) for n in range(10)))
-        claims.append((_BINDING_KINDS[i % 5], digest, related))
+        related = () if i == 1 and not maximum_width else (subject, *(uid(800 + n) for n in range(10)))
+        kind = 'source_manifest' if maximum_width else _BINDING_KINDS[i % 5]
+        claims.append((kind, digest, related))
     return (CASE, BUNDLE, OPERATION, plan), (_COPY_MAPPING, 'a' * 64, 'c' * 64, 'b' * 64, tuple(claims))
 
 
@@ -2171,7 +2177,7 @@ def _binding_copy(tmp_path, count, change):
     root = tmp_path / 'candidate'
     shutil.copytree(original, root)
     context = json.loads((root / 'context.json').read_bytes())
-    expected, inputs = _binding_inputs(count)
+    expected, inputs = _binding_inputs(count, maximum_width=change == 'maximum_width')
     records = []
     for (subject, record), (kind, digest, related) in zip(expected[3]['bindings.jsonl'], inputs[4]):
         records.append(dict(schema_version='s43-public-binding-v1', kind=kind,
@@ -2203,9 +2209,11 @@ def _binding_copy(tmp_path, count, change):
     elif change in ('subject_id', 'record_id'):
         records[0][change] = OPERATION
     else:
-        assert change == 'none'
+        assert change in ('none', 'maximum_width')
     frame = b''.join(codec.encode_public_binding_record(
         row, row['subject_id'], row['record_id']) + b'\n' for row in records)
+    if change == 'maximum_width':
+        assert count == 64 and len(frame) == 45312
     _write(root / 'context.json', codec.encode_case_context_record(context, CASE, BUNDLE))
     _write(root / 'bindings.jsonl', frame)
     _manifest_for(root)
@@ -2217,13 +2225,14 @@ def _binding_copy(tmp_path, count, change):
     return before, _original_snapshot(root)
 
 
-def _binding_cli(parent, count, pinned):
+def _binding_cli(parent, count, pinned, *, maximum_width=False):
     assert count in (0, 5, 64)
+    assert type(maximum_width) is bool
     # The caller selects a fixed test expectation before opening the copy.
     args = 'expected_copy=plan,expected_inputs=pins' if pinned else 'expected_copy=plan'
     bootstrap = ('import runpy; '
                  'h=runpy.run_path("tests/test_secure_synthetic_public_copy_inspect.py"); '
-                 f'plan,pins=h["_binding_inputs"]({count}); '
+                 f'plan,pins=h["_binding_inputs"]({count}, maximum_width={maximum_width}); '
                  f'raise SystemExit(h["inspect"]._main({args}))')
     return subprocess.run(
         [sys.executable, '-B', '-c', bootstrap, 'public-copy', str(parent), 'candidate',
@@ -2270,6 +2279,7 @@ def test_copy_plan_poisoned_key_never_compared(monkeypatch):
 @pytest.mark.parametrize('count,change,expected', [
     (0, 'none', 'structural_consistency'), (0, 'runtime_lock_sha256', 'identity'),
     (5, 'none', 'structural_consistency'), (64, 'none', 'structural_consistency'),
+    (64, 'maximum_width', 'structural_consistency'),
     (64, 'digest', 'identity'), (5, 'other_mapping', 'identity'), (5, 'other_node', 'identity'),
     (5, 'code_manifest_sha256', 'identity'), (5, 'graph_manifest_sha256', 'identity'),
     (5, 'runtime_lock_sha256', 'identity'), (5, 'kind', 'identity'),
@@ -2278,14 +2288,15 @@ def test_copy_plan_poisoned_key_never_compared(monkeypatch):
     (5, 'fewer_relations', 'identity'), (5, 'subject_id', 'schema'), (5, 'record_id', 'schema'),
 ])
 def test_copy_binding_upstream_matches(tmp_path, capsys, count, change, expected):
-    plan, pins = _binding_inputs(count)
+    maximum_width = change == 'maximum_width'
+    plan, pins = _binding_inputs(count, maximum_width=maximum_width)
     before = _binding_copy(tmp_path, count, change)
     parent = _parent_fd(tmp_path)
     try:
         assert inspect.inspect_owned_public_copy(
             parent, 'candidate', *plan, expected_inputs=pins) == expected
         assert capsys.readouterr() == ('', '')
-        child = _binding_cli(parent, count, True)
+        child = _binding_cli(parent, count, True, maximum_width=maximum_width)
         assert (child.returncode, child.stdout, child.stderr) == (
             int(expected != 'structural_consistency'), (expected + '\n').encode(), b'')
         if count == 5 and change == 'none':
@@ -2295,7 +2306,7 @@ def test_copy_binding_upstream_matches(tmp_path, capsys, count, change, expected
         assert os.path.samestat(os.fstat(parent), tmp_path.stat())
     finally:
         os.close(parent)
-    assert (plan, pins) == _binding_inputs(count)
+    assert (plan, pins) == _binding_inputs(count, maximum_width=maximum_width)
     assert tuple(_original_snapshot(tmp_path / p) for p in ('source', 'candidate')) == before
 
 
