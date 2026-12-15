@@ -130,7 +130,7 @@ def test_source_classifier_refuses_unsupported_pair_without_fallback():
     _canonical({'schema_version': 's43-source-input-v1',
                 'input_type': 'path_text', 'value': '/unowned'}),
     b'\xff',
-])
+], ids=[None, 'duplicate_value', 'leading_space', 'oversized_padding', None, None])
 def test_source_input_malformed_duplicate_noncanonical_or_unsupported(frame):
     with pytest.raises(codec.ResultCodecError):
         codec.decode_source_input(frame)
@@ -239,10 +239,29 @@ def test_no_io_imports_or_operations_in_source_and_protocol(monkeypatch):
         imports = {item.name for node in tree.body if isinstance(node, ast.Import)
                    for item in node.names}
         assert imports == expected
+    with monkeypatch.context() as patch:
+        attempts = _guard_source_io(patch)
+        for variant, _, _ in ROWS:
+            assert source.classify_k07_source_input(_input(variant)) == (variant, 'refused')
+    assert not attempts
+
+
+def _guard_source_io(patch, fixture=None):
+    """Install only around pure calls. Remember attempts even if caught."""
+    attempts = []
+
     def forbidden(*_args, **_kwargs):
+        attempts.append(True)
         raise AssertionError('unexpected I/O')
-    monkeypatch.setattr(builtins, 'open', forbidden)
-    monkeypatch.setattr(os, 'getenv', forbidden)
-    monkeypatch.setattr(socket, 'socket', forbidden)
-    for variant, _, _ in ROWS:
-        assert source.classify_k07_source_input(_input(variant)) == (variant, 'refused')
+
+    patch.setattr(builtins, 'open', forbidden)
+    patch.setattr(Path, 'open', forbidden)
+    patch.setattr(socket, 'socket', forbidden)
+    for name in ('open', 'read', 'pread', 'readv', 'preadv', 'fdopen', 'getenv',
+                 'getenvb', 'memfd_create', 'pipe', 'pipe2'):
+        if hasattr(os, name):
+            patch.setattr(os, name, forbidden)
+    if fixture is not None:
+        patch.setattr(fixture, 'build_owned_fixture', forbidden)
+    patch.setattr(type(os.environ), '__getitem__', forbidden)
+    return attempts

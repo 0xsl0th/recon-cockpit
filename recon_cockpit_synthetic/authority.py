@@ -86,6 +86,22 @@ _INSERT_STATE = ('INSERT INTO store_state (singleton, schema_version, store_id, 
                  ':store_last_event_sequence, :store_last_event_sha256, '
                  ':store_leases_allocated, :store_lease_slots_allocated, '
                  ':store_management_events_used);')
+_ADOPT_OWNER_GATE = (
+    'SELECT s.*, r.canonical_record AS roe_record FROM store_state s JOIN owners o '
+    'ON o.owner_id=s.current_owner_id JOIN roe_revisions r ON r.revision=s.current_revision '
+    "WHERE s.singleton=1 AND s.recovery_status='ready' AND s.revoked=0 AND s.generation<2147483647 "
+    'AND o.owner_id=:ctx_owner_id AND o.session_id=:ctx_session_id AND o.broker_id=:ctx_broker_id '
+    'AND :now_utc>=r.not_before_utc AND :now_utc<r.expires_utc;'
+)
+_ADOPT_GENERATION_GATE = (
+    'SELECT singleton FROM store_state WHERE current_revision=:expected_revision '
+    'AND generation=:expected_generation AND current_revision<2147483647;'
+)
+_ADOPT_STATE = (
+    'UPDATE store_state SET current_revision=:roe_revision, generation=generation+1 '
+    'WHERE singleton=1 AND current_revision=:expected_revision '
+    'AND generation=:expected_generation AND revoked=0;'
+)
 _REVOKE_OWNER_GATE = (
     "SELECT s.* FROM store_state s JOIN owners o ON o.owner_id=s.current_owner_id "
     "WHERE s.singleton=1 AND o.owner_id=:ctx_owner_id AND "
@@ -561,6 +577,82 @@ def _canonical(value):
                       separators=(',', ':'), allow_nan=False).encode('ascii')
 
 
+def _lookup_result_matches(frame, *, engagement_id, operation_id, status, lease_id=None,
+                           lease_record=None, closure_event=None, completion_event=None,
+                           observation_event=None):
+    """Compare an offline claim to independently selected, already verified rows.
+
+    This is not a lookup. The caller must establish read scope, select the
+    operation and status, and verify the whole store in one snapshot. Even an
+    unavailable response can match. No data, grant or receipt is returned.
+    """
+    if (type(frame) is not bytes or not 0 < len(frame) <= 4096
+            or type(status) is not str or len(status) > 11
+            or status not in ('closed', 'absent', 'not_closed', 'unavailable')):
+        return False
+    try:
+        codec._expected_subject(engagement_id)
+        codec._expected_subject(operation_id)
+        lease = result = None
+        if status == 'closed':
+            subject = engagement_id, operation_id, lease_id
+            lease = codec.decode_public_lease(lease_record, *subject)
+            if lease['state'] != 'closed':
+                return False
+            closed = codec.decode_public_event(closure_event, *subject, lease['closure_event_id'])
+            if (closed['kind'] != 'lease_closed'
+                    or closed['details']['close_kind'] != lease['close_kind']
+                    or closed['details']['completion_event_id'] != lease['completion_event_id']):
+                return False
+            if lease['close_kind'] == 'completed':
+                recorded = codec.decode_public_event(completion_event, *subject, lease['completion_event_id'])
+                if (recorded['kind'] != 'result_recorded'
+                        or recorded['sequence'] + 1 != closed['sequence']
+                        or recorded['transaction_id'] != closed['transaction_id']
+                        or closed['previous_event_sha256'] != _digest(completion_event)):
+                    return False
+                observed = codec.decode_public_event(
+                    observation_event, *subject, recorded['details']['observation_event_id'])
+                result = _lookup_completion(lease, observed, recorded, closed, observation_event)
+                if result is None:
+                    return False
+            elif completion_event is not None or observation_event is not None:
+                return False
+        elif any(item is not None for item in (
+                lease_id, lease_record, closure_event, completion_event, observation_event)):
+            return False
+        # The nested lease and result schemas are both flat. Building this
+        # depth-two frame avoids parsing or normalizing untrusted reply bytes.
+        return frame == _canonical(dict(schema_version='s43-lookup-v1', operation_id=operation_id,
+                                        status=status, lease=lease, result=result))
+    except codec.ResultCodecError:
+        return False
+
+
+def _lookup_completion(lease, observed, recorded, closed, observation_event):
+    """Resolve a committed observation, including a permitted pre-release refusal."""
+    if (observed['kind'] != 'result_observed' or observed['sequence'] >= recorded['sequence']
+            or observed['transaction_id'] == recorded['transaction_id']
+            or len({row['event_id'] for row in (observed, recorded, closed)}) != 3):
+        return None
+    if (observed['sequence'] + 1 == recorded['sequence']
+            and recorded['previous_event_sha256'] != _digest(observation_event)):
+        return None
+    if any(row['actor_owner_id'] != lease['store_owner_id']
+           or row['actor_session_id'] != lease['session_id'] for row in (observed, recorded, closed)):
+        return None
+    if any(recorded[key] != closed[key] for key in ('revision', 'generation')):
+        return None
+    result = observed['details']['result']
+    if ((result['http_status'] is not None and lease['release_event_id'] is None)
+            or (result['http_status'] == 200 and lease['cancel_requested'])):
+        return None
+    if recorded['details']['result_sha256'] != _digest(
+            codec.encode_public_result(result, lease['operation_id'])):
+        return None
+    return result
+
+
 def _bounded_rows(connection, table):
     # Table names come only from the closed local map, never from a caller.
     cursor = connection.execute(f'SELECT * FROM {table} LIMIT {_ROW_CAPS[table] + 1};')
@@ -601,6 +693,11 @@ def _verify_events(rows, state, revisions, owners):
     adopted = set()
     by_id = {}
     ordered = sorted(rows, key=lambda item: item['sequence'])
+    prior_event = None
+    open_leases = set()
+    active_lease = None
+    recovering = set()
+    observation_ids = set()
     for sequence, row in enumerate(ordered, 1):
         record = codec.decode_public_event(
             row['canonical_record'], state['engagement_id'], row['operation_id'],
@@ -614,8 +711,41 @@ def _verify_events(rows, state, revisions, owners):
             'generation', 'actor_owner_id', 'actor_session_id', 'operation_id',
             'lease_id', 'recorded_utc', 'kind')))
         kind = record['kind']
-        if kind == 'roe_adopted':
-            _require(not revoked and record['revision'] == current_revision + 1)
+        # Count each persisted proof at its event. The corresponding owner
+        # row repeats the cleanup reference as part of the same transition.
+        for key in ('cleanup_observation_id', 'tls_observation_id', 'progress_observation_id'):
+            if key in record['details']:
+                reference = record['details'][key]
+                _require(reference not in observation_ids)
+                observation_ids.add(reference)
+        # SQL checks contiguous transaction ranges of one or two events. Only
+        # durable completion can share a transaction with the following close.
+        if prior_event is not None and prior_event['transaction_id'] == record['transaction_id']:
+            _require(prior_event['kind'] == 'result_recorded' and kind == 'lease_closed'
+                     and record['details']['close_kind'] == 'completed'
+                     and record['details']['completion_event_id'] == prior_event['event_id']
+                     and record['lease_id'] == prior_event['lease_id']
+                     and record['operation_id'] == prior_event['operation_id'])
+        prior_event = record
+        if kind == 'lease_prepared':
+            _require(not revoked and not recovering and len(open_leases) < 2)
+            open_leases.add(record['lease_id'])
+        elif kind == 'allowance_reserved':
+            # The unique index covers only the final projection. Replay the
+            # single slot across release, cancellation and owner changes.
+            _require(record['lease_id'] in open_leases and active_lease is None)
+            active_lease = record['lease_id']
+        elif kind == 'lease_closed':
+            _require(record['lease_id'] in open_leases)
+            if recovering:
+                # Repeated recovery resumes with just the old leases still open.
+                _require(record['lease_id'] == min(recovering))
+                recovering.remove(record['lease_id'])
+            open_leases.remove(record['lease_id'])
+            if record['lease_id'] == active_lease:
+                active_lease = None
+        elif kind == 'roe_adopted':
+            _require(not revoked and not recovering and record['revision'] == current_revision + 1)
             _require(record['revision'] in revisions)
             next_generation = 0 if current_revision == 0 else generation + 1
             _require(record['generation'] == next_generation)
@@ -631,6 +761,7 @@ def _verify_events(rows, state, revisions, owners):
             generation += 1
             revoked = True
         elif kind == 'owner_recovered':
+            recovering = open_leases.copy()
             new_owner = owners.get(record['actor_owner_id'])
             _require(new_owner is not None and new_owner['owner_id'] not in recovered)
             _require(new_owner['previous_owner_id'] == active_owner['owner_id'])
@@ -694,15 +825,27 @@ def _verify_leases(rows, state, revisions, by_id):
                  (record['store_owner_id'], record['session_id']))
         lease_events = {event['kind']: event for event in ordered_events}
         _require(ordered_events[0]['kind'] == 'lease_prepared')
+        preparation_sequence = prepared[0]['sequence']
+        # A broad transition cancels each then-open lease in its own event.
+        # Management after closure cannot change this immutable historical row.
+        closed = lease_events.get('lease_closed')
+        first_invalidation = min((
+            event['sequence'] for event in by_id.values()
+            if event['kind'] in ('roe_adopted', 'engagement_revoked', 'owner_recovered')
+            and event['sequence'] > preparation_sequence
+            and (closed is None or event['sequence'] < closed['sequence'])
+        ), default=None)
         if 'lease_closed' in lease_events:
             _require(ordered_events[-1]['kind'] == 'lease_closed')
+            _require(('result_recorded' in lease_events) == (record['close_kind'] == 'completed'))
+            _require(record['cancel_requested'] == (
+                first_invalidation is not None or 'cancellation_requested' in lease_events))
         for earlier, later in (
                 ('lease_prepared', 'allowance_reserved'),
                 ('allowance_reserved', 'credential_released'),
                 ('credential_released', 'exchange_observed'),
                 ('allowance_reserved', 'result_observed'),
-                ('result_observed', 'result_recorded'),
-                ('result_recorded', 'lease_closed')):
+                ('result_observed', 'result_recorded')):
             if later in lease_events:
                 _require(earlier in lease_events and
                          lease_events[earlier]['sequence'] < lease_events[later]['sequence'])
@@ -714,6 +857,7 @@ def _verify_leases(rows, state, revisions, by_id):
                      lease_events['result_observed']['sequence'])
         if 'cancellation_requested' in lease_events:
             cancelled_at = lease_events['cancellation_requested']['sequence']
+            _require(first_invalidation is None or cancelled_at < first_invalidation)
             _require(all(event['sequence'] < cancelled_at for event in ordered_events
                          if event['kind'] in ('allowance_reserved', 'credential_released')))
         _require(('allowance_reserved' in lease_events) ==
@@ -737,6 +881,10 @@ def _verify_leases(rows, state, revisions, by_id):
                      (record['revision'], record['generation'],
                       record['store_owner_id'], record['session_id']))
         if 'exchange_observed' in lease_events:
+            exchange = lease_events['exchange_observed']['sequence']
+            _require(first_invalidation is None or exchange < first_invalidation)
+            if 'cancellation_requested' in lease_events:
+                _require(exchange < lease_events['cancellation_requested']['sequence'])
             _require(record['release_event_id'] is not None and
                      lease_events['exchange_observed']['details']['release_event_id'] ==
                      record['release_event_id'])
@@ -745,7 +893,6 @@ def _verify_leases(rows, state, revisions, by_id):
                      record['close_kind'])
             _require(lease_events['lease_closed']['details']['completion_event_id'] ==
                      record['completion_event_id'])
-            preparation_sequence = lease_events['lease_prepared']['sequence']
             closure_sequence = lease_events['lease_closed']['sequence']
             if any(preparation_sequence < event['sequence'] < closure_sequence and
                    event['kind'] == 'owner_recovered' for event in by_id.values()):
@@ -767,7 +914,6 @@ def _verify_leases(rows, state, revisions, by_id):
             _require(recorded['details']['result_sha256'] ==
                      _digest(codec.encode_public_result(
                          observed['details']['result'], record['operation_id'])))
-            closed = lease_events.get('lease_closed')
             _require(closed is not None and
                      recorded['transaction_id'] == closed['transaction_id'] and
                      recorded['sequence'] + 1 == closed['sequence'])
@@ -778,25 +924,19 @@ def _verify_leases(rows, state, revisions, by_id):
                 _require('credential_released' in lease_events and
                          'exchange_observed' in lease_events)
             if outcome in ('ready', 'degraded') and 'result_recorded' in lease_events:
-                completion_sequence = lease_events['result_recorded']['sequence']
-                preparation_sequence = lease_events['lease_prepared']['sequence']
                 _require(not record['cancel_requested'])
-                _require(not any(
-                    preparation_sequence < event['sequence'] < completion_sequence and (
-                        event['kind'] in ('roe_adopted', 'engagement_revoked',
-                                          'owner_recovered') or
-                        (event['kind'] == 'cancellation_requested' and
-                         event['lease_id'] == record['lease_id']))
-                    for event in by_id.values()))
+                _require(first_invalidation is None and 'cancellation_requested' not in lease_events)
         _require(not ('cancellation_requested' in lease_events) or
                  record['cancel_requested'])
         if (record['state'] != 'closed' and
                 (state['revoked'] or record['revision'] != state['current_revision'] or
                  record['generation'] != state['generation'])):
             _require(record['cancel_requested'])
-        if (state['recovery_status'] == 'ready' and record['state'] != 'closed'
-                and record['store_owner_id'] != state['current_owner_id']):
-            _refuse()
+        if (record['state'] != 'closed' and
+                record['store_owner_id'] != state['current_owner_id']):
+            _require(state['recovery_status'] != 'ready')
+            if state['recovery_status'] == 'recovering':
+                _require(record['cancel_requested'])
         active += record['state'] in ('reserved', 'released')
         nonclosed += record['state'] != 'closed'
         leases[record['lease_id']] = record
@@ -838,7 +978,7 @@ def _verify_reservations(rows, events, leases, by_id, revisions):
     _require(admitted == len(rows))
 
 
-def _verify_populated_rows(connection):
+def _verify_populated_rows(connection, *, binding=None):
     _verify_base(connection)
     rows = {table: _bounded_rows(connection, table) for table in _TABLES}
     _require(len(rows['store_state']) == 1)
@@ -850,17 +990,22 @@ def _verify_populated_rows(connection):
     _require(len(owners) == len(rows['owners']))
     events, by_id = _verify_events(rows['events'], state, revisions, owners)
     leases = _verify_leases(rows['leases'], state, revisions, by_id)
-    _verify_reservations(rows['reservations'], rows['events'], leases, by_id,
-                         revisions)
+    # Lifetime usage follows the verified event chain, regardless of SQLite scan order.
+    _verify_reservations(rows['reservations'], events, leases, by_id, revisions)
     _require(state['management_events_used'] ==
              sum(event['lease_id'] is None for event in events))
+    if binding is not None:
+        owner = owners[state['current_owner_id']]
+        _require(state['recovery_status'] in ('ready', 'recovering'))
+        _require((state['engagement_id'], owner['owner_id'], owner['session_id'], owner['broker_id'])
+                 == (binding.engagement_id, binding.owner_id, binding.session_id, binding.broker_id))
     return state
 
 
-def _verify_populated(connection):
+def _verify_populated(connection, *, binding=None):
     connection.execute('BEGIN;')
     try:
-        _verify_populated_rows(connection)
+        return _verify_populated_rows(connection, binding=binding)
     finally:
         connection.execute('ROLLBACK;')
 
@@ -973,6 +1118,8 @@ class _ManagementStore:
 
     def __init__(self, directory, binding):
         self._state = 'unavailable'
+        self._store_id = None
+        self._recovery_status = None
         self._directory = directory
         self._binding = binding
         self._directory_fd = None
@@ -1005,11 +1152,7 @@ class _ManagementStore:
                 _verify(self._connection)
                 self._state = 'uninitialized'
             else:
-                state = self._readback()
-                if (state['engagement_id'] != binding.engagement_id or
-                        state['current_owner_id'] != binding.owner_id):
-                    _refuse()
-                self._state = 'revoked' if state['revoked'] else 'ready'
+                self._set_verified_state(self._readback())
         except (OSError, sqlite3.Error, ValueError, TypeError, KeyError,
                 codec.ResultCodecError, AuthorityStoreUnavailable):
             self.close()
@@ -1036,19 +1179,20 @@ class _ManagementStore:
                             mutating=mutating)
 
     def _readback(self):
-        _verify_populated(self._connection)
-        cursor = self._connection.execute(
-            'SELECT * FROM store_state WHERE singleton=1;')
-        names = tuple(column[0] for column in cursor.description)
-        row = cursor.fetchone()
-        if row is None or cursor.fetchone() is not None:
-            _refuse()
-        return dict(zip(names, row))
+        # Return the state verified under the read lock. A later SELECT can
+        # already belong to a different owner or an unverified ledger.
+        return _verify_populated(self._connection, binding=self._binding)
+
+    def _set_verified_state(self, state):
+        # The management writer can accept a revoke during reconciliation.
+        # Store readiness remains a separate condition for policy adoption.
+        self._store_id = state['store_id']
+        self._recovery_status = state['recovery_status']
+        self._state = 'revoked' if state['revoked'] else 'ready'
 
     def _event(self, *, kind, details, sequence, previous, revision,
-               generation, transaction_id, recorded_utc):
+               generation, event_id, transaction_id, recorded_utc):
         binding = self._binding
-        event_id = _new_id()
         record = {
             'schema_version': 's43-event-v1', 'sequence': sequence,
             'event_id': event_id, 'transaction_id': transaction_id,
@@ -1067,14 +1211,13 @@ class _ManagementStore:
         _require(self._connection.execute(statement, values).rowcount == 1)
 
     def _append_management_event(self, *, kind, details, sequence, previous,
-                                 revision, generation, recorded_utc):
+                                 revision, generation, recorded_utc, identities):
         connection = self._connection
-        transaction_id = _new_id()
-        call_id = _new_id()
+        call_id, transaction_id, event_id = identities
         record, encoded, digest = self._event(
             kind=kind, details=details, sequence=sequence, previous=previous,
             revision=revision, generation=generation,
-            transaction_id=transaction_id, recorded_utc=recorded_utc)
+            transaction_id=transaction_id, event_id=event_id, recorded_utc=recorded_utc)
         self._execute_one(_INSERT_TRANSACTION, {
             'tx_transaction_id': transaction_id, 'tx_call_id': call_id,
             'tx_first_sequence': sequence, 'tx_last_sequence': sequence,
@@ -1104,11 +1247,15 @@ class _ManagementStore:
     def _commit(self):
         self._connection.execute(_MANAGEMENT_COMMIT)
 
-    def _transaction(self, expected_state, mutate):
+    def _require_state(self, expected_state):
         if self._state in ('commit_unknown', 'unavailable'):
             raise AuthorityStoreUnavailable()
         if self._state != expected_state:
             raise _ManagementRefused()
+
+    def _transaction(self, expected_state, mutate):
+        self._require_state(expected_state)
+        committing = False
         try:
             self._custody(mutating=False)
             self._connection.execute(_MANAGEMENT_BEGIN)
@@ -1116,41 +1263,60 @@ class _ManagementStore:
             self._custody(mutating=True)
             expected, result = mutate()
             self._custody(mutating=True)
-            _verify_populated_rows(self._connection)
-        except _ManagementRefused:
-            if self._state == 'mutating':
-                try:
-                    self._connection.execute(_MANAGEMENT_ROLLBACK)
-                    self._custody(mutating=False)
-                except (OSError, sqlite3.Error, ValueError,
-                        AuthorityStoreUnavailable):
-                    self._state = 'unavailable'
-                    raise AuthorityStoreUnavailable() from None
-                self._state = expected_state
-            raise
-        except (OSError, sqlite3.Error, ValueError, TypeError, KeyError,
-                codec.ResultCodecError, AuthorityStoreUnavailable):
-            if self._state == 'mutating':
-                try:
-                    self._connection.execute(_MANAGEMENT_ROLLBACK)
-                except sqlite3.Error:
-                    pass
-            self._state = 'unavailable'
-            raise AuthorityStoreUnavailable() from None
-        # From here, a failed COMMIT or readback has unknown durability.
-        try:
+            verified = _verify_populated_rows(self._connection, binding=self._binding)
+            if expected_state == 'uninitialized':
+                _require(verified['recovery_status'] == 'ready')
+            else:
+                _require(verified['store_id'] == self._store_id
+                         and verified['recovery_status'] == self._recovery_status)
+            _require(all(verified[key] == value for key, value in expected.items()))
+            # A missing return from COMMIT cannot distinguish a failed write
+            # from a durable one. Never attempt rollback or retry from here.
+            committing = True
             self._commit()
             os.fsync(self._directory_fd)
             self._custody(mutating=False)
             state = self._readback()
-            if any(state[key] != value for key, value in expected.items()):
+            if state != verified or any(state[key] != value for key, value in expected.items()):
                 _refuse()
-            self._state = 'revoked' if state['revoked'] else 'ready'
+            self._set_verified_state(state)
             return result
-        except (OSError, sqlite3.Error, ValueError, TypeError, KeyError,
-                codec.ResultCodecError, AuthorityStoreUnavailable):
-            self._state = 'commit_unknown'
+        except BaseException as failure:
+            if committing:
+                self._state = 'commit_unknown'
+            else:
+                started = self._state == 'mutating'
+                self._state = 'unavailable'
+                refused = started and isinstance(failure, _ManagementRefused)
+                try:
+                    # BEGIN may have succeeded just before an interruption.
+                    if started or self._connection.in_transaction:
+                        self._connection.execute(_MANAGEMENT_ROLLBACK)
+                    if refused:
+                        self._custody(mutating=False)
+                except BaseException as cleanup:
+                    # Preserve the first control-flow interruption even when
+                    # cleanup fails. Ordinary failures have one fixed response.
+                    if isinstance(failure, Exception) and not isinstance(cleanup, Exception):
+                        raise
+                else:
+                    if refused:
+                        self._state = expected_state
+                        raise
+            if not isinstance(failure, Exception):
+                raise
             raise AuthorityStoreUnavailable() from None
+
+    def _insert_policy(self, record, frame, digest, previous_revision):
+        self._execute_one(_INSERT_ROE, {
+            'roe_revision': record['revision'], 'roe_engagement_id': self._binding.engagement_id,
+            'roe_roe_sha256': digest, 'roe_previous_revision': previous_revision,
+            'roe_previous_revision_sha256': record['previous_revision_sha256'],
+            'roe_not_before_utc': record['not_before_utc'],
+            'roe_expires_utc': record['expires_utc'],
+            **{'roe_' + key: record['budgets'][key] for key in _BUDGET_FIELDS},
+            'roe_canonical_record': frame,
+        })
 
     def bootstrap_roe(self, roe_frame):
         """Adopt revision 1 from a live broker binding; never grant an action."""
@@ -1167,6 +1333,7 @@ class _ManagementStore:
             if self._connection.execute(_BOOTSTRAP_EMPTY).fetchone() is not None:
                 raise _ManagementRefused()
             recorded_utc = binding.recorded_utc()
+            identities = _new_id(), _new_id(), _new_id()
             digest = _digest(roe_frame)
             self._execute_one(_INSERT_OWNER, {
                 'owner_owner_id': binding.owner_id,
@@ -1175,16 +1342,7 @@ class _ManagementStore:
                 'owner_previous_owner_id': None,
                 'owner_cleanup_observation_id': None,
             })
-            budgets = record['budgets']
-            self._execute_one(_INSERT_ROE, {
-                'roe_revision': 1, 'roe_engagement_id': binding.engagement_id,
-                'roe_roe_sha256': digest, 'roe_previous_revision': None,
-                'roe_previous_revision_sha256': None,
-                'roe_not_before_utc': record['not_before_utc'],
-                'roe_expires_utc': record['expires_utc'],
-                **{'roe_' + key: budgets[key] for key in _BUDGET_FIELDS},
-                'roe_canonical_record': roe_frame,
-            })
+            self._insert_policy(record, roe_frame, digest, None)
             store_id = _new_id()
             self._execute_one(_INSERT_STATE, {
                 'store_singleton': 1, 'store_schema_version': 1,
@@ -1198,7 +1356,7 @@ class _ManagementStore:
                 'store_management_events_used': 0,
             })
             transaction_id, event_hash = self._append_management_event(
-                kind='roe_adopted',
+                kind='roe_adopted', identities=identities,
                 details={'roe_sha256': digest, 'previous_revision_sha256': None},
                 sequence=1, previous=None, revision=1, generation=0,
                 recorded_utc=recorded_utc)
@@ -1210,68 +1368,127 @@ class _ManagementStore:
                               'event_sequence': 1, 'event_sha256': event_hash}
         return self._transaction('uninitialized', mutate)
 
+    def _cancel_nonclosed(self):
+        selected = self._connection.execute(_SELECT_CANCELLATIONS).fetchall()
+        if len(selected) > 2:
+            _refuse()
+        for lease_id, frame in selected:
+            lease = codec.decode_public_lease(
+                frame, self._binding.engagement_id,
+                self._connection.execute(
+                    'SELECT operation_id FROM leases WHERE lease_id=?;',
+                    (lease_id,)).fetchone()[0], lease_id)
+            if lease['cancel_requested']:
+                _refuse()
+            lease['cancel_requested'] = True
+            cancelled = codec.encode_public_lease(
+                lease, self._binding.engagement_id, lease['operation_id'], lease_id)
+            updated = self._connection.execute(_UPDATE_CANCELLATION, {
+                'cancelled_record': cancelled,
+                'cancelled_lease_id': lease_id,
+            }).rowcount
+            if updated != 1:
+                raise _ManagementRefused()
+
+    def _finish_generation(self, state, sequence, identities, *, kind, details, revision, recorded_utc):
+        self._cancel_nonclosed()
+        generation = state['generation'] + 1
+        transaction_id, event_hash = self._append_management_event(
+            kind=kind, details=details, identities=identities,
+            sequence=sequence, previous=state['last_event_sha256'],
+            revision=revision, generation=generation, recorded_utc=recorded_utc)
+        expected = {'engagement_id': self._binding.engagement_id,
+                    'current_owner_id': self._binding.owner_id,
+                    'current_revision': revision, 'generation': generation,
+                    'revoked': int(kind == 'engagement_revoked'),
+                    'last_event_sequence': sequence, 'last_event_sha256': event_hash,
+                    'management_events_used': state['management_events_used'] + 1}
+        return expected, {'transaction_id': transaction_id, 'event_sequence': sequence,
+                          'event_sha256': event_hash}
+
+    def adopt_roe(self, roe_frame, expected_revision, expected_generation):
+        """Replace only the next policy on this binding. Never admit an operation."""
+        self._require_state('ready')
+        if self._recovery_status != 'ready':
+            raise _ManagementRefused()
+        binding = self._binding
+        if (type(expected_revision) is not int or not 1 <= expected_revision < 2147483647
+                or type(expected_generation) is not int or not 0 <= expected_generation < 2147483647):
+            raise _ManagementRefused()
+        try:
+            record = codec.decode_public_roe(roe_frame, binding.engagement_id)
+        except codec.ResultCodecError:
+            raise _ManagementRefused() from None
+        if (record['revision'] != expected_revision + 1
+                or record['runtime_lock_sha256'] != binding.runtime_lock_sha256):
+            raise _ManagementRefused()
+
+        def mutate():
+            # Sample after obtaining the write lock. No caller time or cached
+            # pre-barrier decision can extend the current policy window.
+            now = binding.recorded_utc()
+            owner = self._connection.execute(_ADOPT_OWNER_GATE, {
+                'ctx_owner_id': binding.owner_id, 'ctx_session_id': binding.session_id,
+                'ctx_broker_id': binding.broker_id, 'now_utc': now,
+            }).fetchall()
+            expected = {'expected_revision': expected_revision,
+                        'expected_generation': expected_generation}
+            generation = self._connection.execute(_ADOPT_GENERATION_GATE, expected).fetchall()
+            if len(owner) != 1 or len(generation) != 1:
+                raise _ManagementRefused()
+            state = self._read_state_row()
+            previous = owner[0][-1]
+            prior = codec.decode_public_roe(previous, binding.engagement_id)
+            # The private writer has no independent trust anchor for rotating
+            # the reviewed runtime or CA. A revision cannot substitute either.
+            if (state['engagement_id'] != binding.engagement_id
+                    or prior['revision'] != expected_revision
+                    or prior['runtime_lock_sha256'] != binding.runtime_lock_sha256
+                    or prior['trust_sha256'] != record['trust_sha256']
+                    or _digest(previous) != record['previous_revision_sha256']):
+                raise _ManagementRefused()
+            sequence = state['last_event_sequence'] + 1
+            identities = _new_id(), _new_id(), _new_id()
+            digest = _digest(roe_frame)
+            self._insert_policy(record, roe_frame, digest, expected_revision)
+            if self._connection.execute(_ADOPT_STATE, {
+                    **expected, 'roe_revision': record['revision']}).rowcount != 1:
+                raise _ManagementRefused()
+            return self._finish_generation(
+                state, sequence, identities, kind='roe_adopted', revision=record['revision'],
+                details={'roe_sha256': digest, 'previous_revision_sha256': record['previous_revision_sha256']},
+                recorded_utc=now)
+
+        return self._transaction('ready', mutate)
+
     def revoke_engagement(self, expected_generation):
         """Atomically revoke and cancel at most two already prepared leases."""
+        self._require_state('ready')
+        if type(expected_generation) is not int or not 0 <= expected_generation < 2147483647:
+            raise _ManagementRefused()
+
         def mutate():
             binding = self._binding
-            if type(expected_generation) is not int:
-                raise _ManagementRefused()
             owner = self._connection.execute(_REVOKE_OWNER_GATE, {
                 'ctx_owner_id': binding.owner_id,
                 'ctx_session_id': binding.session_id,
                 'ctx_broker_id': binding.broker_id,
             }).fetchall()
-            generation = self._connection.execute(_REVOKE_GENERATION_GATE, {
-                'engagement_id': binding.engagement_id,
-                'expected_generation': expected_generation,
-            }).fetchall()
+            expected = {'engagement_id': binding.engagement_id,
+                        'expected_generation': expected_generation}
+            generation = self._connection.execute(_REVOKE_GENERATION_GATE, expected).fetchall()
             if len(owner) != 1 or len(generation) != 1:
                 raise _ManagementRefused()
             state = self._read_state_row()
-            changed = self._connection.execute(_REVOKE_STATE, {
-                'engagement_id': binding.engagement_id,
-                'expected_generation': expected_generation,
-            }).rowcount
-            if changed != 1:
-                raise _ManagementRefused()
-            selected = self._connection.execute(_SELECT_CANCELLATIONS).fetchall()
-            if len(selected) > 2:
-                _refuse()
-            for lease_id, frame in selected:
-                lease = codec.decode_public_lease(
-                    frame, binding.engagement_id,
-                    self._connection.execute(
-                        'SELECT operation_id FROM leases WHERE lease_id=?;',
-                        (lease_id,)).fetchone()[0], lease_id)
-                if lease['cancel_requested']:
-                    _refuse()
-                lease['cancel_requested'] = True
-                cancelled = codec.encode_public_lease(
-                    lease, binding.engagement_id, lease['operation_id'], lease_id)
-                updated = self._connection.execute(_UPDATE_CANCELLATION, {
-                    'cancelled_record': cancelled,
-                    'cancelled_lease_id': lease_id,
-                }).rowcount
-                if updated != 1:
-                    raise _ManagementRefused()
-            recorded_utc = binding.recorded_utc()
             sequence = state['last_event_sequence'] + 1
-            transaction_id, event_hash = self._append_management_event(
-                kind='engagement_revoked',
+            identities = _new_id(), _new_id(), _new_id()
+            if self._connection.execute(_REVOKE_STATE, expected).rowcount != 1:
+                raise _ManagementRefused()
+            return self._finish_generation(
+                state, sequence, identities, kind='engagement_revoked',
                 details={'previous_generation': expected_generation},
-                sequence=sequence, previous=state['last_event_sha256'],
-                revision=state['current_revision'],
-                generation=expected_generation + 1, recorded_utc=recorded_utc)
-            expected = {'engagement_id': binding.engagement_id,
-                        'current_owner_id': binding.owner_id,
-                        'current_revision': state['current_revision'],
-                        'generation': expected_generation + 1, 'revoked': 1,
-                        'last_event_sequence': sequence,
-                        'last_event_sha256': event_hash,
-                        'management_events_used': state['management_events_used'] + 1}
-            return expected, {'transaction_id': transaction_id,
-                              'event_sequence': sequence,
-                              'event_sha256': event_hash}
+                revision=state['current_revision'], recorded_utc=binding.recorded_utc())
+
         return self._transaction('ready', mutate)
 
     def _read_state_row(self):

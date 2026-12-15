@@ -33,14 +33,10 @@ def _mint_k07_plan_candidate(base: dict) -> tuple[bytes, str, dict]:
     The enclosing driver supplies already pinned owner/session/resource fields.
     No stand-in value, credential, source digest or execution grant is accepted.
     """
-    fields = {
-        'case_id', 'variant_id', 'graph_id', 'owner_id', 'session_id',
-        'clock_epoch_id', 'engagement_id', 'supervisor_instance_id',
-        'broker_instance_id', 'runtime_lock_sha256', 'fd_layout_sha256',
-        'mount_policy_sha256', 'syscall_policy_sha256', 'session_deadline_ns',
-    }
-    if type(base) is not dict or set(base) != fields:
-        raise DriverRefusal()
+    try:
+        linux._validate_launch_fields(base, before_selection=True)
+    except codec.ResultCodecError:
+        raise DriverRefusal() from None
     manifest = dict(base)
     manifest.update({
         'schema_version': 's43-bootstrap-manifest-v1',
@@ -100,7 +96,8 @@ def _append_original(owner_dirfd, original_frame, expected_before):
     """Append exact screened bytes once, fsync, then compare the retained inode."""
     if (type(original_frame) is not bytes or not original_frame
             or len(original_frame) > 3072 or not original_frame.isascii()
-            or b'\n' in original_frame or b'\r' in original_frame):
+            or b'\n' in original_frame or b'\r' in original_frame
+            or evidence._has_public_marker(original_frame)):
         raise DriverRefusal()
     if _member_bytes(owner_dirfd) != expected_before:
         raise DriverRefusal()
@@ -124,6 +121,8 @@ def _append_original(owner_dirfd, original_frame, expected_before):
         if os.write(opened, line) != len(line):
             raise DriverRefusal()
         os.fsync(opened)
+        closing, opened = opened, None
+        os.close(closing)
     except OSError:
         raise DriverRefusal() from None
     finally:

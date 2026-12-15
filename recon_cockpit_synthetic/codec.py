@@ -2594,7 +2594,8 @@ def _parse_k07_frame(frame, maximum_bytes, maximum_depth):
 
 def _source_input_record(value):
     _event_closed(value, contract.SOURCE_INPUT_FIELDS)
-    if value['schema_version'] != 's43-source-input-v1':
+    if (type(value['schema_version']) is not str
+            or value['schema_version'] != 's43-source-input-v1'):
         raise ResultCodecError('invalid_value')
     if (type(value['input_type']) is not str or type(value['value']) is not str
             or len(value['input_type']) > 32 or len(value['value']) > 64):
@@ -2910,6 +2911,37 @@ def decode_public_observations_jsonl(frame: bytes, expected_subjects: tuple) -> 
             for line, expected in zip(lines, expected_subjects)]
 
 
+_ALLOWANCE_SUBJECTS = ('owner_id', 'session_id', 'writer_id', 'engagement_id',
+                       'store_id', 'clock_epoch_id', 'record_id')
+
+
+def _allowance_record(value):
+    _event_closed(value, _ALLOWANCE_SUBJECTS + (
+        'schema_version', 'runtime_lock_sha256', 'last_event_sha256', 'observed_monotonic_ns',
+        'revision', 'generation', 'last_event_sequence', 'reservation_count', 'budgets',
+        'next_reservation_fits'))
+    if value['schema_version'] != 's43-allowance-observed-v1':
+        raise ResultCodecError('invalid_value')
+    for key in _ALLOWANCE_SUBJECTS:
+        _event_scalar(value[key], 'uuid4')
+    for key in ('runtime_lock_sha256', 'last_event_sha256'):
+        _event_scalar(value[key], 'sha256')
+    _event_scalar(value['observed_monotonic_ns'], 'monotonic_ns')
+    _event_scalar(value['revision'], 'revision')
+    _event_scalar(value['generation'], 'generation')
+    _event_scalar(value['last_event_sequence'], 'event_sequence')
+    count = value['reservation_count']
+    if (type(count) is not int or not 0 <= count <= 64
+            or type(value['next_reservation_fits']) is not bool):
+        raise ResultCodecError('invalid_value')
+    budgets = _event_budgets(value['budgets'], False)
+    fits = all((count + 1) * unit <= budgets[key] for key, unit in contract.EVENT_BUDGET_VECTOR)
+    if value['next_reservation_fits'] != fits:
+        raise ResultCodecError('invalid_result')
+    return value
+
+
+
 def decode_public_transactions_jsonl(frame: bytes, expected_records: tuple) -> list[dict]:
     """Parse bounded transaction JSONL using caller-selected record grammars.
 
@@ -2925,12 +2957,17 @@ def decode_public_transactions_jsonl(frame: bytes, expected_records: tuple) -> l
     if len(expected_records) > record_cap:
         raise ResultCodecError('invalid_value')
     for expected in expected_records:
-        if type(expected) is not tuple or len(expected) != 4:
+        if type(expected) is not tuple or len(expected) not in (4, 8):
             raise ResultCodecError('invalid_shape')
         selector = expected[0]
         if type(selector) is not str:
             raise ResultCodecError('invalid_shape')
-        if selector == 'lookup_observed':
+        if (selector == 'allowance_observed') != (len(expected) == 8):
+            raise ResultCodecError('invalid_shape')
+        if selector == 'allowance_observed':
+            for subject in expected[1:]:
+                _expected_subject(subject)
+        elif selector == 'lookup_observed':
             _lookup_observed_subjects(*expected[1:])
         elif selector == 'transaction_witness':
             _transaction_witness_subjects(*expected[1:])
@@ -2949,10 +2986,18 @@ def decode_public_transactions_jsonl(frame: bytes, expected_records: tuple) -> l
             raise ResultCodecError('invalid_encoding')
     if len(lines) != len(expected_records):
         raise ResultCodecError('invalid_result')
-    return [decode_lookup_observed_record(line, *expected[1:])
-            if expected[0] == 'lookup_observed'
-            else decode_transaction_witness_record(line, *expected[1:])
-            for line, expected in zip(lines, expected_records)]
+    records = []
+    for line, expected in zip(lines, expected_records):
+        if expected[0] == 'allowance_observed':
+            row = _archive_decode(line, 2048, 2, _allowance_record)
+            if tuple(row[key] for key in _ALLOWANCE_SUBJECTS) != expected[1:]:
+                raise ResultCodecError('wrong_subject')
+        elif expected[0] == 'lookup_observed':
+            row = decode_lookup_observed_record(line, *expected[1:])
+        else:
+            row = decode_transaction_witness_record(line, *expected[1:])
+        records.append(row)
+    return records
 
 
 def decode_public_authority_jsonl(frame: bytes, expected_records: tuple) -> list[dict]:
