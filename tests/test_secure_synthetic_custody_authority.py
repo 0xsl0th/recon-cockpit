@@ -2842,6 +2842,38 @@ def test_schema_mutation_and_corruption_fail_closed(tmp_path, mutation):
     _invalid_existing_store(directory)
 
 
+@pytest.mark.parametrize('populated', [False, True], ids=['empty', 'populated'])
+@pytest.mark.parametrize('tail', ['none', 'zero_page', 'duplicate_page'])
+def test_cold_inspection_requires_exact_page_span(tmp_path, populated, tail):
+    if populated:
+        directory, _ = _populated(tmp_path)
+        inspect = authority.inspect_populated_store
+        expected = 'offline_consistent'
+    else:
+        directory = _created(tmp_path)
+        inspect = authority.verify_empty_store
+        expected = 'uninitialized'
+    database = directory / authority.DATABASE_NAME
+    original = database.read_bytes()
+    page_size = authority.PAGE_SIZE
+    if tail != 'none':
+        extra = bytes(page_size) if tail == 'zero_page' else original[:page_size]
+        with database.open('ab') as stream:
+            assert stream.write(extra) == page_size
+    before = database.stat()
+    contents = database.read_bytes()
+    assert len(contents) % page_size == 0 and len(contents) < authority.DATABASE_MAX_BYTES
+    if tail == 'none':
+        assert inspect(directory) == expected
+    else:
+        _refused(lambda: inspect(directory))
+    after = database.stat()
+    assert os.path.samestat(before, after)
+    assert before.st_mtime_ns == after.st_mtime_ns
+    assert database.read_bytes() == contents
+    assert set(os.listdir(directory)) == {authority.DATABASE_NAME}
+
+
 def test_persistent_page_size_mismatch_is_unavailable(tmp_path):
     directory = _created(tmp_path)
     database = directory / authority.DATABASE_NAME
@@ -2897,6 +2929,76 @@ def test_cold_inspection_refuses_empty_or_sidecar_store(tmp_path):
     _refused(lambda: authority.inspect_populated_store(directory))
     (directory / 'authority.sqlite3-journal').write_bytes(b'orphan')
     _refused(lambda: authority.inspect_populated_store(directory))
+
+
+def test_cold_readers_leave_hot_journal_for_sqlite(tmp_path, monkeypatch):
+    directory = _created(tmp_path)
+    database = directory / authority.DATABASE_NAME
+    journal = directory / (database.name + '-journal')
+    pristine = database.read_bytes()
+    uri = database.as_uri() + '?mode=rw'
+    # Only this isolated fixture writer exits without closing. A small cache
+    # forces dirty pages onto disk before COMMIT, even on a roomy filesystem.
+    child = """
+import os, sqlite3, sys
+db = sqlite3.connect(sys.argv[1], uri=True, timeout=0, isolation_level=None)
+sql = db.execute
+assert sql('PRAGMA page_size').fetchone() == (4096,)
+assert sql('PRAGMA journal_mode').fetchone() == ('delete',)
+assert sql('PRAGMA max_page_count=8192').fetchone() == (8192,)
+sql('PRAGMA synchronous=EXTRA')
+assert sql('PRAGMA synchronous').fetchone() == (3,)
+sql('PRAGMA foreign_keys=ON')
+sql('PRAGMA recursive_triggers=ON')
+sql('PRAGMA mmap_size=0')
+sql('PRAGMA temp_store=MEMORY')
+sql('PRAGMA cache_size=8')
+sql('PRAGMA cache_spill=ON')
+sql('BEGIN IMMEDIATE')
+sql('CREATE TABLE scratch(payload BLOB)')
+sql('INSERT INTO scratch VALUES (zeroblob(262144))')
+assert db.in_transaction
+os._exit(73)
+"""
+    result = subprocess.run([sys.executable, '-ISB', '-c', child, uri],
+                            stdin=subprocess.DEVNULL, capture_output=True, timeout=10)
+    assert result.returncode == 73, result.stderr
+
+    def snapshot():
+        assert set(directory.iterdir()) == {database, journal}
+        files = {}
+        for path, limit in ((database, authority.DATABASE_MAX_BYTES),
+                            (journal, authority.JOURNAL_MAX_BYTES)):
+            info = path.lstat()
+            assert info.st_mode == 0o100600 and info.st_nlink == 1
+            assert 0 < info.st_size <= limit
+            files[path] = (info.st_dev, info.st_ino, info.st_mtime_ns, path.read_bytes())
+        return files
+
+    interrupted = snapshot()
+    assert interrupted[database][-1] != pristine
+    data = interrupted[journal][-1]
+    assert len(data) > 512 and data[:8] == bytes.fromhex('d9d505f920a163d7')
+    assert int.from_bytes(data[8:12], 'big') > 0
+    assert int.from_bytes(data[16:20], 'big') * authority.PAGE_SIZE == len(pristine)
+    assert int.from_bytes(data[24:28], 'big') == authority.PAGE_SIZE
+
+    with monkeypatch.context() as patch:
+        patch.setattr(sqlite3, 'connect', lambda *a, **kw: pytest.fail('cold reader opened SQLite'))
+        for inspect in (authority.verify_empty_store, authority.inspect_populated_store):
+            _refused(lambda: inspect(directory))
+            assert snapshot() == interrupted
+
+    # Only SQLite may resolve this single-database fixture's journal.
+    db = sqlite3.connect(uri, uri=True, timeout=0, isolation_level=None)
+    try:
+        assert db.execute('PRAGMA integrity_check').fetchall() == [('ok',)]
+        assert db.execute('PRAGMA foreign_key_check').fetchall() == []
+    finally:
+        db.close()
+    assert set(directory.iterdir()) == {database}
+    assert database.read_bytes() == pristine
+    assert authority.verify_empty_store(directory) == 'uninitialized'
 
 
 def test_cold_inspection_retains_prior_usage_when_new_roe_lowers_ceiling(tmp_path):

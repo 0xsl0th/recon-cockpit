@@ -732,7 +732,7 @@ def test_exact_accepted_source_and_change_allowlist():
     reviewed_documents = {
         environment_proposal: '020fd3c5323dad959acdece5d2a93c65004a8aaefbf414e5c2cc9341017909de',
         'docs/stage4-synthetic-custody.md': 'a55710bf771810f750708474d3d733cf4c88fe53f6ad791c9607f735226ca8a6',
-        'docs/stage4-synthetic-custody-gates.json': '858b2a2ee276cacb796292046fd591bc53cfa7dc94b7a314ff68982497c528a3',
+        'docs/stage4-synthetic-custody-gates.json': '4ace01424c8e3d242457450b3a3d6fde1b3af23874103c4214421caa61362ebc',
         'docs/stage4-synthetic-decision-ingress.md': 'dcfb977b47dcc4378af9ce8dd1989341437f078636f0ea9b326d14c7c9312484',
         'docs/stage4-synthetic-authority-store.md': '87b6155beb29f9a390e810c4fed516722a9f92d5d4d86f6fed595c731e2766aa',
         'docs/stage4-synthetic-integrated-runtime.md': 'eb195e100bd63565e166d95b11e39e5dd08e2d9414a6bb59fa75a3274cf4d3df',
@@ -886,8 +886,8 @@ def test_exact_accepted_source_and_change_allowlist():
         'tests/test_secure_engagement_live_preservation.py': '8a4b2c8e93be8f3e0ee255ad9a5dc89f678845cec8b1695f32b6eb5793729ebc',
     }
     s43_authority_files = {
-        'recon_cockpit_synthetic/authority.py': '07f5ae0bfe35f21255f373217c7131e4725356a64af88306e7937f079c508299',
-        'tests/test_secure_synthetic_custody_authority.py': '2ec1144a4630ebdfb58ae811df9dcd172c064dcae56e1b9d12e5614cebb3e9b6',
+        'recon_cockpit_synthetic/authority.py': 'e0ceb60f6039e0ff562e7712e4c825d3c4495a00454b2482902bba5bbccdccdc',
+        'tests/test_secure_synthetic_custody_authority.py': '5ffbee2dcd3b299dc446064acb8e4ef2f3436181bd3f4e6bddf90bb677db9f94',
     }
     s43_authority_imports = {
         'recon_cockpit_synthetic/authority.py': {
@@ -1078,6 +1078,31 @@ def test_exact_accepted_source_and_change_allowlist():
     }
     assert copy_bindings['modified_paths'] == list(binding_inputs)
     assert copy_bindings['previous_sha256'] == binding_inputs
+    cold_length = gates['source_scope']['later_offline_cold_store_length']
+    assert cold_length['status'] == 'independent_narrow_scope_review_passed_offline_only'
+    assert cold_length['implementation_authorized_for_this_slice_only'] is True
+    assert cold_length['native_execution_and_acceptance_unchanged'] is True
+    assert cold_length['new_paths'] == []
+    cold_inputs = {
+        'recon_cockpit_synthetic/authority.py': '07f5ae0bfe35f21255f373217c7131e4725356a64af88306e7937f079c508299',
+        'tests/test_secure_synthetic_custody_authority.py': '2ec1144a4630ebdfb58ae811df9dcd172c064dcae56e1b9d12e5614cebb3e9b6',
+        'docs/stage4-synthetic-custody-gates.json': '858b2a2ee276cacb796292046fd591bc53cfa7dc94b7a314ff68982497c528a3',
+        'tests/test_secure_engagement_live_preservation.py': 'cbaf8952b12f262ed5bc591544cea5026606f0af77e56397b87371694acf4f5d',
+    }
+    assert cold_length['modified_paths'] == list(cold_inputs)
+    assert cold_length['previous_sha256'] == cold_inputs
+    hot_journal = gates['source_scope']['later_offline_hot_journal_refusal']
+    assert hot_journal['status'] == 'independent_narrow_scope_review_passed_offline_only'
+    assert hot_journal['implementation_authorized_for_this_slice_only'] is True
+    assert hot_journal['native_execution_and_acceptance_unchanged'] is True
+    assert hot_journal['new_paths'] == []
+    journal_inputs = {
+        'tests/test_secure_synthetic_custody_authority.py': '2b9fc71e3eaf14efc99d8f8ce40c276fbdeeec88b249d9177819c37ef64df2ba',
+        'docs/stage4-synthetic-custody-gates.json': '4b0dc2cbdb4eecb47151aeaa793ba467df4efa69aed2ccea4114d5df22ac5864',
+        'tests/test_secure_engagement_live_preservation.py': '29730814184c8ed4e412193bacb5285570df08b1c60f17e9e5e38f827ec6b99a',
+    }
+    assert hot_journal['modified_paths'] == list(journal_inputs)
+    assert hot_journal['previous_sha256'] == journal_inputs
     active_history = gates['source_scope']['later_offline_active_lease_history']
     assert active_history['status'] == 'independent_narrow_scope_review_passed_offline_only'
     assert active_history['implementation_authorized_for_this_slice_only'] is True

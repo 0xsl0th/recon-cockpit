@@ -12368,6 +12368,44 @@
         "docs/stage4-synthetic-custody-gates.json": "4c6b38be2cf4886ec84d3a777135defa464a2eb1b4a60971234189caf7a90729",
         "tests/test_secure_engagement_live_preservation.py": "1d376046bc554e65c5bb33d3065b9148caffe6273c4313a14e373b06f36b68eb"
       }
+    },
+    "later_offline_cold_store_length": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/authority.py",
+        "tests/test_secure_synthetic_custody_authority.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "boundary": "Only quiescent, read-only inspection of empty and populated SQLite stores. Refuse a pinned logical length inconsistent with the verified page count and fixed page size. Preserve separate allocation checks and existing creation and writer behavior.",
+      "remaining_proof": "No quota, durability, custody, operating authority or acceptance credit. Deployment storage, runtime binding, recovery and all original case evidence remain required.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/authority.py": "07f5ae0bfe35f21255f373217c7131e4725356a64af88306e7937f079c508299",
+        "tests/test_secure_synthetic_custody_authority.py": "2ec1144a4630ebdfb58ae811df9dcd172c064dcae56e1b9d12e5614cebb3e9b6",
+        "docs/stage4-synthetic-custody-gates.json": "858b2a2ee276cacb796292046fd591bc53cfa7dc94b7a314ff68982497c528a3",
+        "tests/test_secure_engagement_live_preservation.py": "cbaf8952b12f262ed5bc591544cea5026606f0af77e56397b87371694acf4f5d"
+      }
+    },
+    "later_offline_hot_journal_refusal": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "tests/test_secure_synthetic_custody_authority.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "boundary": "Test only. Interrupt a disposable SQLite transaction by a bounded child exit. Both cold readers must leave the hot rollback journal and database untouched. Only SQLite resolves the synthetic journal in the independent recovery control.",
+      "remaining_proof": "No broker restart, owner transfer, production crash recovery, durability or acceptance credit. All original operational and physical evidence requirements remain in force.",
+      "previous_sha256": {
+        "tests/test_secure_synthetic_custody_authority.py": "2b9fc71e3eaf14efc99d8f8ce40c276fbdeeec88b249d9177819c37ef64df2ba",
+        "docs/stage4-synthetic-custody-gates.json": "4b0dc2cbdb4eecb47151aeaa793ba467df4efa69aed2ccea4114d5df22ac5864",
+        "tests/test_secure_engagement_live_preservation.py": "29730814184c8ed4e412193bacb5285570df08b1c60f17e9e5e38f827ec6b99a"
+      }
     }
   },
   "stage4_acceptance": false,
