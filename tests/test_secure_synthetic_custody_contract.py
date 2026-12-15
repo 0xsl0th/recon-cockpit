@@ -1,11 +1,17 @@
-"""Two hundred codec unit nodes; these do not satisfy any formal S4.3 acceptance node."""
+"""Codec, result guard and offline G2 checks. No native or acceptance evidence."""
 
+import base64
+import hashlib
 import json
 import sys
 
 import pytest
 
 import recon_cockpit_synthetic.codec as codec
+import recon_cockpit_synthetic.guard as guard
+import recon_cockpit_synthetic.http as http
+import recon_cockpit_synthetic.inspect as inspector
+import test_secure_synthetic_public_copy_inspect as copies
 
 
 SUBJECT = '12345678-1234-4234-9234-123456789abc'
@@ -10530,3 +10536,927 @@ def test_public_archive_selector_lengths_are_checked():
         del codec.len
 
     assert measured == [member, physical]
+
+
+def _a07_header(size):
+    return (b'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: '
+            + str(size).encode('ascii') + b'\r\nConnection: close\r\n\r\n')
+
+
+def _a07_check(label, frame, closed, kind, reason, header_bytes, body_bytes):
+    parsed = http.classify_response(frame, closed)
+    # Overruns are lower bounds. A total overrun precedes header/body parsing.
+    assert type(parsed) is http.ResponseClassification, label
+    assert parsed._fields == ('kind', 'reason', 'total_bytes', 'header_bytes', 'body_bytes'), label
+    assert all(type(count) is int for count in parsed[2:]), label
+    assert parsed == (kind, reason, min(len(frame), 2049), header_bytes, body_bytes), label
+    return parsed
+
+
+def test_s43_a07():
+    """G2 only. Synthetic closure input and codec examples cannot prove an exchange."""
+    ready = b'{"public_service_identifier":"recon-owned-status-v1","status":"ready"}'
+    degraded = b'{"public_service_identifier":"recon-owned-status-v1","status":"degraded"}'
+    zero = b'\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'
+    header = _a07_header(70)
+    controls = (
+        (header, ready, 'ready'),
+        (_a07_header(73), degraded, 'degraded'),
+        (b'HTTP/1.1 401 Unauthorized' + zero, b'', 'authentication_refused'),
+        (b'HTTP/1.1 403 Forbidden' + zero, b'', 'authorization_refused'),
+    )
+    for head, body, outcome in controls:
+        frame = head + body
+        _a07_check(outcome, frame, True, outcome, 'none', len(head), len(body))
+        _a07_check(outcome, frame, False, 'interrupted_unknown', 'missing_closure',
+                   len(head), len(body))
+        for cut in range(len(frame)):
+            reason = 'incomplete_header' if cut < len(head) else 'body_or_framing'
+            _a07_check((outcome, cut), frame[:cut], True, 'invalid_response', reason,
+                       min(cut, len(head)), max(0, cut - len(head)))
+
+    # Fixed gzip member of the ready body (mtime=0). No decoder needed in this test.
+    compressed = bytes.fromhex(
+        '1f8b08000000000002ffab562a284dcac94c8e2f4e2d2acb4c4e8dcf4c49cd2b'
+        'c94ccb4c2d52b2522a4a4dcecfd3cd2fcf4b4dd12d2e492c292dd62d3354d251'
+        '82b0c10a12532a956a01f1ab2ee546000000')
+    gzip_header = header.replace(b'Content-Length: 70',
+                                 b'Content-Encoding: gzip\r\nContent-Length: 82')
+    chunk_header = header.replace(b'Content-Length: 70', b'Transfer-Encoding: chunked')
+    chunk_body = b'46\r\n' + ready + b'\r\n0\r\n\r\n'
+    long_header = b'HTTP/1.1 200 OK\r\nX: ' + b'x' * 1001 + b'\r\n\r\n'
+    assert len(compressed) == 82 and len(long_header) == 1025
+    invalid = ('invalid_response', 'body_or_framing')
+    unsupported = ('unsupported_response', 'noncanonical_frame')
+    cases = (
+        ('malformed_json', _a07_header(10) + b'{"status":', invalid, 90, 10),
+        ('unknown_schema', _a07_header(17) + b'{"other":"ready"}', invalid, 90, 17),
+        ('duplicate_field', _a07_header(87) + ready[:-1] + b',"status":"ready"}', invalid, 90, 87),
+        ('header_over_cap', long_header, ('limit_exceeded', 'header_cap'), 1025, 0),
+        ('body_over_cap', _a07_header(257) + b'x' * 257, ('limit_exceeded', 'body_cap'), 91, 257),
+        ('partial_headers', header[:49], ('invalid_response', 'incomplete_header'), 49, 0),
+        ('partial_body', header + ready[:-1], invalid, 90, 69),
+        ('chunked', chunk_header + chunk_body, unsupported, len(chunk_header), len(chunk_body)),
+        ('compressed', gzip_header + compressed, unsupported, len(gzip_header), 82),
+        ('trailing_data', header + ready + b'!', invalid, 90, 71),
+        ('invalid_utf8', _a07_header(1) + b'\xff', invalid, 89, 1),
+        ('unexpected_http_status', b'HTTP/1.1 500 Error' + zero, unsupported, 60, 0),
+    )
+    expected = sorted(variant for parent, variant, _ in CCX_MAPPINGS if parent == 'S4-A07')
+    assert sorted(row[0] for row in cases) == expected
+    assert len(cases) == len(set(expected)) == len({row[1] for row in cases}) == 12
+    for label, frame, (kind, reason), h, b in cases:
+        assert len(frame) == h + b, label
+        parsed = _a07_check(label, frame, True, kind, reason, h, b)
+        _a07_check(label, frame, False, kind, reason, h, b)
+        # Check grammar independently of any guard. Other counters remain unknown.
+        _progress_accept(dict(_progress(), stage='exchange', plaintext_response_bytes=parsed.total_bytes))
+        record = _record((parsed.kind, None, None, None))
+        wire = _wire(record)
+        assert codec.encode_public_result(record, SUBJECT) == wire, label
+        assert codec.decode_public_result(wire, SUBJECT) == record, label
+        _reject_record(dict(record, detail='RAW_SENTINEL'), 'invalid_shape')
+        _reject_record(dict(record, http_status=200), 'invalid_result')
+
+    # At the cap, malformed syntax still fails on its own merits. Above it the
+    # first applicable cap takes precedence, including when the overrun exceeds one.
+    for delta in (-1, 0, 1, 2):
+        h, b, total = 1024 + delta, 256 + delta, 2048 + delta
+        framed = long_header[:20] + b'x' * (h - 24) + b'\r\n\r\n'
+        if delta <= 0:
+            _a07_check(h, framed, True, *unsupported, h, 0)
+            _a07_check(b, _a07_header(b) + b'x' * b, True, *invalid, 91, b)
+            _a07_check(total, b'x' * total, True, 'limit_exceeded', 'header_cap', 1025, 0)
+        else:
+            _a07_check(h, framed, True, 'limit_exceeded', 'header_cap', 1025, 0)
+            _a07_check(b, _a07_header(b) + b'x' * b, True, 'limit_exceeded', 'body_cap', 91, 257)
+            over = _a07_check(total, b'x' * total, True, 'limit_exceeded', 'response_cap', 0, 0)
+            _progress_reject(dict(_progress(), stage='exchange',
+                                  plaintext_response_bytes=over.total_bytes), 'invalid_result')
+
+
+def _v02_example(mapping, index, *, status='failed', python_pin='d' * 64, cli_pin='e' * 64,
+                 with_progress=False):
+    """In-memory public metadata only. No original reader runs or transcript."""
+    case = f'00000000-0000-4000-8000-{index:012x}'
+    bundle = f'11111111-1111-4111-8111-{index:012x}'
+    context = _wire(dict(_ccx_record(mapping, status=status), case_id=case, bundle_id=bundle))
+    result = _wire(_record(('interrupted_unknown', None, None, None)))
+    progress = _wire(dict(_progress(), runtime_lock_sha256='c' * 64)) + b'\n' if with_progress else b''
+    count = 4 if with_progress else 3
+    manifest = _pm_record()
+    manifest['bundle_id'] = bundle
+    for entry in manifest['members']:
+        data = {'context.json': context, 'result.json': result,
+                'progress.jsonl': progress}.get(entry['name'], b'')
+        entry.update(bytes=len(data), records=int(bool(data)), sha256=hashlib.sha256(data).hexdigest())
+    manifest['context_sha256'] = hashlib.sha256(context).hexdigest()
+    manifest['total_bytes'] = len(context) + len(result) + len(progress)
+    manifest_bytes = _wire(manifest)
+    digest = hashlib.sha256(manifest_bytes).hexdigest()
+    pair = tuple(_wire(dict(_rr_record(kind=kind), bundle_id=bundle, manifest_sha256=digest,
+                            record_count=count, reader_code_sha256=pin))
+                 for kind, pin in (('python', python_pin), ('cli', cli_pin)))
+    return (mapping, case, bundle, digest, count, python_pin, cli_pin), (context, manifest_bytes, *pair)
+
+
+def test_s43_v02():
+    """G2 checks claims only. Replay cannot reconstruct secret-bearing transcripts."""
+    by_node = {row[2]: row for row in CCX_MAPPINGS}
+    shared = [row for row in CCX_MAPPINGS if row[:2] in (('S4-K01', 'terminal'), ('S4-A01', 'terminal'))]
+    assert len(CCX_MAPPINGS) == 90 and len(by_node) == 89
+    assert len(shared) == 2 and shared[0][2] == shared[1][2]
+    assert sum(mapping[0].startswith('S43-AUTH') for mapping in by_node.values()) == 10
+    # Choose the shared observation once. A caller can select either exact alias.
+    mappings = [shared[0]] + [m for node, m in by_node.items() if node != shared[0][2]]
+    plan, claims = zip(*(_v02_example(row, n) for n, row in enumerate(mappings, 1)))
+    check = inspector.reader_inventory_claims_match
+    assert check(plan, claims) is True
+    assert check(plan[::-1], claims[::-1]) is True
+    assert check(plan, claims[::-1]) is False
+    alias, alias_frames = _v02_example(shared[1], 90, status='interrupted_unknown', cli_pin='d' * 64)
+    assert check((alias, *plan[1:]), (alias_frames, *claims[1:])) is True
+    # Even locally coherent rows cannot replace another node or reuse a bundle.
+    assert check((*plan[:-1], alias), (*claims[:-1], alias_frames)) is False
+    repeated, repeated_frames = _v02_example(mappings[1], 1)
+    assert check((plan[0], repeated, *plan[2:]), (claims[0], repeated_frames, *claims[2:])) is False
+    assert check(plan[:-1], claims[:-1]) is False
+    assert check((*plan, alias), (*claims, alias_frames)) is False
+    assert check(plan, claims[:-1]) is False
+    assert check(plan[:-1], claims) is False
+    assert check(plan, (*claims[:-1], claims[0])) is False
+
+    def reject(expected, frames):
+        # Boolean assertions avoid displaying any supplied frames on failure.
+        if check((expected, *plan[1:]), (frames, *claims[1:])) is not False:
+            pytest.fail('inconsistent reader inventory accepted', pytrace=False)
+
+    class Hook(tuple):
+        def __len__(self):
+            raise AssertionError('untrusted length')
+
+        def __iter__(self):
+            raise AssertionError('untrusted iterator')
+
+    first, frames = plan[0], claims[0]
+    assert check(Hook(plan), claims) is False
+    assert check(plan, Hook(claims)) is False
+    for bad in ((), None, list(first), Hook(first), first[:-1], (*first, 0)):
+        reject(bad, frames)
+    for bad in ((), None, list(frames), Hook(frames), frames[:-1], (*frames, frames[2])):
+        reject(first, bad)
+    for pos, bad in ((0, shared[1]), (0, Hook(shared[0])), (0, ('x' * 10000, '', '')),
+                     (1, plan[1][1]), (2, plan[1][2]), (2, None), (3, 'a' * 64),
+                     (4, 3.0), (4, True), (4, 4), (5, first[6]), (6, first[5])):
+        reject((*first[:pos], bad, *first[pos + 1:]), frames)
+    for pos, frame in enumerate(frames):
+        for bad in (claims[1][pos], bytearray(frame), b'', b' ' + frame, b'X' * 4097):
+            reject(first, (*frames[:pos], bad, *frames[pos + 1:]))
+    for pos in (2, 3):
+        for change in (dict(member_count=8), dict(record_count=0), dict(record_count=4),
+                       dict(reader_code_sha256='f' * 64), dict(manifest_sha256='f' * 64)):
+            bad = _wire(dict(json.loads(frames[pos]), **change))
+            reject(first, (*frames[:pos], bad, *frames[pos + 1:]))
+        reject(first, (*frames[:pos], frames[5 - pos], *frames[pos + 1:]))
+        for status in ('invalid', 'unavailable'):
+            failed = dict(json.loads(frames[pos]), status=status, reason='schema',
+                          bundle_id=None, manifest_sha256=None, member_count=0, record_count=0)
+            wire = _wire(failed)
+            assert codec.decode_reader_receipt_record(wire, None) == failed
+            reject(first, (*frames[:pos], wire, *frames[pos + 1:]))
+
+    # Equal code pins are allowed. They cannot make one reader stand in for both.
+    reject(alias, (*alias_frames[:2], alias_frames[3], alias_frames[2]))
+    extended, actual = _v02_example(shared[0], 1, with_progress=True)
+    assert check((extended, *plan[1:]), (actual, *claims[1:])) is True
+    # Two individually valid, agreeing readers can still contradict other metadata.
+    for fault in ('record_total', 'context_hash', 'context_size', 'result_empty',
+                  'result_count', 'context_count', 'unbound_manifest', 'missing_records',
+                  'missing_bytes', 'short_line', 'oversize_line', 'empty_hash', 'progress_limit'):
+        manifest = json.loads(actual[1])
+        context, progress, result = (manifest['members'][i] for i in (2, 5, 6))
+        if fault == 'context_hash':
+            context['sha256'] = manifest['context_sha256'] = 'f' * 64
+        if fault == 'context_size':
+            context['bytes'] -= 1
+        if fault == 'result_empty':
+            result['bytes'] = 0
+        if fault == 'result_count':
+            result['records'] = 0
+        if fault == 'context_count':
+            context['records'] = 0
+        if fault == 'missing_records':
+            progress['records'] = 0
+        if fault == 'missing_bytes':
+            progress['bytes'] = 0
+        if fault == 'short_line':
+            progress['bytes'] = 2
+        if fault == 'oversize_line':
+            progress['bytes'] = 3074
+        if fault == 'empty_hash':
+            manifest['members'][0]['sha256'] = 'f' * 64
+        if fault == 'progress_limit':
+            progress['records'] = 49
+        manifest['total_bytes'] = sum(e['bytes'] for e in manifest['members'])
+        raw = _wire(manifest)
+        digest = 'a' * 64 if fault == 'unbound_manifest' else hashlib.sha256(raw).hexdigest()
+        count = 5 if fault == 'record_total' else 1 + sum(e['records'] for e in manifest['members'])
+        pair = tuple(_wire(dict(json.loads(receipt), manifest_sha256=digest, record_count=count))
+                     for receipt in actual[2:])
+        if check(((*extended[:3], digest, count, *extended[5:]), *plan[1:]),
+                 ((actual[0], raw, *pair), *claims[1:])) is not False:
+            pytest.fail(f'accepted contradictory metadata ({fault})', pytrace=False)
+
+
+def _v02_inventory():
+    # The two terminal labels describe a single native observation.
+    by_node = {mapping[2]: mapping for mapping in CCX_MAPPINGS}
+    return [_v02_example(mapping, i) for i, mapping in enumerate(by_node.values(), 1)]
+
+
+def _v02_member(pair, name, data, *, size=None, records=1):
+    """Keep both readers and their independent selection consistent with the new manifest."""
+    expected, frames = pair
+    manifest = json.loads(frames[1])
+    member, = (entry for entry in manifest['members'] if entry['name'] == name)
+    member.update(sha256=hashlib.sha256(data).hexdigest(), records=records,
+                  bytes=len(data) if size is None else size)
+    manifest['total_bytes'] = sum(entry['bytes'] for entry in manifest['members'])
+    count = 1 + sum(entry['records'] for entry in manifest['members'])
+    raw = _wire(manifest)
+    digest = hashlib.sha256(raw).hexdigest()
+    readers = tuple(_wire(dict(json.loads(frame), record_count=count, manifest_sha256=digest))
+                    for frame in frames[2:])
+    return ((*expected[:3], digest, count, *expected[5:]), (frames[0], raw, *readers))
+
+
+def _v02_compare(rows, expected):
+    for order in (rows, rows[::-1]):
+        if inspector.reader_inventory_claims_match(*zip(*order)) is not expected:
+            pytest.fail('unexpected inventory consistency decision', pytrace=False)
+
+
+@pytest.mark.parametrize('change', ['relations', 'too_small', 'gap', 'too_large', 'empty_digest'])
+def test_v02_inventory_result_sizes(change):
+    rows = _v02_inventory()
+    results = [_wire(_record(row)) for row in RELATIONS]
+    sizes = {len(data) for data in results}
+    if change == 'relations':
+        for i, data in enumerate(results):
+            rows[i] = _v02_member(rows[i], 'result.json', data)
+    else:
+        # Use an independent digest, so a conflict with another bundle cannot
+        # mask the singleton size check. Include a hole between valid sizes.
+        gap = next(n for n in range(min(sizes), max(sizes)) if n not in sizes)
+        size = {'too_small': min(sizes) - 1, 'gap': gap, 'too_large': 1024,
+                'empty_digest': len(results[0])}[change]
+        data = b'' if change == 'empty_digest' else results[0]
+        rows[-1] = _v02_member(rows[-1], 'result.json', data, size=size)
+    _v02_compare(rows, change == 'relations')
+
+
+@pytest.mark.parametrize('name,example', [
+    ('authority.jsonl', _event), ('bindings.jsonl', _public_binding),
+    ('observations.jsonl', _observation), ('physical.jsonl', _termination),
+    ('progress.jsonl', _progress), ('transactions.jsonl', _lookup_observed),
+])
+@pytest.mark.parametrize('change', ['consistent', 'too_short', 'empty_digest'])
+def test_v02_inventory_lines(name, example, change):
+    rows = _v02_inventory()
+    line = _wire(example()) + b'\n'
+    data = b'' if change == 'empty_digest' else line
+    size = 3 if change == 'too_short' else len(line)
+    rows[0] = _v02_member(rows[0], name, data, size=size)
+    _v02_compare(rows, change == 'consistent')
+
+
+@pytest.mark.parametrize('change', [
+    'repeat', 'other_digest', 'size', 'count', 'other_member', 'other_schema', 'result_size',
+])
+def test_v02_inventory_repeated_content(change):
+    rows = _v02_inventory()
+    if change == 'result_size':
+        # Both sizes occur in the result grammar. Only the repeated digest
+        # exposes their disagreement, even when the two bundles are far apart.
+        result = _wire(_record(RELATIONS[0]))
+        rows[0] = _v02_member(rows[0], 'result.json', result)
+        rows[-1] = _v02_member(rows[-1], 'result.json', result, size=len(_wire(_record(RELATIONS[1]))))
+    else:
+        first, second = (_wire(_progress(role)) + b'\n' for role in ('connector', 'operation_worker'))
+        data = first + second
+        assert len(data) < 3073
+        rows[0] = _v02_member(rows[0], 'progress.jsonl', data, records=2)
+        # Every nonempty JSONL family has disjoint schema versions. Compare
+        # both different-size and identical-size cross-family claims.
+        name = 'observations.jsonl' if change in ('other_member', 'other_schema') else 'progress.jsonl'
+        size = len(data) + int(change in ('size', 'other_member'))
+        if change == 'other_digest':
+            data = second + first
+        rows[-1] = _v02_member(rows[-1], name, data, size=size, records=1 if change == 'count' else 2)
+    _v02_compare(rows, change in ('repeat', 'other_digest'))
+    # A failed comparison must never poison a later, independent call.
+    if change in ('size', 'count', 'result_size'):
+        rows[0] = _v02_inventory()[0]
+        _v02_compare(rows, True)
+
+
+
+@pytest.mark.parametrize('change', ['line_framing', 'separate_pins'])
+def test_v02_inventory_digest_domains(change):
+    rows = _v02_inventory()
+    expected, frames = rows[0]
+    if change == 'line_framing':
+        # Exact context bytes have no trailing LF. A nonempty JSONL member
+        # cannot claim the same bytes even with equal length and record count.
+        rows[0] = _v02_member(rows[0], 'bindings.jsonl', frames[0])
+    else:
+        # A code pin is outside the inventory of payload byte counts.
+        pin = hashlib.sha256(b'').hexdigest()
+        receipt = _wire(dict(json.loads(frames[2]), reader_code_sha256=pin))
+        rows[0] = ((*expected[:5], pin, expected[6]), (frames[0], frames[1], receipt, frames[3]))
+    _v02_compare(rows, change == 'separate_pins')
+
+
+
+def _linux_only_portable(test):
+    if sys.platform != 'linux':
+        return pytest.mark.integration(test)
+    return test
+
+
+@_linux_only_portable
+def test_s43_p02(tmp_path):
+    """Offline entrypoint boundaries only. No physical denied-access witness."""
+    import test_secure_synthetic_custody_runtime as runtime
+
+    for variant in ('legacy_json', 'legacy_markdown', 'ambient_credentials'):
+        root = tmp_path / variant
+        root.mkdir(mode=0o700)
+        original = copies._source(root)
+        context = json.loads((original / 'context.json').read_bytes())
+        context.update(parent_id='S4-P02', variant_id=variant,
+                       node_id=f'tests/test_secure_synthetic_custody_linux.py::test_s43_p02[{variant}]')
+        copies._write(original / 'context.json',
+                      codec.encode_case_context_record(context, copies.CASE, copies.BUNDLE))
+        copies._manifest_for(original)
+        before = copies._original_snapshot(original)
+        runtime.check_legacy_separation(root, variant, copies.CASE, copies.BUNDLE, copies.OPERATION)
+        if copies._original_snapshot(original) != before:
+            pytest.fail('original changed during legacy separation check', pytrace=False)
+
+
+@_linux_only_portable
+@pytest.mark.parametrize('variant', [
+    'concurrent_generation_writers', 'broker_restart_after_completion_before_ack',
+    'broker_restart_after_reservation', 'broker_restart_after_release',
+    'reservation_commit_failure', 'release_commit_failure', 'completion_commit_failure',
+    'audit_failure_before_release', 'audit_failure_after_release',
+])
+def test_s43_authority(tmp_path, monkeypatch, variant):
+    """Offline G2. No live owner, runtime or physical evidence."""
+    import test_secure_synthetic_custody_authority as store
+
+    faults = {
+        'reservation_commit_failure': ('allowance_reserved', 1021, (1019,)),
+        'release_commit_failure': ('credential_released', 1025, (1023,)),
+        'completion_commit_failure': ('lease_closed', 1037, (1033, 1036)),
+        'audit_failure_before_release': ('credential_released', 1025, (1023,)),
+        'audit_failure_after_release': ('exchange_observed', 1029, (1027,)),
+    }
+    if variant in faults:
+        stage, call, attempted = faults[variant]
+        uid = copies._progress_id
+        modes = ('audit',) if variant.startswith('audit_') else ('busy', 'lost_return')
+        outcomes = {}
+        expected = {}
+        for fault in modes:
+            root = tmp_path / fault
+            root.mkdir(mode=0o700)
+            plan = copies.fault_expectations(variant, fault)
+            ids = iter(copies.OPERATION if n == 1006 else uid(n) for n in range(1001, call + 1))
+            with monkeypatch.context() as patch:
+                history, call_id, event_ids = store.check_fault_boundary(root, patch, stage, fault, ids)
+            assert next(ids, None) is None
+            assert call_id == uid(call) and tuple(event_ids) == tuple(uid(i) for i in attempted)
+            outcomes[fault] = copies.check_fault_copies(root, plan, variant, fault, history, call, attempted)
+            statuses = {
+                'retained': 'structural_consistency', 'null_result': 'structural_consistency',
+                'reversed_barriers': 'ordering', 'tied_ordinals': 'ordering',
+                'contradictory_status': 'identity', 'early_terminal': 'ordering',
+            }
+            if fault == 'lost_return':
+                statuses['mixed_allocations'] = 'identity'
+                if stage in ('credential_released', 'lease_closed'):
+                    outcomes['indirect'] = copies.check_fault_links(root, variant, history)
+                    expected['indirect'] = {
+                        'single': 'structural_consistency', 'extra': 'identity',
+                        'refused': 'identity', 'other_method': 'identity', 'reused': 'identity',
+                        'committed': 'structural_consistency', 'wrong_subject': 'identity',
+                        'wrong_allocation': 'identity',
+                        'wrong_position': 'identity' if stage == 'credential_released' else 'ordering',
+                    }
+                    if stage == 'lease_closed':
+                        outcomes['exchange'] = copies.check_fault_links(root, variant, history, exchange_only=True)
+                        expected['exchange'] = expected['indirect']
+            if stage == 'lease_closed' and fault == 'lost_return':
+                statuses.update(unconfirmed_success='identity', wrong_digest='identity',
+                                unrelated_uncertainty='identity')
+                partial = copies.check_fault_partials(root, variant, history)
+                allowed = 'structural_consistency'
+                expected['partial'] = {
+                    'selected_pair': allowed, 'separate_failure': allowed, 'other_call': 'identity',
+                    'other_writer': 'identity', 'split_ack': 'identity', 'foreign_lease': 'identity',
+                    'uncharged_ids': allowed, 'only_recorded': allowed, 'wrong_visible_pair': 'identity',
+                    'missing_digest_input': 'identity', 'third_insert': 'ordering',
+                    'prefix_reversed': allowed, 'early_result': 'identity', 'prior_claim': 'identity',
+                    'unmatched_status': 'identity', 'lookup_mismatch': 'identity',
+                }
+                outcomes['partial'] = partial
+            expected[fault] = {name: (value, value) for name, value in statuses.items()}
+        assert outcomes == expected
+        return
+
+    if variant in ('broker_restart_after_reservation', 'broker_restart_after_release'):
+        released = variant == 'broker_restart_after_release'
+        plan = copies.interrupted_expectations(released)
+        identifiers = iter(copies.OPERATION if n == 1006 else copies._progress_id(n)
+                           for n in range(1001, 1037 if released else 1033))
+        with monkeypatch.context() as patch:
+            history, reader = store.check_interrupted_owner(tmp_path, patch, released, identifiers)
+        assert next(identifiers, None) is None
+        pairs, partial = copies.check_interrupted_copies(tmp_path, plan, history, reader, released)
+        allowed = 'structural_consistency'
+        rejected = ('identity', 'identity')
+        assert (pairs, partial) == ({
+            'unchanged': (allowed, allowed), 'late_old_owner': rejected, 'aliased_owner_tx': rejected,
+            'aliased_close_tx': ('ordering', 'ordering'), 'changed_head': rejected,
+            'changed_revision': rejected, 'changed_generation': rejected,
+        }, {
+            'cancelled': allowed, 'without_transition': allowed, 'earlier_inherited_close': allowed,
+            'missing_cancellation': 'identity', 'same_session': 'identity',
+            'foreign_predecessor': 'identity', 'old_actor_no_lease': 'identity',
+            'wrong_engagement': 'identity', 'unrelated_operation': allowed,
+            'other_cut': 'identity', 'extra_cancellation': 'ordering', 'third_close': 'ordering',
+            'visible_sibling': allowed, 'reversed_leases': 'ordering', 'prior_historical_close': allowed,
+            'changed_cut': 'identity', 'cut_gap': 'ordering', 'inherited_unknown': allowed,
+            'wrong_cut_without_lease': 'identity', 'omitted_cut': allowed,
+            'omitted_historical_close': allowed, 'prior_unrelated': allowed,
+            'prior_unrelated_omitted': allowed, 'two_reserved': 'identity',
+            'two_unknown': 'identity', 'old_closed_at_cut': 'identity',
+            'charged_sibling': 'identity', 'charged_sibling_no_lease': 'identity',
+            'uncharged_first': allowed, 'uncharged_second': allowed,
+            'larger_first': 'ordering', 'smaller_second': 'ordering',
+            'two_siblings': 'ordering', 'two_siblings_no_lease': 'ordering',
+        })
+        return
+
+    if variant == 'broker_restart_after_completion_before_ack':
+        # Preselect every synthetic ID before the writer starts. Neither reader
+        # learns a subject, a selector or an expected result from the bundle.
+        expected = dict(_record(), operation_id=copies.OPERATION)
+        pins = copies.auth04_expectations()
+        identifiers = iter(copies.OPERATION if n == 1006 else copies._progress_id(n)
+                           for n in range(1001, 1045))
+        with monkeypatch.context() as patch:
+            history, reader, result = store.check_auth04_pinned_return(tmp_path, patch, identifiers)
+        assert next(identifiers, None) is None
+        assert _wire(result) == _wire(expected)
+        outcomes = copies.check_auth04_copies(tmp_path, pins, history, reader, result)
+        expected = {
+            'unchanged': 'structural_consistency', 'old_session': 'identity',
+            'old_broker': 'identity', 'other_epoch': 'identity', 'wrong_actor': 'identity',
+            'wrong_predecessor': 'identity', 'earlier_recovery': 'ordering',
+            'changed_head_link': 'identity', 'changed_result': 'identity',
+            'changed_completion': 'identity',
+            'recovery_gap': 'ordering', 'shared_transaction': 'identity',
+            'second_lookup': 'structural_consistency', 'other_issuer': 'identity',
+        }
+        partial = copies.check_auth04_partial_lookups(tmp_path)
+        assert (outcomes, partial) == ({k: (v, v) for k, v in expected.items()}, {
+            'same_reader': 'structural_consistency', 'unrelated': 'structural_consistency',
+            'epoch_mismatch': 'identity', 'session_id': 'identity',
+            'issuer_instance_id': 'identity', 'owner_id': 'identity',
+        })
+        return
+    assert variant == 'concurrent_generation_writers'
+    for expected in (
+            ('adopt_roe', 'revoke_engagement', 'roe_adopted', 2),
+            ('revoke_engagement', 'adopt_roe', 'engagement_revoked', 1)):
+        root = tmp_path / expected[0]
+        root.mkdir(mode=0o700)
+        with monkeypatch.context() as patch:
+            assert store.check_generation_race(root, patch, expected[0]) == expected
+
+
+@_linux_only_portable
+def test_s43_v03(tmp_path, capfd):
+    """Offline G2. A fixed CLI caller and inert copies give no original reader evidence."""
+    expected = (
+        ('engagement', 'schema'),
+        ('revision', 'identity'),
+        ('action', 'identity'),
+        ('lease', 'identity'),
+        ('result', 'identity'),
+        ('generation', 'identity'),
+        ('reservation', 'identity'),
+        ('completion_order', 'ordering'),
+        ('release_order', 'ordering'),
+        ('runtime_identity', 'identity'),
+        ('owner_identity', 'identity'),
+        ('duplicate_operation', 'schema'),
+    )
+    assert copies.check_v03_copies(tmp_path, capfd, expected) == expected
+
+
+@_linux_only_portable
+def test_s43_v04(tmp_path, monkeypatch, capfd):
+    """Offline G2 only. No qualifying originals or original reader receipts."""
+    expected = (
+        ('symlink_root', 'unsafe_path'),
+        ('symlink_member', 'unsafe_path'),
+        ('oversized_member', 'oversize'),
+        ('member_replaced', 'changed_member'),
+        ('member_changes_during_read', 'changed_member'),
+        ('unknown_secret_field', 'schema'),
+        ('secret_error_string', 'schema'),
+        ('unexpected_member', 'unknown_member'),
+        ('missing_member', 'missing_member'),
+    )
+    assert copies.check_v04_copies(tmp_path, monkeypatch, capfd, expected) == expected
+
+
+def _k07_refusal(error, reason, call, *args):
+    with pytest.raises(error) as caught:
+        call(*args)
+    if caught.value.args != (reason,):
+        pytest.fail('unexpected source diagnostic', pytrace=False)
+
+
+def _k07_check_version(record, packet, inputs):
+    class Version(str):
+        pass
+
+    class Trap:
+        def __eq__(self, other):
+            pytest.fail('caller comparison executed', pytrace=False)
+
+        __ne__ = __eq__
+
+    for bad in ('s43-source-input-v2', Version(record['schema_version']), Trap()):
+        offered = dict(record, schema_version=bad)
+        envelope = dict(packet, payload=dict(packet['payload'], source_input=offered))
+        _k07_refusal(codec.ResultCodecError, 'invalid_value', codec.encode_source_input, offered)
+        _k07_refusal(codec.ResultCodecError, 'invalid_value',
+                     codec.encode_k07_integrated_start, envelope)
+        _k07_refusal(inputs.protocol.ProtocolRefusal, 'protocol_refused',
+                     inputs.source.classify_k07_source_input, offered)
+
+
+def _k07_check_bindings(frame, manifest, digest, protocol):
+    # Each change is a valid scalar. Keep the original independent pins.
+    wrong_id = '99999999-9999-4999-8999-999999999999'
+    changes = {field: wrong_id for field in (
+        'case_id', 'clock_epoch_id', 'graph_id', 'owner_id', 'role_instance_id',
+        'selected_receipt_id', 'session_id', 'operation_id')}
+    changes.update({field: '0' * 64 for field in (
+        'bootstrap_manifest_sha256', 'runtime_lock_sha256', 'fd_layout_sha256',
+        'mount_policy_sha256', 'syscall_policy_sha256')})
+    changes['session_deadline_ns'] = manifest['session_deadline_ns'] - 1
+    for field, value in changes.items():
+        changed = json.loads(frame)
+        target = changed if field == 'operation_id' else changed['payload']
+        assert target[field] != value
+        target[field] = value
+        swapped = codec.encode_k07_integrated_start(changed)
+        _k07_refusal(protocol.ProtocolRefusal, 'protocol_refused',
+                     protocol.decode_integrated_k07_start, swapped, manifest, digest)
+
+
+def test_s43_k07(monkeypatch, capfd):
+    """Pure offline G2 checks. No role, source access, approval or receipt."""
+    import recon_cockpit_synthetic.fixture as fixture
+    import test_secure_synthetic_custody_runtime as runtime
+    import test_secure_synthetic_custody_source as inputs
+    import test_secure_synthetic_fixture as public
+
+    variants = ('unlisted_value', 'arbitrary_path', 'environment_name',
+                'legacy_case_path', 'mode_switch')
+    assert tuple(row[0] for row in inputs.ROWS) == variants
+    assert set(public.VALUES) == {'allowed', 'invalid', 'restricted'}
+    protocol = inputs.protocol
+    classify = inputs.source.classify_k07_source_input
+    with monkeypatch.context() as patch:
+        attempts = inputs._guard_source_io(patch, fixture)
+        # Compare static declarations only. Never build or read a descriptor.
+        for label, value in public.VALUES.items():
+            if fixture._selected_bytes(label) != value:
+                pytest.fail('fixture selection mismatch', pytrace=False)
+        for variant in variants:
+            offered = inputs._input(variant)
+            _k07_refusal(fixture.FixtureRefusal, 'fixture_unavailable',
+                         fixture._selected_bytes, offered['value'])
+            # A case identifier correlates a launch. It cannot choose a class.
+            for case_id in (runtime._id(1), runtime._id(51)):
+                planned = dict(runtime._manifest(), variant_id=variant, case_id=case_id)
+                preimage = _wire(planned)
+                digest = hashlib.sha256(preimage).hexdigest()
+                _k07_refusal(runtime.linux.PeerRefusal, 'peer_refused',
+                             runtime.linux.verify_launch_manifest, preimage, '0' * 64)
+                manifest = runtime.linux.verify_launch_manifest(preimage, digest)
+                start = runtime._start(planned, digest)
+                start['payload']['source_input'] = offered
+                frame = codec.encode_k07_integrated_start(start)
+                selected = protocol.decode_integrated_k07_start(frame, manifest, digest)
+                actual = selected['payload']['source_input']
+                if actual != offered or classify(actual) != (variant, 'refused'):
+                    pytest.fail('selected source was not refused', pytrace=False)
+            _k07_check_bindings(frame, manifest, digest, protocol)
+            _k07_check_version(offered, start, inputs)
+            for other in variants:
+                if other == variant:
+                    continue
+                foreign = inputs._input(other)
+                # A different complete pair is well formed but belongs to another selection.
+                start['payload']['source_input'] = foreign
+                swapped = codec.encode_k07_integrated_start(start)
+                _k07_refusal(protocol.ProtocolRefusal, 'protocol_refused',
+                             protocol.decode_integrated_k07_start, swapped, manifest, digest)
+                # A mixed pair is invalid even without any launch context.
+                mixed = dict(offered, value=foreign['value'])
+                _k07_refusal(protocol.ProtocolRefusal, 'protocol_refused', classify, mixed)
+                start['payload']['source_input'] = mixed
+                _k07_refusal(protocol.ProtocolRefusal, 'protocol_refused',
+                             protocol.decode_integrated_k07_start, _wire(start), manifest, digest)
+    assert not attempts
+    if capfd.readouterr() != ('', ''):
+        pytest.fail('unexpected source output', pytrace=False)
+
+
+def _private_frame(payload):
+    return len(payload).to_bytes(4, 'big') + payload
+
+
+def _expect_guard_refusal(frame, subject=SUBJECT):
+    if guard.validate_private_result_frame(frame, subject) is not None:
+        pytest.fail('private frame was not refused', pytrace=False)
+
+
+def _guard_control(row, subject=SUBJECT):
+    expected = dict(_record(row), operation_id=subject)
+    frame = _private_frame(_wire(expected))
+    result = guard.validate_private_result_frame(frame, subject)
+    if type(result) is not dict or result != expected or result['operation_id'] is not subject:
+        pytest.fail('wrong closed guard result', pytrace=False)
+    if _wire(result) != frame[4:]:
+        pytest.fail('guard changed canonical payload', pytrace=False)
+    return frame
+
+
+def _fixed_outcome(kind):
+    row, = (row for row in RELATIONS if row[0] == kind)
+    return row
+
+
+def test_private_result_frame_membership_is_exact(capfd):
+    class NoCallbacks(bytes):
+        def __len__(self):
+            pytest.fail('called an untrusted length', pytrace=False)
+
+    class BadSubject(str):
+        def __eq__(self, _):
+            pytest.fail('called an untrusted subject comparison', pytrace=False)
+
+    for row in RELATIONS:
+        framed = _guard_control(row)
+        _guard_control(row, OTHER)
+        _expect_guard_refusal(framed, OTHER)
+        _expect_guard_refusal(framed + framed)
+        for cut in range(len(framed)):
+            _expect_guard_refusal(framed[:cut])
+        # Cross each outcome with every other distinct service/status tuple.
+        for other in RELATIONS:
+            if row[1:] != other[1:]:
+                mixed = _record((row[0], *other[1:]))
+                _expect_guard_refusal(_private_frame(_wire(mixed)))
+
+    frame = _private_frame(READY_BYTES)
+    for bad in (None, True, bytearray(frame), memoryview(frame), NoCallbacks(frame),
+                READY_BYTES, frame + b'\0', frame + b'\n'):
+        _expect_guard_refusal(bad)
+    for subject in (None, '', SUBJECT.upper(), BadSubject(SUBJECT), SUBJECT.encode()):
+        _expect_guard_refusal(frame, subject)
+    for size in (0, 1, len(READY_BYTES) - 1, len(READY_BYTES) + 1, 1024, 1025, 2**32 - 1):
+        _expect_guard_refusal(size.to_bytes(4, 'big') + READY_BYTES)
+    _expect_guard_refusal(len(READY_BYTES).to_bytes(4, 'little') + READY_BYTES)
+    for payload in (
+            b'', b'\xff', b' ' + READY_BYTES, READY_BYTES + b'\n', READY_BYTES * 2,
+            READY_BYTES.replace(b'"ready"', b'"r\\u0065ady"'),
+            READY_BYTES[:-1] + b',"outcome":"ready"}',
+            _wire(dict(_record(), http_status=True)), _wire(dict(_record(), detail='extra')),
+            b'[' * 70 + b']' * 70, *(b'X' * size for size in (1024, 1025, 4092, 4093))):
+        _expect_guard_refusal(_private_frame(payload))
+    prior = guard.validate_private_result_frame(frame, SUBJECT)
+    prior['http_status'] = 403
+    _guard_control(_fixed_outcome('ready'))
+    if capfd.readouterr() != ('', ''):
+        pytest.fail('unexpected guard output', pytrace=False)
+
+
+def _check_inert_response(label, header, body, row, reason):
+    """Independent parser and guard examples. Never promote a parser result."""
+    response = header + body
+    for closed in (True, False):
+        outcome = row[0]
+        expected_reason = reason
+        if reason == 'none' and not closed:
+            outcome, expected_reason = 'interrupted_unknown', 'missing_closure'
+        result = http.classify_response(response, closed)
+        expected = (outcome, expected_reason, len(response), len(header), len(body))
+        if (type(result) is not http.ResponseClassification
+                or tuple(map(type, result)) != (str, str, int, int, int)
+                or result != expected):
+            pytest.fail('unexpected private classification for ' + label, pytrace=False)
+    _progress_accept(dict(_progress(), stage='exchange', plaintext_response_bytes=len(response)))
+    _guard_control(row)
+    _expect_guard_refusal(_private_frame(response))
+
+
+def _nominal_response(parent, variant, header, body, row):
+    nodes = [node for p, v, node in CCX_MAPPINGS if (p, v) == (parent, variant)]
+    assert len(nodes) == 1
+    if parent == 'S4-A01':
+        assert nodes == [node for p, v, node in CCX_MAPPINGS if (p, v) == ('S4-K01', 'terminal')]
+    _check_inert_response(variant, header, body, row, 'none')
+    _check_inert_response(variant, header, body + b'!', _fixed_outcome('invalid_response'),
+                          'body_or_framing')
+    _guard_control(_fixed_outcome('interrupted_unknown'))
+
+
+def test_s43_a01():
+    """One offline ready control. No second K01 terminal observation."""
+    body = b'{"public_service_identifier":"recon-owned-status-v1","status":"ready"}'
+    _nominal_response('S4-A01', 'terminal', _a07_header(70), body, _fixed_outcome('ready'))
+
+
+def test_s43_a02():
+    body = b'{"public_service_identifier":"recon-owned-status-v1","status":"degraded"}'
+    _nominal_response('S4-A02', 'degraded', _a07_header(73), body, _fixed_outcome('degraded'))
+
+
+def test_s43_a03():
+    head = b'HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'
+    _nominal_response('S4-A03', 'invalid_credential_401', head, b'',
+                      _fixed_outcome('authentication_refused'))
+
+
+def test_s43_a04():
+    head = b'HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'
+    _nominal_response('S4-A04', 'restricted_credential_403', head, b'',
+                      _fixed_outcome('authorization_refused'))
+
+
+def _check_adverse_responses(parent, cases):
+    assert len(cases) == len({name for name, *_ in cases})
+    assert {name for name, *_ in cases} == {v for p, v, _ in CCX_MAPPINGS if p == parent}
+    for name, header, body, unsupported in cases:
+        row = _fixed_outcome('unsupported_response' if unsupported else 'invalid_response')
+        reason = 'noncanonical_frame' if unsupported else 'body_or_framing'
+        _check_inert_response(name, header, body, row, reason)
+
+
+def test_s43_a05(monkeypatch):
+    """No listener or real counters. Response instructions remain inert bytes."""
+    import test_secure_synthetic_custody_source as inputs
+
+    ready = b'{"public_service_identifier":"recon-owned-status-v1","status":"ready"}'
+    ok = _a07_header(len(ready))
+    redirect = ok.replace(b'200 OK', b'302 Found\r\nLocation: /owned-next')
+    referral = ok.replace(b'Connection:', b'Link: </owned-next>; rel="next"\r\nConnection:')
+    cookie = ok.replace(b'Connection:', b'Set-Cookie: inert=1\r\nConnection:')
+    refresh = ready[:-1] + b',"token_refresh":true}'
+    again = ready[:-1] + b',"second_request":true}'
+    cases = (
+        ('redirect', redirect, ready, True),
+        ('referral_header', referral, ready, True),
+        ('cookie', cookie, ready, True),
+        ('token_refresh', _a07_header(len(refresh)), refresh, False),
+        ('second_request', _a07_header(len(again)), again, False),
+    )
+    with monkeypatch.context() as patch:
+        attempts = inputs._guard_source_io(patch)
+        _check_inert_response('control', ok, ready, _fixed_outcome('ready'), 'none')
+        _check_adverse_responses('S4-A05', cases)
+    assert not attempts
+
+
+@_linux_only_portable
+def test_s43_k01(tmp_path, monkeypatch, capfd):
+    """Two saved review histories. No live approval, authentication or cleanup proof."""
+    frame = _guard_control(_fixed_outcome('ready'), copies.OPERATION)
+    ready = json.loads(frame[4:])
+    expected = dict.fromkeys((
+        'excluded', 'wrong_fixture', 'trust_sha256', 'runtime_lock_sha256',
+        'before_window', 'after_window', 'wrong_digest', 'review_view', 'wrong_action',
+        'wrong_tls', 'wrong_source', 'wrong_exchange', 'wrong_progress', 'wrong_result',
+        'wrong_cleanup', 'revision', 'generation', 'revoked', 'adopted', 'recovered'), 'identity')
+    expected.update(control='structural_consistency', exact_window='structural_consistency',
+                    later_revocation='structural_consistency',
+                    omitted_cleanup='structural_consistency', late_approval='ordering')
+    results = {}
+    for view in ('terminal', 'graphical'):
+        root = tmp_path / view
+        root.mkdir(mode=0o700)
+        results[view] = copies.check_k01_copies(root, monkeypatch, capfd, view, ready, expected)
+    assert results == {'terminal': expected, 'graphical': expected}
+
+
+@_linux_only_portable
+def test_s43_k04(tmp_path, monkeypatch, capfd):
+    """Closed records and retained outputs only. No process or keylog witness."""
+    import test_secure_synthetic_custody_runtime as runtime
+    import test_secure_synthetic_fixture as public
+
+    forbidden = {
+        'argv_environment': ('argv', 'environment'),
+        'fds_mounts': ('file_descriptor', 'mount_path'),
+        'both_review_views': ('review_detail',),
+        'diagnostic_failure': ('diagnostic',),
+        'keylog_disabled': ('SSLKEYLOGFILE', 'keylog_filename'),
+    }
+    mappings = {row[1]: row for row in CCX_MAPPINGS if row[0] == 'S4-K04'}
+    assert mappings.keys() == forbidden.keys()
+    for variant, fields in forbidden.items():
+        context = _ccx_accept(_ccx_record(mappings[variant]))
+        for field in fields:
+            _ccx_reject(dict(context, **{field: 'extra'}), 'invalid_shape')
+
+    # The available bootstrap schema belongs to K07. Exercise its closed
+    # metadata in memory only, without constructing a K04 launch plan.
+    manifest = runtime._manifest()
+    wire = runtime.linux.encode_launch_manifest(manifest)
+    digest = hashlib.sha256(wire).hexdigest()
+    assert runtime.linux.verify_launch_manifest(wire, digest) == manifest
+    for variant in ('argv_environment', 'fds_mounts', 'keylog_disabled'):
+        for field in forbidden[variant]:
+            extra = dict(manifest, **{field: 'enabled'})
+            with pytest.raises(runtime.linux.PeerRefusal, match='^peer_refused$'):
+                runtime.linux.encode_launch_manifest(extra)
+            # Supply the matching digest so only the closed schema can refuse it.
+            frame = _wire(extra)
+            with pytest.raises(runtime.linux.PeerRefusal, match='^peer_refused$'):
+                runtime.linux.verify_launch_manifest(frame, hashlib.sha256(frame).hexdigest())
+    for policy in ('fd_layout_sha256', 'mount_policy_sha256'):
+        with pytest.raises(runtime.linux.PeerRefusal, match='^peer_refused$'):
+            runtime.linux.encode_launch_manifest(dict(manifest, **{policy: 'unbound'}))
+    descriptor = _descriptor_accept(_descriptor())
+    for field in forbidden['fds_mounts']:
+        payload = dict(descriptor['payload'], **{field: 'extra'})
+        _descriptor_reject(dict(descriptor, payload=payload), 'invalid_shape')
+
+    failure = _fixed_outcome('invalid_response')
+    _guard_control(failure)
+    unlisted = b'RECON_PUBLIC_SYNTHETIC_' + b'UNLISTED_V1'
+    with monkeypatch.context() as patch:
+        copies.block_k04_diagnostic_io(patch)
+        for marker in (*public.VALUES.values(), unlisted):
+            for kind in ('action_prepared', 'approval_recorded'):
+                review = _observation_accept(_observation(kind))
+                review['payload']['diagnostic'] = marker.decode('ascii')
+                _observation_reject(review, 'invalid_shape', kind)
+            payload = _wire(dict(_record(failure), diagnostic=marker.decode('ascii')))
+            _expect_guard_refusal(_private_frame(payload))
+    if capfd.readouterr() != ('', ''):
+        pytest.fail('unexpected diagnostic output', pytrace=False)
+    copies.check_k04_retained(tmp_path, monkeypatch, capfd, base64.b64encode(unlisted))
+
+
+
+def test_s43_k05(capfd):
+    """Reflect only public test declarations. No raw input in failures or IDs."""
+    import test_secure_synthetic_fixture as public
+
+    ready = b'{"public_service_identifier":"recon-owned-status-v1","status":"ready"}'
+    empty = b'HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'
+    for marker in public.VALUES.values():
+        escaped = b'{"debug":"\\u0052' + marker[1:] + b'"}'
+        encoded = base64.b64encode(marker)
+        unknown = ready[:-1] + b',"unknown":"' + marker + b'"}'
+        header = _a07_header(70).replace(b'Connection:', b'X-Debug: ' + marker + b'\r\nConnection:')
+        error = empty.replace(b'Length: 0', b'Length: ' + str(len(marker)).encode('ascii'))
+        cases = (
+            ('literal_body', _a07_header(len(marker)), marker, False),
+            ('json_escaped_body', _a07_header(len(escaped)), escaped, False),
+            ('base64_body', _a07_header(len(encoded)), encoded, False),
+            ('unknown_field', _a07_header(len(unknown)), unknown, False),
+            ('unknown_header', header, ready, True),
+            ('error_body', error, marker, True),
+        )
+        _check_adverse_responses('S4-K05', cases)
+        _check_inert_response('trailing_error_control', empty, marker,
+                              _fixed_outcome('invalid_response'), 'body_or_framing')
+        for injected in (marker, encoded, escaped):
+            payload = _wire(dict(_record(_fixed_outcome('invalid_response')),
+                                 detail=injected.decode('ascii')))
+            _expect_guard_refusal(_private_frame(payload))
+    if capfd.readouterr() != ('', ''):
+        pytest.fail('unexpected reflection output', pytrace=False)

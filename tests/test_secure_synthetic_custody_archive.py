@@ -1,5 +1,6 @@
 """Offline K07 archive grammar; no issuer, effect, or native acceptance proof."""
 
+import base64
 import hashlib
 import json
 import os
@@ -257,7 +258,7 @@ def _append_member(owner_dirfd, frame):
         os.close(opened)
 
 
-def _sealed(owner_dirfd):
+def _prepared_ingress(owner_dirfd):
     selection = _selection()
     selection_ack = evidence.create_k07_selection(owner_dirfd, selection)
     member = _member()
@@ -265,6 +266,11 @@ def _sealed(owner_dirfd):
     ingress = _ingress()
     ingress['physical_index']['ordinal'] = 2
     ingress['previous_sha256'] = selection_ack.sha256
+    return member, selection_ack, ingress
+
+
+def _prepared_final(owner_dirfd):
+    member, selection_ack, ingress = _prepared_ingress(owner_dirfd)
     ingress_ack = evidence.record_k07_ingress(owner_dirfd, ingress, selection_ack)
     final = _final()
     final['previous_sha256'] = ingress_ack.sha256
@@ -272,6 +278,11 @@ def _sealed(owner_dirfd):
     final['original_physical_member_sha256'] = hashlib.sha256(member).hexdigest()
     final['owner_index_sha256'] = hashlib.sha256(
         codec.encode_k07_archive_index(ingress['physical_index'])).hexdigest()
+    return member, ingress_ack, final
+
+
+def _sealed(owner_dirfd):
+    member, ingress_ack, final = _prepared_final(owner_dirfd)
     seal_ack = evidence.seal_k07_archive(owner_dirfd, final, ingress_ack)
     anchor = inspect.OwnerArchiveAnchor(owner_dirfd, seal_ack)
     return member, anchor
@@ -281,6 +292,506 @@ def _write_error(code, action):
     with pytest.raises(evidence.ArchiveIntegrityError) as caught:
         action()
     assert str(caught.value) == code
+
+
+def _replace_archive_file(path):
+    """Same owner, bytes and permissions, different temporary-fixture inode."""
+    copy = path.with_name('copy')
+    copy.write_bytes(path.read_bytes())
+    copy.chmod(0o600)
+    assert copy.stat().st_ino != path.stat().st_ino
+    copy.replace(path)
+
+
+@linux_archive
+@pytest.mark.parametrize('target', [
+    'selection.json', 'ingress.json', 'physical.jsonl', 'final.json',
+    'directory', 'in_place', 'mode', 'hardlink',
+])
+def test_archive_stability_cold(tmp_path, monkeypatch, capfd, target):
+    path, owner = _open_owner(tmp_path)
+    try:
+        _, anchor = _sealed(owner)
+        original = evidence._relations
+        seen = []
+
+        def after_reads(*args):
+            original(*args)
+            seen.append(True)
+            if target == 'directory':
+                path.chmod(0o500)
+            elif target == 'in_place':
+                (path / 'selection.json').write_bytes(b'X')
+            elif target == 'mode':
+                (path / 'ingress.json').chmod(0o400)
+            elif target == 'hardlink':
+                os.link(path / 'physical.jsonl', tmp_path / 'alias')
+            else:
+                _replace_archive_file(path / target)
+
+        monkeypatch.setattr(evidence, '_relations', after_reads)
+        assert inspect.inspect_k07_archive(anchor) == 'archive_unavailable'
+        assert seen == [True] and os.path.samestat(os.fstat(owner), path.stat())
+        assert capfd.readouterr() == ('', '')
+    finally:
+        os.close(owner)
+        path.chmod(0o700)
+
+
+@linux_archive
+@pytest.mark.parametrize('candidate_kind', ['equal', 'invalid', 'different'])
+def test_archive_stability_candidate(tmp_path, monkeypatch, candidate_kind):
+    path, owner = _open_owner(tmp_path)
+    try:
+        member, anchor = _sealed(owner)
+        candidate = {'equal': member, 'invalid': b'bad', 'different': member.split(b'\n')[0] + b'\n'}[candidate_kind]
+        screen = evidence._has_public_marker
+        seen = []
+
+        def during_candidate(frame):
+            if frame is candidate:
+                seen.append(True)
+                _replace_archive_file(path / 'final.json')
+            return screen(frame)
+
+        monkeypatch.setattr(evidence, '_has_public_marker', during_candidate)
+        assert inspect.inspect_k07_archive(anchor, candidate) == 'archive_unavailable'
+        assert seen == [True]
+    finally:
+        os.close(owner)
+
+
+@linux_archive
+@pytest.mark.parametrize('stage', ['ingress', 'final'])
+@pytest.mark.parametrize('target', ['selection.json', 'physical.jsonl'])
+def test_archive_stability_prefix(tmp_path, monkeypatch, stage, target):
+    path, owner = _open_owner(tmp_path)
+    try:
+        if stage == 'ingress':
+            _, ack, record = _prepared_ingress(owner)
+            write = evidence.record_k07_ingress
+        else:
+            _, ack, record = _prepared_final(owner)
+            write = evidence.seal_k07_archive
+        original = evidence._relations
+        original_names = set(os.listdir(path))
+
+        def drift(*args):
+            original(*args)
+            _replace_archive_file(path / target)
+
+        monkeypatch.setattr(evidence, '_relations', drift)
+        _write_error('archive_unavailable', lambda: write(owner, record, ack))
+        assert set(os.listdir(path)) == original_names
+    finally:
+        os.close(owner)
+
+
+@linux_archive
+@pytest.mark.parametrize('stage', ['selection', 'ingress', 'final'])
+@pytest.mark.parametrize('change', ['installed', 'prefix', 'rewrite', 'linked'])
+def test_archive_stability_publication(tmp_path, monkeypatch, capfd, stage, change):
+    path, owner = _open_owner(tmp_path)
+    try:
+        if stage == 'selection':
+            write, args = evidence.create_k07_selection, (_selection(),)
+        elif stage == 'ingress':
+            _, ack, record = _prepared_ingress(owner)
+            write, args = evidence.record_k07_ingress, (record, ack)
+        else:
+            _, ack, record = _prepared_final(owner)
+            write, args = evidence.seal_k07_archive, (record, ack)
+        published = path / (stage + '.json')
+        temporary = path / ('.' + published.name + '.tmp')
+        sync = os.fsync
+        faults = []
+
+        def publish_fault(fd):
+            sync(fd)
+            if fd != owner or not published.exists() or faults:
+                return
+            if change == 'linked':
+                assert temporary.exists()
+                _replace_archive_file(temporary)
+            elif temporary.exists():
+                return
+            elif change == 'rewrite':
+                raw = published.read_bytes()
+                published.write_bytes(b'X' + raw[1:])
+            elif change == 'prefix':
+                _replace_archive_file(path / 'physical.jsonl')
+            else:
+                _replace_archive_file(published)
+            faults.append(True)
+
+        monkeypatch.setattr(os, 'fsync', publish_fault)
+        with pytest.raises(evidence.ArchiveIntegrityError) as failure:
+            write(owner, *args)
+        assert failure.value.args[0] in ('archive_unavailable', 'failed_prefix')
+        assert faults == [True] and published.exists()
+        assert temporary.exists() == (change == 'linked')
+        assert os.path.samestat(os.fstat(owner), path.stat())
+        assert capfd.readouterr() == ('', '')
+    finally:
+        os.close(owner)
+
+
+@linux_archive
+def test_archive_stability_bounded_scan(tmp_path, monkeypatch):
+    _, owner = _open_owner(tmp_path)
+    calls = []
+
+    class Entries:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            calls.append('closed')
+
+        def __iter__(self):
+            for name in (*contract.K07_ARCHIVE_FINAL_FILENAMES, 'unexpected'):
+                calls.append(name)
+                self.name = name
+                yield self
+            pytest.fail('enumeration continued after excess entry')
+
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(os, 'scandir', lambda fd: Entries())
+            patch.setattr(os, 'listdir', lambda fd: pytest.fail('unbounded listing'))
+            _write_error('failed_prefix', lambda: evidence._names(owner, contract.K07_ARCHIVE_FINAL_FILENAMES))
+        assert calls == [*contract.K07_ARCHIVE_FINAL_FILENAMES, 'unexpected', 'closed']
+        os.fstat(owner)
+    finally:
+        os.close(owner)
+
+
+@linux_archive
+def test_archive_stability_directory_cursor(tmp_path):
+    _, owner = _open_owner(tmp_path)
+    try:
+        _, anchor = _sealed(owner)
+        offset = os.lseek(owner, 2 ** 63 - 1, os.SEEK_SET)
+        assert inspect.inspect_k07_archive(anchor) == 'structural_consistency'
+        assert os.lseek(owner, 0, os.SEEK_CUR) == offset
+    finally:
+        os.close(owner)
+
+
+
+@linux_archive
+@pytest.mark.parametrize('count', [1075, 1076])
+def test_archive_stability_physical_limit(monkeypatch, count):
+    record = _process()
+    member = b''.join(_canonical(dict(record, receipt_id=_id(i))) + b'\n'
+                      for i in range(1000, 1000 + count))
+    if count == 1075:
+        lines, records = evidence._physical_rows(member)
+        assert len(lines) == len(records) == 1075
+        assert records[-1]['receipt_id'] == _id(2074)
+    else:
+        monkeypatch.setattr(codec, '_parse_k07_frame', _unexpected_delivery)
+        _write_error('archive_unavailable', lambda: evidence._physical_rows(member))
+
+
+@linux_archive
+@pytest.mark.parametrize('size', [3145728, 3145729])
+def test_archive_stability_dense_member(monkeypatch, size):
+    monkeypatch.setattr(codec, '_parse_k07_frame', _unexpected_delivery)
+    _write_error('archive_unavailable', lambda: evidence._physical_rows(b'\n' * size))
+
+
+@linux_archive
+@pytest.mark.parametrize('change', ['exact', 'early_eof', 'overrun', 'marker'])
+def test_archive_stability_short_reads(tmp_path, monkeypatch, capfd, change):
+    path, owner = _open_owner(tmp_path)
+    try:
+        frame = _member()
+        physical = path / 'physical.jsonl'
+        physical.write_bytes(frame)
+        physical.chmod(0o600)
+        observed = []
+        marker = _marker('escaped_base64', monkeypatch) if change == 'marker' else b''
+        original = os.read
+
+        def short(fd, length):
+            start = os.lseek(fd, 0, os.SEEK_CUR)
+            part = original(fd, min(length, 7))
+            observed.append((start, length))
+            if change == 'early_eof' and start == 7:
+                return b''
+            if change == 'overrun' and start == len(frame):
+                return b'X'
+            if change == 'marker' and start < len(marker):
+                match = marker[start:start + len(part)]
+                return match + part[len(match):]
+            return part
+
+        with monkeypatch.context() as patch:
+            patch.setattr(os, 'read', short)
+            def read():
+                return evidence._read_regular(owner, 'physical.jsonl', len(frame))
+            if change == 'exact':
+                data = read()
+                assert type(data) is bytes and data == frame
+            else:
+                _write_error('archive_unavailable', read)
+        if change != 'early_eof':
+            assert observed[-1] == (len(frame), 1)
+        assert physical.read_bytes() == frame and capfd.readouterr() == ('', '')
+    finally:
+        os.close(owner)
+
+
+
+def _marker(form, monkeypatch):
+    # Construct only public controls in memory, never as test IDs or files.
+    raw = b'RECON_PUBLIC_SYNTHETIC_' + b'RESTRICTED_V1'
+    if form == 'literal':
+        marker = raw
+    elif form == 'escaped':
+        marker = raw[:3] + b'\\u004f' + raw[4:]
+    elif form == 'base64':
+        marker = base64.b64encode(raw)
+    elif form == 'escaped_base64':
+        encoded = base64.b64encode(raw)
+        marker = encoded[:1] + b'\\u%04X' % encoded[1] + encoded[2:]
+    else:
+        raise AssertionError('unknown test form')
+
+    sha256 = hashlib.sha256
+
+    def checked_hash(data=b'', **kwargs):
+        if marker in data:
+            _unexpected_delivery()
+        return sha256(data, **kwargs)
+
+    monkeypatch.setattr(hashlib, 'sha256', checked_hash)
+    return marker
+
+
+def _unexpected_delivery(*args, **kwargs):
+    pytest.fail('unscreened archive delivery', pytrace=False)
+
+
+@linux_archive
+@pytest.mark.parametrize('name,form', [
+    ('selection.json', 'literal'), ('ingress.json', 'escaped'),
+    ('final.json', 'base64'), ('physical.jsonl', 'escaped'),
+    ('physical.jsonl', 'escaped_base64'),
+])
+def test_archive_marker_read_before_delivery(tmp_path, monkeypatch, capsys, name, form):
+    path, owner = _open_owner(tmp_path)
+    try:
+        member, anchor = _sealed(owner)
+        target = (path / name).stat().st_ino
+        marker = _marker(form, monkeypatch)
+        read, read_regular = os.read, evidence._read_regular
+        injected = []
+
+        def inject(fd, size):
+            part = read(fd, size)
+            if part and os.fstat(fd).st_ino == target:
+                assert len(part) >= len(marker)
+                injected.append(fd)
+                return part[:-len(marker)] + marker
+            return part
+
+        def guarded_read(*args, **kwargs):
+            frame = read_regular(*args, **kwargs)
+            if marker in frame:
+                _unexpected_delivery()
+            return frame
+
+        with monkeypatch.context() as patch:
+            patch.setattr(os, 'read', inject)
+            patch.setattr(evidence, '_read_regular', guarded_read)
+            assert inspect.inspect_k07_archive(anchor) == 'archive_unavailable'
+        assert len(injected) == 1
+        with pytest.raises(OSError):
+            os.fstat(injected[0])
+        assert inspect.inspect_k07_archive(anchor, member) == 'structural_consistency'
+        assert capsys.readouterr() == ('', '')
+    finally:
+        os.close(owner)
+
+
+@linux_archive
+@pytest.mark.parametrize('stage,form', [
+    ('selection', 'base64'), ('ingress', 'literal'), ('final', 'escaped'),
+    ('selection', 'escaped_base64'), ('ingress', 'escaped_base64'), ('final', 'escaped_base64'),
+])
+def test_archive_marker_metadata_before_mutation(tmp_path, monkeypatch, capsys, stage, form):
+    path, owner = _open_owner(tmp_path)
+    try:
+        if stage == 'selection':
+            write, args = evidence.create_k07_selection, (_selection(),)
+        elif stage == 'ingress':
+            _, ack, record = _prepared_ingress(owner)
+            write, args = evidence.record_k07_ingress, (record, ack)
+        else:
+            _, ack, record = _prepared_final(owner)
+            write, args = evidence.seal_k07_archive, (record, ack)
+        before = {p.name: p.read_bytes() for p in path.iterdir()}
+        encoder = 'encode_k07_archive_' + stage
+        encode, marker = getattr(codec, encoder), _marker(form, monkeypatch)
+        injections = []
+
+        def inject(value):
+            frame = encode(value)
+            injections.append(True)
+            return frame[:-len(marker)] + marker
+
+        with monkeypatch.context() as patch:
+            patch.setattr(codec, encoder, inject)
+            patch.setattr(evidence, '_directory', _unexpected_delivery)
+            patch.setattr(evidence, '_write_once', _unexpected_delivery)
+            _write_error('invalid_record', lambda: write(owner, *args))
+        assert injections == [True]
+        assert {p.name: p.read_bytes() for p in path.iterdir()} == before
+        assert write(owner, *args).revision == ('selection', 'ingress', 'final').index(stage)
+        assert capsys.readouterr() == ('', '')
+    finally:
+        os.close(owner)
+
+
+@linux_archive
+@pytest.mark.parametrize('form', ['literal', 'escaped', 'base64', 'escaped_base64'])
+def test_archive_marker_append_before_io(monkeypatch, capsys, form):
+    from recon_cockpit_synthetic import driver
+
+    calls = []
+
+    def stop_at_read(owner):
+        calls.append(owner)
+        raise driver.DriverRefusal()
+
+    monkeypatch.setattr(driver, '_member_bytes', stop_at_read)
+    monkeypatch.setattr(driver, '_fd_budget', _unexpected_delivery)
+    with pytest.raises(driver.DriverRefusal, match='^driver_refused$'):
+        driver._append_original(-1, _marker(form, monkeypatch), b'')
+    assert not calls
+    with pytest.raises(driver.DriverRefusal, match='^driver_refused$'):
+        driver._append_original(-1, _member().splitlines()[0], b'')
+    assert calls == [-1]
+    assert capsys.readouterr() == ('', '')
+
+
+@linux_archive
+def test_archive_marker_candidate_after_anchor(tmp_path, monkeypatch, capsys):
+    _check_flagged_candidate(tmp_path, monkeypatch, capsys, 'base64')
+
+
+@linux_archive
+def test_archive_escaped_marker_candidate_after_anchor(tmp_path, monkeypatch, capsys):
+    _check_flagged_candidate(tmp_path, monkeypatch, capsys, 'escaped_base64')
+
+
+def _check_flagged_candidate(tmp_path, monkeypatch, capsys, form):
+    _, owner = _open_owner(tmp_path)
+    try:
+        member, anchor = _sealed(owner)
+        marker = _marker(form, monkeypatch)
+        flagged = member[:-len(marker)] + marker
+        physical_rows = evidence._physical_rows
+        calls = []
+
+        def guarded_rows(frame):
+            if marker in frame:
+                _unexpected_delivery()
+            calls.append(True)
+            return physical_rows(frame)
+
+        monkeypatch.setattr(evidence, '_physical_rows', guarded_rows)
+        assert inspect.inspect_k07_archive(None, flagged) == 'archive_unavailable'
+        assert not calls
+        assert inspect.inspect_k07_archive(anchor, flagged) == 'invalid_candidate'
+        assert calls == [True]
+        assert capsys.readouterr() == ('', '')
+    finally:
+        os.close(owner)
+
+
+@linux_archive
+@pytest.mark.parametrize('stage,name,role', [
+    ('selection', 'physical.jsonl', 'write'),
+    ('selection', '.selection.json.tmp', 'write'),
+    ('ingress', 'selection.json', 'probe'),
+    ('ingress', 'selection.json', 'read'),
+    ('ingress', 'physical.jsonl', 'read'),
+    ('ingress', '.ingress.json.tmp', 'write'),
+    ('seal', 'physical.jsonl', 'read'),
+    ('seal', '.final.json.tmp', 'write'),
+    ('cold', 'selection.json', 'probe'),
+    ('cold', 'final.json', 'read'),
+    ('cold', 'physical.jsonl', 'read'),
+])
+def test_archive_close_fault_retains_prefix_and_reused_fd(tmp_path, monkeypatch, capfd,
+                                                          stage, name, role):
+    path, owner = _open_owner(tmp_path)
+    real_open, real_close = os.open, os.close
+    target = reused = None
+
+    def track_open(member, flags, *args, **kwargs):
+        nonlocal target
+        assert reused is None, 'continued archive access after a close error'
+        fd = real_open(member, flags, *args, **kwargs)
+        kind = 'probe' if flags & os.O_PATH else 'write' if flags & os.O_WRONLY else 'read'
+        if (member, kind) == (name, role):
+            assert kwargs['dir_fd'] == owner
+            target = fd
+        return fd
+
+    def close_then_fail(fd):
+        nonlocal reused
+        assert fd != owner and fd != reused, 'retried a released descriptor'
+        real_close(fd)
+        if fd == target:
+            # The next owner of this number must survive the error path.
+            reused = os.dup(owner)
+            assert reused == fd
+            raise OSError('synthetic close fault')
+
+    try:
+        if stage == 'selection':
+            record = _selection()
+            action = lambda: evidence.create_k07_selection(owner, record)
+            pending = codec.encode_k07_archive_selection(record)
+        elif stage == 'ingress':
+            _, ack, record = _prepared_ingress(owner)
+            action = lambda: evidence.record_k07_ingress(owner, record, ack)
+            pending = codec.encode_k07_archive_ingress(record)
+        elif stage == 'seal':
+            _, ack, record = _prepared_final(owner)
+            action = lambda: evidence.seal_k07_archive(owner, record, ack)
+            pending = codec.encode_k07_archive_final(record)
+        else:
+            _, anchor = _sealed(owner)
+        expected = {p.name: p.read_bytes() for p in path.iterdir()}
+        if stage == 'selection':
+            expected['physical.jsonl'] = b''
+        if role == 'write' and name.endswith('.tmp'):
+            expected[name] = pending
+        with monkeypatch.context() as patch:
+            patch.setattr(os, 'open', track_open)
+            patch.setattr(os, 'close', close_then_fail)
+            if stage == 'cold':
+                assert inspect.inspect_k07_archive(anchor) == 'archive_unavailable'
+            else:
+                reason = 'failed_prefix' if role == 'write' else 'archive_unavailable'
+                with pytest.raises(evidence.ArchiveIntegrityError) as caught:
+                    action()
+                assert caught.value.args == (reason,)
+                assert caught.value.__suppress_context__
+        assert reused is not None
+        assert os.path.samestat(os.fstat(reused), os.fstat(owner))
+        assert os.path.samestat(os.fstat(owner), path.stat())
+        assert {p.name: p.read_bytes() for p in path.iterdir()} == expected
+        assert capfd.readouterr() == ('', '')
+    finally:
+        if reused is not None:
+            real_close(reused)
+        real_close(owner)
 
 
 @linux_archive

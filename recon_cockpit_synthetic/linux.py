@@ -228,6 +228,31 @@ def send_packet_once(sock: socket.socket, frame: bytes) -> None:
         raise PeerRefusal()
 
 
+def _validate_launch_fields(value: dict, *, before_selection: bool) -> None:
+    """Check the closed scalar grammar before copying or encoding caller input."""
+    generated = ('schema_version', 'source_instance_id', 'operation_id', 'selected_receipt_id')
+    fields = contract.K07_BOOTSTRAP_MANIFEST_FIELDS
+    if before_selection:
+        fields = tuple(field for field in fields if field not in generated)
+    codec._event_closed(value, fields)
+    for field in fields:
+        item = value[field]
+        if field == 'schema_version':
+            if type(item) is not str or item != 's43-bootstrap-manifest-v1':
+                raise codec.ResultCodecError('invalid_value')
+        elif field == 'variant_id':
+            if (type(item) is not str or len(item) > 32
+                    or item not in tuple(row[0] for row in contract.K07_SOURCE_INPUT_PAIRS)):
+                raise codec.ResultCodecError('invalid_value')
+        elif field in ('runtime_lock_sha256', 'fd_layout_sha256',
+                       'mount_policy_sha256', 'syscall_policy_sha256'):
+            codec._event_scalar(item, 'sha256')
+        elif field == 'session_deadline_ns':
+            codec._event_scalar(item, 'monotonic_ns')
+        else:
+            codec._event_scalar(item, 'uuid4')
+
+
 def verify_launch_manifest(frame: bytes, expected_sha256: str) -> dict:
     """Verify exact canonical preimage against an independently pinned digest.
 
@@ -238,20 +263,7 @@ def verify_launch_manifest(frame: bytes, expected_sha256: str) -> dict:
         codec._event_scalar(expected_sha256, 'sha256')
         value = codec._parse_k07_frame(
             frame, contract.K07_BOOTSTRAP_MANIFEST_MAX_BYTES, 2)
-        codec._event_closed(value, contract.K07_BOOTSTRAP_MANIFEST_FIELDS)
-        if value['schema_version'] != 's43-bootstrap-manifest-v1':
-            raise codec.ResultCodecError('invalid_value')
-        for field in ('case_id', 'graph_id', 'owner_id', 'session_id',
-                      'clock_epoch_id', 'engagement_id', 'supervisor_instance_id',
-                      'broker_instance_id', 'source_instance_id', 'operation_id',
-                      'selected_receipt_id'):
-            codec._event_scalar(value[field], 'uuid4')
-        if value['variant_id'] not in tuple(row[0] for row in contract.K07_SOURCE_INPUT_PAIRS):
-            raise codec.ResultCodecError('invalid_value')
-        for field in ('runtime_lock_sha256', 'fd_layout_sha256',
-                      'mount_policy_sha256', 'syscall_policy_sha256'):
-            codec._event_scalar(value[field], 'sha256')
-        codec._event_scalar(value['session_deadline_ns'], 'monotonic_ns')
+        _validate_launch_fields(value, before_selection=False)
         if (codec._canonical(value) != frame
                 or hashlib.sha256(frame).hexdigest() != expected_sha256):
             raise codec.ResultCodecError('invalid_encoding')
@@ -262,11 +274,10 @@ def verify_launch_manifest(frame: bytes, expected_sha256: str) -> dict:
 
 def encode_launch_manifest(record: dict) -> bytes:
     """Canonical driver preimage, validated without an external digest."""
-    if type(record) is not dict:
-        raise PeerRefusal()
     try:
+        _validate_launch_fields(record, before_selection=False)
         frame = codec._canonical(record)
-    except (TypeError, ValueError):
+    except (codec.ResultCodecError, TypeError, ValueError):
         raise PeerRefusal() from None
     verify_launch_manifest(frame, hashlib.sha256(frame).hexdigest())
     return frame

@@ -11421,6 +11421,932 @@
         "docs/stage4-synthetic-custody-gates.json": "5075e95656e0f6f774e7a50dac048e3347e273a1a592d8ffe38af428fafb0037",
         "tests/test_secure_engagement_live_preservation.py": "4a7df10a824a71a29bfe3887d8cba0e9b8b7f93bdfb66b58fc85670ea7b40ee4"
       }
+    },
+    "later_offline_recovery_and_lookup_integrity": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/authority.py",
+        "recon_cockpit_synthetic/inspect.py",
+        "tests/test_secure_synthetic_custody_authority.py",
+        "tests/test_secure_synthetic_public_copy_inspect.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "boundary": "Offline cold inspection of old-owner cancellation during recovery and lifetime usage in verified event order across distinct actions. Includes management rollback tests and private public-copy checks for lookup identity and runtime consistency, with controlled CLI entry-point races on inert copies. No SQL, grammar, command-line, import, runtime admission or authority changes.",
+      "remaining_proof": "No proof of actual owner transitions, original reader attribution, physical transaction faults, live recovery or case acceptance. All G2, G3, G4, preservation and launch prerequisites remain in force.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/authority.py": "3b13580ef594af0c75b94e1b5b95d20d4ff5bacf2fcf4acb7245764dd6cf3498",
+        "recon_cockpit_synthetic/inspect.py": "f3901817604ffda59a0148e1a807a83fa7ad66fc95f4de2b327f746018c6029f",
+        "tests/test_secure_synthetic_custody_authority.py": "61ae30194884fe5406f0f239142502e187a3e0baf5a3a70bb658ac8ad0dc5730",
+        "tests/test_secure_synthetic_public_copy_inspect.py": "515a17894bc0f34bda5242c7486daf346df0625456a9767f13266b221c3cc1af",
+        "docs/stage4-synthetic-custody-gates.json": "96307238c9aac040005aefa40e39db091e8cf9ad39453586504aeb8621a95f3e",
+        "tests/test_secure_engagement_live_preservation.py": "8a4b2c8e93be8f3e0ee255ad9a5dc89f678845cec8b1695f32b6eb5793729ebc"
+      }
+    },
+    "later_a07_portable_response_contract": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "tests/test_secure_synthetic_custody_contract.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "portable_node": "tests/test_secure_synthetic_custody_contract.py::test_s43_a07",
+      "boundary": "S4-G2 test only. Import the existing private response classifier in the contract test for all twelve S4-A07 framing variants, exact bounded progress and closed result and progress grammar. No production change.",
+      "remaining_proof": "Synthetic bytes and closure flags cannot establish guard behavior, an owned exchange, authenticated closure or actual progress. All twelve physical mappings, original evidence, independent review and acceptance remain required.",
+      "previous_sha256": {
+        "tests/test_secure_synthetic_custody_contract.py": "4283deae8bd83fd3804f96e53114cf7b130eebd26364e1f29cd9568d4f959c72",
+        "docs/stage4-synthetic-custody-gates.json": "97abfda7dd148c283d37721cc41b4c5ad0839bc3dbd04d5c6b967ad0d0c9abb7",
+        "tests/test_secure_engagement_live_preservation.py": "6211d48a496e1eb1607b947111a8a2a7771b5862b6013c04eb0d24bb7b4dfa77"
+      }
+    },
+    "later_public_copy_sentinel_screen": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/inspect.py",
+        "tests/test_secure_synthetic_public_copy_inspect.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "boundary": "Supplement the closed grammar of bounded owned public copies. Screen each of the nine initial stable frames for the four fixed public declarations in literal, mixed JSON Unicode escape or canonical base64 form before decoder delivery. Use the existing schema refusal and read deadline. No live fixture access, hashing of markers or extra reads.",
+      "remaining_proof": "Coverage of public copies only. All released and retained artifacts, the actual guard, original readers, custody, physical progress and independent evidence remain required. No universal redaction claim.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/inspect.py": "099256d8e684c97968d9455130de57d6723e0c51738929cecc1ff7a415e38f0f",
+        "tests/test_secure_synthetic_public_copy_inspect.py": "70eaee66a07b4a9753633e06db0ac08c5227eaaf8e8adc0d1cf6fe6bc8fa826a",
+        "docs/stage4-synthetic-custody-gates.json": "26cb36dd9f4eaf595ac68d6891f4a5cee8b78dcb92c6777d85eaa561c00f2135",
+        "tests/test_secure_engagement_live_preservation.py": "8e6d76062efad288c7cc89a390d4889dc24661bd98bf99371cd9a95b9edcd42d"
+      }
+    },
+    "later_k07_public_test_labels": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "tests/test_secure_synthetic_custody_source.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "boundary": "Three explicit unit-test labels keep the unlisted public marker out of collection and selectors. Inputs, coverage, all planned test identifiers and production behavior are unchanged.",
+      "previous_sha256": {
+        "tests/test_secure_synthetic_custody_source.py": "69bb4f7ab80c3e0fb39b2eab3d276ad4ff41affd7b2d1ac61c423208de549127",
+        "docs/stage4-synthetic-custody-gates.json": "a242ea6d9296b0721c7b0d818003a43e2c72ca783bf996f5102eae7f9645bd6b",
+        "tests/test_secure_engagement_live_preservation.py": "5f43f5e587744d3572f10f5acda1c39c69788a9aa1489a4a37e0f53669c5aa2d"
+      }
+    },
+    "later_offline_terminal_and_lookup_links": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/authority.py",
+        "recon_cockpit_synthetic/inspect.py",
+        "tests/test_secure_synthetic_custody_authority.py",
+        "tests/test_secure_synthetic_public_copy_inspect.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "boundary": "Read-only validation of stored transaction grouping, cancellation, recovery ordering and terminal lease links. Resolve closed lookup claims in owned public copies against decoded leases, events and selected results. No new imports, DDL, command, authority mutation or operation grant.",
+      "remaining_proof": "Local consistency cannot establish live transactions, closure, broker loss, guarded results, trusted provenance, complete history or original reader evidence. All release, launch and acceptance gates remain in force.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/authority.py": "1abdf8ff1a70d854f79d4aa53e4f3d2388bd600b98dfadaf58c21440c1bacb88",
+        "recon_cockpit_synthetic/inspect.py": "d02a3b8608504a38e6d8238bac19e0c2278511bbe400ee5c9f027a0e38fb582f",
+        "tests/test_secure_synthetic_custody_authority.py": "32a555fd8b550fad6998c77373bf7fe202d9a9a002839dfb8234d1fb50e5ebe3",
+        "tests/test_secure_synthetic_public_copy_inspect.py": "faf7f847ffe081432c3f9dbc7648dc1c97fe09b2cb1603966b386f1626258988",
+        "docs/stage4-synthetic-custody-gates.json": "97d096838e22829a3c93ab5a6c2c7636f26110cbc2ac2b3e061d7a86a5632b5b",
+        "tests/test_secure_engagement_live_preservation.py": "e6f6aa431e2f08908b15f9f4e8547547027b0687b15fbc9fc499715634d8d518"
+      }
+    },
+    "later_offline_k07_archive_stability": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/evidence.py",
+        "recon_cockpit_synthetic/inspect.py",
+        "tests/test_secure_synthetic_custody_archive.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "portable_nodes": [],
+      "boundary": "Offline K07 owner archive identity checks across cold comparison and durable revision publication. Bound directory enumeration, preserve caller descriptors and recheck installed files and unchanged predecessors before acknowledgement.",
+      "remaining_proof": "No atomicity against a concurrent owner, original issuer or physical effects, native resource, transient descriptor or storage evidence. No new execution, launch or acceptance.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/evidence.py": "8e5818d4687ee4c80aec00cdd3509a591342f6c6d9163365ee7cb6ca82c1bbe2",
+        "recon_cockpit_synthetic/inspect.py": "27547e320d585a90bca6c2afb5651ec188548f2622cf462802dec69d496ebf0a",
+        "tests/test_secure_synthetic_custody_archive.py": "12e50e9507c0162b6c59480176e4c4ca38384b64e81b03fbdcfd80a7ed87cf9c",
+        "docs/stage4-synthetic-custody-gates.json": "17b2799e4f219c71dd275d0d9f9ab6259371c4d8a7fad23d75e6299693ab059a",
+        "tests/test_secure_engagement_live_preservation.py": "b7041f5ec65242ba20c216a432f156c3ba5a5311b0acad199da6d406b367c439"
+      }
+    },
+    "later_offline_v02_member_claims": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/inspect.py",
+        "tests/test_secure_synthetic_custody_contract.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "portable_nodes": [],
+      "boundary": "Offline V02 comparison of public member digest claims, canonical result sizes and conservative JSONL line minima across a bounded inventory. Existing mapped node and receipt grammar unchanged.",
+      "remaining_proof": "Independently selected originals, exact payloads, code provenance, both original immutable inspections and before/after custody for every native bundle. No execution or acceptance.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/inspect.py": "dfb1dc0c26a637e8368fb610446cb57f37b5b3511336560b3d0a804b2adbc90e",
+        "tests/test_secure_synthetic_custody_contract.py": "d6ff10cdac62365d23a1f5954b6398d46e58bc18d970fbf07fcbfb3e930f8230",
+        "docs/stage4-synthetic-custody-gates.json": "4a52d2ee57137e287c9380c5549d3e4c592ce95d619a8caf513dafbbec3bba53",
+        "tests/test_secure_engagement_live_preservation.py": "72fca28eded715445838c96c37225109b7541d3a071131d1a098839c4603a95b"
+      }
+    },
+    "later_offline_k02_binding": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/inspect.py",
+        "tests/test_secure_synthetic_public_copy_inspect.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "portable_nodes": [],
+      "boundary": "Offline K02 failed-copy reader agreement across visible preparation, policy and immutable action claims, engagement-scoped opaque IDs and original-session approval claims. No interpretation of missing rows as proof.",
+      "remaining_proof": "All eight actual K02 cases, pre-access refusal, no ambient source access and independently witnessed simultaneous duplicate consumption remain required. No execution or acceptance.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/inspect.py": "e63fb6fcdf274528177c200432d882473a7a067d49b1c40b3b382270faca7e03",
+        "tests/test_secure_synthetic_public_copy_inspect.py": "5b22c7e13b0c86b6f143ea071bb10bc3b6e0a7cd516866a69b69c3fd4bc7e856",
+        "docs/stage4-synthetic-custody-gates.json": "7720f8d1f1ac59f888dae8cf8877eb2ad05d1978b0e6707cc2f71d21b031765d",
+        "tests/test_secure_engagement_live_preservation.py": "155381e77cd5ec9871d4fec510961c5766b28537ab2e647a0f70810545d71475"
+      }
+    },
+    "later_offline_p02_portability": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "tests/test_secure_synthetic_custody_runtime.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "portable_nodes": [],
+      "boundary": "Test-only portability for the existing P02 offline check. Five explicit UUID4 objects at the isolated child driver binding. All read denials and three variant checks retained. Real ID minting remains independently tested.",
+      "remaining_proof": "No new mapped identity, production change, original denial witness, native launch or acceptance. P02 still requires the actual secure entrypoint, access denials and all original evidence.",
+      "previous_sha256": {
+        "tests/test_secure_synthetic_custody_runtime.py": "2bdbcbb638164f01cedbd60d5890528f4719d535439d02e80f030400967dc205",
+        "docs/stage4-synthetic-custody-gates.json": "266f31a011209e646cd58424de74dfd93924ccd397da73a0086aeaef197ebd03",
+        "tests/test_secure_engagement_live_preservation.py": "36d7253d78997340c29930debc538715fbc9a705773f3792c26e87bc5ad7a07a"
+      }
+    },
+    "later_offline_k03_history": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/inspect.py",
+        "tests/test_secure_synthetic_public_copy_inspect.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "portable_nodes": [],
+      "boundary": "Offline K03 public-copy policy validity and digest, authority revision and generation consistency, sequence gaps and visible stop ordering. UTC observations never substitute for ledger order.",
+      "remaining_proof": "No original paired clock observation, actual clock or revocation decision, competing transactions, custody refusal, proof of non-delivery, execution or acceptance. All seven K03 cases remain required.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/inspect.py": "7fb647d2741edad877a075a7580d83f7b11589ff91e08ab25f6daf1e97875978",
+        "tests/test_secure_synthetic_public_copy_inspect.py": "55695e77fbe117da33295df37202c3b312296d0729f8878c57b5cc376ffdb5c8",
+        "docs/stage4-synthetic-custody-gates.json": "88e3db525f0dcf64aaf38f67eb5b5793d24aaa67fc3ce44389f9dc590d96e253",
+        "tests/test_secure_engagement_live_preservation.py": "20d0ba33386418d404ebfeaa6db32f6f8ba4507c30e02fc650995705fc8a7609"
+      }
+    },
+    "later_offline_a06_public_trust": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/inspect.py",
+        "tests/test_secure_synthetic_public_copy_inspect.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "portable_nodes": [],
+      "boundary": "Offline public-copy comparison of visible CA and leaf claims per runtime lock, with matching policy revisions on actions, leases and verified observations linked to original work.",
+      "remaining_proof": "No certificate authentication, binding refusal, handshake, delivery, execution or acceptance. All eight A06 variants and positive controls remain required.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/inspect.py": "2f61ba1ef5982d93438f2f6527b9cfe831d76ca47981278274919d72ac7975a7",
+        "tests/test_secure_synthetic_public_copy_inspect.py": "0bbf0bed3fd976f13920954d275accb506cc8a71a825720238a3c77f75aeeb03",
+        "docs/stage4-synthetic-custody-gates.json": "1ce1082fa35f7189e8fc56b03722fc2a9b58ce42c887ed58911ba16b328a7e84",
+        "tests/test_secure_engagement_live_preservation.py": "07b5fa9f6fb4983fb901b1ac1593034fa706bc2ff230a6ca97041ab80fc7f3ec"
+      }
+    },
+    "later_offline_a08_stops": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/inspect.py",
+        "tests/test_secure_synthetic_public_copy_inspect.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "portable_nodes": [],
+      "boundary": "Offline selected-success guard timing, cumulative reservation integrity and visible A08 stop ordering only. Bounded saved counter, public result and process-count checks.",
+      "remaining_proof": "No actual cap stop, claim of delivery, concurrent transaction evidence, credential activity or physical cleanup. The ten A08 variants, including release-winning revocation, remain required. No launch or acceptance.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/inspect.py": "8cbef6290acef2200905813203e1ab4a989da5d4fbd8b5ae4c4501b84d06fa62",
+        "tests/test_secure_synthetic_public_copy_inspect.py": "468c00da0c05e8387942cc9c729fcb8de2ac1f193c2318e084ff9e56560daeac",
+        "docs/stage4-synthetic-custody-gates.json": "fcc986ba0357f1466f344436a2c42c56f8a253f5eb5963e98ac991c28ccb5a9a",
+        "tests/test_secure_engagement_live_preservation.py": "834e0cb1f79ca7d488824962fb3c1a497e58e0d440d6aa31c0169d6333ca5d9e"
+      }
+    },
+    "later_offline_k01_policy_review": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/inspect.py",
+        "tests/test_secure_synthetic_public_copy_inspect.py",
+        "tests/test_secure_synthetic_custody_contract.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "portable_nodes": [
+        "tests/test_secure_synthetic_custody_contract.py::test_s43_k01"
+      ],
+      "boundary": "K01 and shared A01 saved policy, single-use lease identifiers, partial preparation links and success version coherence. Two K01 views with fixed, inert public copies only.",
+      "remaining_proof": "Actual approval, one-use custody, authentication, useful response, physical inventory, cleanup and original reader evidence remain unproved. No staging, authority, launch or acceptance.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/inspect.py": "8214444dda963040003756fdf43be7ee58b58de0f77749016363da4296b7c6ad",
+        "tests/test_secure_synthetic_public_copy_inspect.py": "b56b66d9c00b7aab113490af6278643429d7c2b20803e1caf766fb36a6d299d9",
+        "tests/test_secure_synthetic_custody_contract.py": "f8ab713be693e45b0556248b244ec8f68d56eddb8b9059ded484f4b06d64ad0e",
+        "docs/stage4-synthetic-custody-gates.json": "b869e06cb73774c03b1518d24ccf5c1a3c4461a4c4eadbeaa3d6a85f4417de5e",
+        "tests/test_secure_engagement_live_preservation.py": "e29feb68b7fe994fd720ede3b670f519fd58beb130fd2050474a5b678e5b2367"
+      }
+    },
+    "later_offline_original_lookup": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/inspect.py",
+        "tests/test_secure_synthetic_public_copy_inspect.py",
+        "tests/test_secure_synthetic_custody_authority.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "portable_nodes": [],
+      "boundary": "Only retained selected completed lost_completion_ack lookup identity, reservation time, revision, generation and cancellation consistency. Offline store fixture return error and read-only comparison before any recovery.",
+      "remaining_proof": "No acknowledgment mechanism, original suppression proof, physical termination, ordered closure, launch or acceptance. All five K06 variants still require their own evidence.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/inspect.py": "4d6b36ed2215ca3d1165b93e432da705ebe52921315e76e3f79e281026586fe0",
+        "tests/test_secure_synthetic_public_copy_inspect.py": "4dd784dfe4563a0bbab289c4188509807c41e25be7b5b5023ce1108771cdc0b1",
+        "tests/test_secure_synthetic_custody_authority.py": "513267bad90e9e546b38722ea06ffdfc4bc966f6333e19f5f6d3e64c7933b7d8",
+        "docs/stage4-synthetic-custody-gates.json": "28f9a9a9a02c1510501478da42bce3f42fac56b8e20b776422cf14dd81ed6f24",
+        "tests/test_secure_engagement_live_preservation.py": "c9c1d14fe3d48fa4a90b800963a55aa15f158c560a42dbdb97d7c0444d68915b"
+      }
+    },
+    "later_offline_k04_retained_screen": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/evidence.py",
+        "tests/test_secure_synthetic_custody_contract.py",
+        "tests/test_secure_synthetic_custody_archive.py",
+        "tests/test_secure_synthetic_public_copy_inspect.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "portable_nodes": [
+        "tests/test_secure_synthetic_custody_contract.py::test_s43_k04"
+      ],
+      "boundary": "Finite JSON escapes in four public Base64 declarations. Closed K04 contexts, in-memory metadata, review and guard refusals, nine owned copy members and K07 archive screens only.",
+      "remaining_proof": "Actual argv, environment, mounts, descriptors, both rendered views, diagnostic outputs, keylog absence and complete retained evidence require separate physical proof. No launch, staging, credentials or acceptance.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/evidence.py": "b2446fdc866e305b84774ecc9de216480306a50fd48896b0f629cd50a73e7c8f",
+        "tests/test_secure_synthetic_custody_contract.py": "86c3ddd9145599c851438709df0ce457cb9a2cf1564ede6bdbecc598cf856157",
+        "tests/test_secure_synthetic_custody_archive.py": "361c181f308a9c83cf3d6de366545969c6375e31db6361e1cec52432297867d3",
+        "tests/test_secure_synthetic_public_copy_inspect.py": "13faa34ae02e3d2fa5a0585da23f36fd1b23d0ac2ba2d773d884f52932a68cfd",
+        "docs/stage4-synthetic-custody-gates.json": "5bf8ffea703759111724aba24382ceeb4e502032fd064ff4f7329729a7f265dc",
+        "tests/test_secure_engagement_live_preservation.py": "9c6399711211f2499e0af4bc026949cbfc6fd6729d8fba3ef7bc6012d53b854d"
+      }
+    },
+    "later_offline_fault_witness": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/inspect.py",
+        "tests/test_secure_synthetic_custody_contract.py",
+        "tests/test_secure_synthetic_custody_authority.py",
+        "tests/test_secure_synthetic_public_copy_inspect.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "portable_nodes": [
+        "tests/test_secure_synthetic_custody_contract.py::test_s43_authority[reservation_commit_failure]",
+        "tests/test_secure_synthetic_custody_contract.py::test_s43_authority[release_commit_failure]",
+        "tests/test_secure_synthetic_custody_contract.py::test_s43_authority[completion_commit_failure]",
+        "tests/test_secure_synthetic_custody_contract.py::test_s43_authority[audit_failure_before_release]",
+        "tests/test_secure_synthetic_custody_contract.py::test_s43_authority[audit_failure_after_release]"
+      ],
+      "boundary": "AUTH05 through AUTH09 portable transaction faults. Compare fixed SQLite predicates and actual busy COMMIT, lost return and denied event inserts on test-only metadata. Verify read-only state after closing both handles. Check visible witness ordering and failure claims in synthetic copies with fixed Python and CLI plans.",
+      "remaining_proof": "No live transaction API, exchange, proof of traffic or non-delivery, authenticated grant, physical cleanup or acceptance. All operational execution and original evidence gates remain pending.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/inspect.py": "b0b43255b859e84278c41329f72c45cf0787b908d103c98001e883e37d0e33a2",
+        "tests/test_secure_synthetic_custody_contract.py": "7655b5e8e8c462cc52614c01ecd03edcc958aaef8cf6c361aaca85b47be23960",
+        "tests/test_secure_synthetic_custody_authority.py": "2f4cb058033fad04db51c2bf384373d7222b0583f1fe8c0abd7b8bd65e1e3c24",
+        "tests/test_secure_synthetic_public_copy_inspect.py": "d0dbff7f93734e557709bac4b19f55b3f6bfd4fc69bf5b3ba517db04801e19c3",
+        "docs/stage4-synthetic-custody-gates.json": "57e16acb6e86051e9795b7e685df73e3684622f5b5c05b2ef3352f7db49d7b84",
+        "tests/test_secure_engagement_live_preservation.py": "3ea7a32cfb44cec063b6545c42803ea37712de85a9c98d9e372d017bc98be373"
+      }
+    },
+    "later_offline_interrupted_owner": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/inspect.py",
+        "tests/test_secure_synthetic_custody_contract.py",
+        "tests/test_secure_synthetic_custody_authority.py",
+        "tests/test_secure_synthetic_public_copy_inspect.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "portable_nodes": [
+        "tests/test_secure_synthetic_custody_contract.py::test_s43_authority[broker_restart_after_reservation]",
+        "tests/test_secure_synthetic_custody_contract.py::test_s43_authority[broker_restart_after_release]"
+      ],
+      "boundary": "AUTH02 and AUTH03 portable SQL and failed-copy consistency only. Use inert SQLite records at the designated commit boundaries, verify retained usage, owner and head predicates, cancellation and separate closure. Reject contradictory visible transitions on the selected operation. Preserve partial histories.",
+      "remaining_proof": "No process death, complete graph cleanup, authorized live refusal, genuine traffic observations or original reader evidence. No production transaction or runtime interface. All native gates and acceptance criteria remain pending.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/inspect.py": "52f6d5078f336e729a5e4d9ecef176b53ef2eec04185a2bf2d420875d5344b53",
+        "tests/test_secure_synthetic_custody_contract.py": "016b22edd1616451beb55616dd1d2aaf1695f3b2acb5d206129698e7b87417f1",
+        "tests/test_secure_synthetic_custody_authority.py": "aeb139f288dd235c7b3b609b3a915e531fd9eb175007a9391422fa87c4ec2993",
+        "tests/test_secure_synthetic_public_copy_inspect.py": "025694ca048b57efd6a7ec566545ae899a2b00a8de2916fa966d217051b7769b",
+        "docs/stage4-synthetic-custody-gates.json": "df10e4008f2fbacc81c7b4f4b5a0686884f32e27acb43136cf99ca728690a928",
+        "tests/test_secure_engagement_live_preservation.py": "2b9601567cfc765ed5b80f67790b7df239e24d9bdfe8ebf3f59cf7b5c179aa2d"
+      }
+    },
+    "later_offline_auth04_persisted_lookup": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/inspect.py",
+        "tests/test_secure_synthetic_custody_contract.py",
+        "tests/test_secure_synthetic_custody_authority.py",
+        "tests/test_secure_synthetic_public_copy_inspect.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "portable_node": "tests/test_secure_synthetic_custody_contract.py::test_s43_authority[broker_restart_after_completion_before_ack]",
+      "boundary": "AUTH04 portable SQL, persisted result and owned-copy validation. Exercise the literal closure and owner predicates on an inert SQLite history, inject a fixture return interruption after durable completion, select the original committed observation on a verified read-only snapshot and compare a fixed independent plan in Python and CLI. Reject conflicting recovery claims for the selected completion.",
+      "remaining_proof": "The synthetic history and lookup projection cannot establish any live observation, operational method, actual exchange, acknowledgment loss, broker death, physical closure, authenticated recovery or original reader result. The physical AUTH04 witness and all acceptance gates remain pending.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/inspect.py": "1ed68d18f3d8d70b8cb6685e31eca781e25ddefd12d5a0203ae02d7543bf959d",
+        "tests/test_secure_synthetic_custody_contract.py": "132691dc919bd1590f090dee2e9007e0f6ae77a5c369215fe5c93caf867f5641",
+        "tests/test_secure_synthetic_custody_authority.py": "a7526be63cee914faadf9aa02e2eb04efec81943396d287baf7dcd3227a49ea4",
+        "tests/test_secure_synthetic_public_copy_inspect.py": "db7e3e696a64d536f508dee80e2a90a576e5f3a20243bb11e0ef61ff14441bbb",
+        "docs/stage4-synthetic-custody-gates.json": "40b84327a677e961892006bf15d86e5c54b609c69f5e4c6bde2b7833473089e8",
+        "tests/test_secure_engagement_live_preservation.py": "7406efe51f8ace381ca335b5f46d8ea34de8b2a8799dc5ddf56e042d1cf6f8cb"
+      }
+    },
+    "later_offline_reconciliation_integrity": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/authority.py",
+        "tests/test_secure_synthetic_custody_authority.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "boundary": "Private management and cold replay only. Bind the verified snapshot to the current engagement, owner, session and broker. Preserve the six writer states and track the store identity and recovery status separately. A recovering store permits only the existing matched management revocation. Reject proof reuse across persisted consumers, adoption before reconciliation and unverified projection changes. Exercise SQLite owner and closure COMMIT denials only on synthetic fixture histories.",
+      "remaining_proof": "No operational recovery API or change to the restricted recovery broker. No journal repair, live owner proof, grant, release, request, native crash, physical closure, mapped AUTH02–04 or acceptance credit.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/authority.py": "97eb065286ac77d4f41e7d14337dd80aff0229f2330c87bb83f59cd599cc3397",
+        "tests/test_secure_synthetic_custody_authority.py": "fd967ae551b36dca8ac444493dabee94fcdd7828f12cae819b8a353c39f5f0ac",
+        "docs/stage4-synthetic-custody-gates.json": "428823a64524cec75c64c13180d75c0dccb2115d31d5142a15fe025e053fed02",
+        "tests/test_secure_engagement_live_preservation.py": "a84a07f81dc93b085faccc55a55d1422f49f729d4127c7680b9964088236241b"
+      }
+    },
+    "later_offline_allowance_integrity": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/codec.py",
+        "recon_cockpit_synthetic/inspect.py",
+        "tests/test_secure_synthetic_custody_authority.py",
+        "tests/test_secure_synthetic_public_copy_inspect.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "boundary": "Decode the reviewed allowance observation only through a positionally bound transaction selector. Compare visible AUTH01 budget, owner, event and allocation claims on owned offline copies. Test both predetermined writer orders with synthetic SQLite rows and a single test-only read-only projection after replay.",
+      "remaining_proof": "Component checks only. No native producer, live reserve or release, original action, actual closure or recovery, old-grant invocation, reader provenance, mapped witness or acceptance. The AUTH01 execution and implementation locks remain unchanged.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/codec.py": "f48de88cd5ab4607fb4d7c669d3bc78b93e59a25165172c2d18393f0b097bf25",
+        "recon_cockpit_synthetic/inspect.py": "8d00da13f1e9f3f208f107f3f61a15926e6c8ba8d397a092c81c54db66d4d19c",
+        "tests/test_secure_synthetic_custody_authority.py": "21b2a3674a742f8ccd2f61a2cd9199a0192b5ae98bbddf77b6187a477e2c1fa2",
+        "tests/test_secure_synthetic_public_copy_inspect.py": "3ce3a29a1d986318226950c7e1d935b90174e43df88bbf38e573b31e3c1097ba",
+        "docs/stage4-synthetic-custody-gates.json": "5fcfaf87b38d0e21deaaa98dd27529bba185334facbcde7074c93c1984bfb6fa",
+        "tests/test_secure_engagement_live_preservation.py": "fc6ddfd70ba10345ac4492c9e8b9aad81139458f12111da7dbccf46f8b5ce283"
+      }
+    },
+    "later_offline_sqlite_failure_boundaries": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/authority.py",
+        "tests/test_secure_synthetic_custody_authority.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "boundary": "Fail closed on interrupted private management transactions. Restore the previous writer state only after a deterministic refusal, rollback and custody checks. Treat every failure from COMMIT through readback as uncertain. Exercise the existing transaction wrapper with test-only rows in disposable stores, including busy COMMIT, interrupted returns and denied event inserts.",
+      "remaining_proof": "These component tests exercise SQLite storage and writer failure handling only. No production reservation, release, exchange or closure API, no actual worker, grant, delivery, fault receipt, physical cleanup or live recovery. All AUTH05–09 mapped witnesses and acceptance gates remain pending.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/authority.py": "29e978caba8db645664c1ba8326f4369b7b22663e3beaec17ecc3491e6887a01",
+        "tests/test_secure_synthetic_custody_authority.py": "251e6b14558ba9a55ca3018d2cc7ef10e8bbbab607bfc298f2107fcf51ccd30f",
+        "docs/stage4-synthetic-custody-gates.json": "05c0115ee239bec5d3a9a3e3a405b49f76d5809cd13a566b58ffa6d8da486a87",
+        "tests/test_secure_engagement_live_preservation.py": "0f1b458a9695679952aa4b7d45936550248d1547036447c93f2b1d5df1ecf265"
+      }
+    },
+    "later_offline_lookup_result_comparison": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/authority.py",
+        "tests/test_secure_synthetic_custody_authority.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "boundary": "Pure comparison of an offline s43-lookup-v1 reply to separately selected, verified status and canonical rows. Check the exact closed lease, closure and committed observation, including event IDs, order, transaction and result digest. Keep nonclosed replies empty. Fixed SQL and an interrupted postcommit fixture return only in synthetic component tests.",
+      "remaining_proof": "No read permission, live lookup_operation, recovery method, channel, delivery or lookup_observed record. Test-only owner changes and SQLite readback do not establish broker death, lost acknowledgment, physical cleanup, a live exchange or an original reader result. AUTH04 and its mapped tests remain pending.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/authority.py": "800476349e1f6f5e49179081f639016f4aaeab40bd8e4dfb80550f91111a5b26",
+        "tests/test_secure_synthetic_custody_authority.py": "c19c13cc9cd0cb48b9af61b1fe8f9266b1e2c01fde399ff430592f1c2ce03cd3",
+        "docs/stage4-synthetic-custody-gates.json": "bc2bc90fd92d7e4d9f05f2f491faa010974968ba406b89782d2bd53b09ca25a6",
+        "tests/test_secure_engagement_live_preservation.py": "e09639ffb37a0e78911fe90cdbcb0c444d2dda8315b2918e3018c90adf59395e"
+      }
+    },
+    "later_offline_transfer_custody_links": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/inspect.py",
+        "tests/test_secure_synthetic_public_copy_inspect.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "boundary": "Compare visible socket and source custody claims in owned copies with original worker observations, authority records, progress and graph closure. Keep partial exports, nullable operations, historical recovery and equal ticks. Preserve the intrinsic codecs and all resource limits.",
+      "remaining_proof": "These checks establish only consistency. Worker, socket and descriptor provenance, actual timing, release, cleanup, the original reader pairs and formal acceptance still require independent evidence.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/inspect.py": "5861307dc1e8fef7043ab678728cee9c3471c51371273a974b083d5c96e72ed5",
+        "tests/test_secure_synthetic_public_copy_inspect.py": "d823246b726a316cec4e808957f6ec04689df5e50a2368761717d8404b2bf9c0",
+        "docs/stage4-synthetic-custody-gates.json": "6e0f09a79bfe92e56c5015d87b029c545723eea2e2d5eb2795914408fad1fad5",
+        "tests/test_secure_engagement_live_preservation.py": "de4387f1caf28a254c917caf8760970550508774519157e68d0366038be54f32"
+      }
+    },
+    "later_offline_upstream_binding_comparison": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/inspect.py",
+        "tests/test_secure_synthetic_public_copy_inspect.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "boundary": "Compare an owned copy against independently supplied immutable expectations for the exact enrolled case mapping, three upstream context digests and each binding's kind, public input digest and ordered related IDs. Keep positional subject and record IDs, closed codecs, member and reader limits. Nonempty binding plans require all pins. Unpinned empty plans retain structural checks only. No new standalone CLI input channel.",
+      "remaining_proof": "Only agreement with supplied public pins. Independent validation and provenance of the frozen inputs, original selection, actual execution and custody, original reader pairs and formal acceptance remain external.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/inspect.py": "e2fc3851ceb9957a8d2d779e0d2fda07b1416da8a2a0c31ae8ffdb82a9c95ab8",
+        "tests/test_secure_synthetic_public_copy_inspect.py": "4af83d2d3d0e0d7d860eb05fa4eb76ff85368a6bb5989b9724b4886e5fc88feb",
+        "docs/stage4-synthetic-custody-gates.json": "49d0b36739efa7c52bf22d07aeeafc2d0d111193a4dcb273ff94df0da11db1a2",
+        "tests/test_secure_engagement_live_preservation.py": "022faf92b1732393fadcbd74164efa2a28eda968e1ce9b93bc5028a33414dc8a"
+      }
+    },
+    "later_offline_visible_review_and_witness_claims": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/inspect.py",
+        "tests/test_secure_synthetic_public_copy_inspect.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "boundary": "Compare K01 and A01 context claims to the visible lease for the independently selected operation. Check visible transaction witnesses by writer and call, terminal and nested claims, committed event links, method, subject and sequence. Apply the four-stage and allocation bounds only to AUTH02, AUTH03 and AUTH04. Keep partial histories, preallocated IDs and unknown outcomes distinct from confirmed commits.",
+      "remaining_proof": "No original reviewer or rendered view, trusted producer, complete transaction trace, SQL hooks, recovery handoff, launch authority, permission delivery, original inspections or native acceptance. No rollback inference or physical credit.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/inspect.py": "8647855246f50d64168fa8176fb49bd40cdede796435846394bf479e5a7e0b3a",
+        "tests/test_secure_synthetic_public_copy_inspect.py": "3cc3e4eb62b304a7ec825dbd3a065d047b7c2f66e6800f9dbdcbe80fa167064a",
+        "docs/stage4-synthetic-custody-gates.json": "2acf805ef44741ac39a8a8a787b4ac895b0e19d6f8d0a4e251b52bb2e68e6d7f",
+        "tests/test_secure_engagement_live_preservation.py": "49f4a387debea068dc6d290d67d867cb9035acb57c8f0bfecf556e6e4d3306e2"
+      }
+    },
+    "later_offline_copy_close_deadline": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/inspect.py",
+        "tests/test_secure_synthetic_public_copy_inspect.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "boundary": "The owned public-copy reader checks its original 2000 ms deadline again after closing the held files and directory, before reporting structural consistency. Keep all earlier checks, unconditional cleanup and existing refusal precedence.",
+      "remaining_proof": "Can reject late success only. No preemption of blocking calls, original reader receipt, native evidence or acceptance.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/inspect.py": "e8929f6fe39134f40da42e7d45b7935e73117b212d1d699adb761cf21fdf54a4",
+        "tests/test_secure_synthetic_public_copy_inspect.py": "16f7397d72a422a87079a9e9dda04c153c195f3bafa93b27e13219d6a94e8a9e",
+        "docs/stage4-synthetic-custody-gates.json": "639ec0be828c083fe79203d8e966230f22f84ee18d27d985b5275617bd6f057e",
+        "tests/test_secure_engagement_live_preservation.py": "1b3f214ee9d923c993d0cfe14c27376349ad571adaa3efce8ca57b8aeb32e716"
+      }
+    },
+    "later_offline_archive_markers": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/evidence.py",
+        "recon_cockpit_synthetic/inspect.py",
+        "recon_cockpit_synthetic/driver.py",
+        "tests/test_secure_synthetic_custody_archive.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "boundary": "Use one finite public marker check for the existing nine bounded public copies and the offline K07 archive. Refuse marked metadata before revision writes, marked physical rows before driver append I/O, marked stable archive reads after close and before delivery, and marked bounded candidate bytes after verification of the owner archive. Preserve closed errors and copy deadlines.",
+      "remaining_proof": "Partial S4-K04 only. All released and retained artifacts, independent process and descriptor witnesses, both actual review projections, failure paths and key logging controls remain required. This is not a general redaction guarantee.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/evidence.py": "248e276de59303591bf270534d91a8b320f8832a6eb533ed4af02ffda7a728b3",
+        "recon_cockpit_synthetic/inspect.py": "63ec16010cee28385ff84d18b270a2cd2f7699a8f364001845a34f60e5bc68b0",
+        "recon_cockpit_synthetic/driver.py": "6d19bf3bfd4ae80e5e041adc0b1752c20e7b021111424185f8be8e72a141cc75",
+        "tests/test_secure_synthetic_custody_archive.py": "f59d13f1197b2856a755ecbeceaca1098e1b99f9649dc5f0eadda4941756d796",
+        "docs/stage4-synthetic-custody-gates.json": "51e95b881fc553dd349529c684f9af616175076d62591ede5fa520a5c16a79c8",
+        "tests/test_secure_engagement_live_preservation.py": "8c5fa9656ef3cf3dcd7d76ab7525a57df9c0c741ac5b5b2c22b16d99193f0813"
+      }
+    },
+    "later_offline_legacy_separation": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/driver.py",
+        "recon_cockpit_synthetic/linux.py",
+        "tests/test_secure_synthetic_custody_runtime.py",
+        "tests/test_secure_synthetic_custody_contract.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "portable_node": "tests/test_secure_synthetic_custody_contract.py::test_s43_p02",
+      "boundary": "Validate closed, bounded manifest fields before any ID allocation or serialization. Test the three P02 variants with inert stand-ins and guarded fresh interpreters at the actual offline public-copy CLI, driver candidate, manifest and source boundaries. Public startup stays locked.",
+      "remaining_proof": "Python access checks do not prove kernel denial, confinement, the operational secure driver or legacy compatibility. All original physical, review, execution and acceptance requirements remain.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/driver.py": "06c129f218ae9140b451069c8b199e55da7c96c1894fbdbf80ab499c6a502c34",
+        "recon_cockpit_synthetic/linux.py": "fc8ccc57ab3baf1451ba85aedc1e43d63a3e3855319f2a333007b3078d97e84a",
+        "tests/test_secure_synthetic_custody_runtime.py": "a2324262bfcc851918871bf87be801993d00488a3c161712170887669907ff2a",
+        "tests/test_secure_synthetic_custody_contract.py": "f7a8d5a3995c825e904a2cd1ea7e5ece3afc48d6f8ae033fd15268b27a8af7cf",
+        "docs/stage4-synthetic-custody-gates.json": "c0e8f76affc8b5150cb216e1a454cdc1bcead45474e81211b5853dca776e24c0",
+        "tests/test_secure_engagement_live_preservation.py": "2539c57e9b376ee4f1b66ee464404aad7cb77fbdda31fd90702d593f66868b2a"
+      }
+    },
+    "later_offline_management_revision": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/authority.py",
+        "tests/test_secure_synthetic_custody_authority.py",
+        "tests/test_secure_synthetic_custody_contract.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "portable_node": "tests/test_secure_synthetic_custody_contract.py::test_s43_authority[concurrent_generation_writers]",
+      "boundary": "Private policy revision and revocation only. Compare the original owner, current ROE window, generation, exact predecessor and reviewed identity inside the store transaction. Preserve lifetime usage and cancel nonclosed leases atomically. The offline AUTH10 test uses two thread-owned SQLite connections parked before BEGIN, confirms the winner before the stale predicate, and cold-checks both winner orders on fresh owned stores.",
+      "remaining_proof": "Test identity and time are synthetic. No live owner, clock or trust proof, lease preparation, reservation, credential release, grant, broker launch, authentication, public witness or physical credit. The original execution, review and acceptance gates remain in force.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/authority.py": "08bd815831f855ea7bf06d53f81854588e3dffb51329886cde5e5c5698954c53",
+        "tests/test_secure_synthetic_custody_authority.py": "a20890effb9b2ef8419288af62747a7a134d25fee26d325944f077d51d9738d5",
+        "tests/test_secure_synthetic_custody_contract.py": "974882af3c5a3fcb2bf5b6d49a5d4ded056fea0256e3f6aa9892c921eba0c1e9",
+        "docs/stage4-synthetic-custody-gates.json": "d8bb9ba78b3a569766b2eb7e07b827d317bb5c4983c2c8525600110f66a0e6b3",
+        "tests/test_secure_engagement_live_preservation.py": "8948480d2da298f25af9480f1ca6ca1c9ab183baaa1c3c34d498c16f83f28de7"
+      }
+    },
+    "later_offline_cleanup_evidence_links": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/inspect.py",
+        "tests/test_secure_synthetic_public_copy_inspect.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "boundary": "Check visible cleanup consumers, scope, subject, original closure, current recovery binding and progress graph claims in partial owned public copies. Preserve original and recovery sessions. No new import, public interface, monitor, registry or execution.",
+      "remaining_proof": "Comparing saved claims cannot attest membership, receipt digests, continuous monitor custody, reaping, transfer or descriptor closure, recovery or reader authenticity. All original obligations remain.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/inspect.py": "fd9ed17d27f2a2a8676dda35f7816b3816db699b43e64829833e0cf32e604645",
+        "tests/test_secure_synthetic_public_copy_inspect.py": "8813c54ed867b013eb219ca2216e7694719918309061d8ed60676476046707df",
+        "docs/stage4-synthetic-custody-gates.json": "e4ef6a0bb20b5ecd684e2f368461f90c970bb4d5488641c143906880b822306d",
+        "tests/test_secure_engagement_live_preservation.py": "fed19fda600cbbf345aed2c1275b62a1a351e775ea3a56babb4b800560dd7ad9"
+      }
+    },
+    "later_offline_worker_evidence_links": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/inspect.py",
+        "tests/test_secure_synthetic_public_copy_inspect.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "boundary": "Check typed worker references and visible lease, release, exchange, worker, socket, timing and progress claims in partial owned public copies. Keep distinct progress sample identities, historical recovery and unknown counters. No new import, public interface, authority or runtime.",
+      "remaining_proof": "Structural comparisons do not authenticate the worker, peer, socket, counters, credential release, exchange or reader. K01, K06, A01 and V03 retain all original obligations.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/inspect.py": "de2f9431a956577c71348fdd8a647ebe41e6a6f52b3623a5b36926b174fc5dba",
+        "tests/test_secure_synthetic_public_copy_inspect.py": "ad7ed3dcb31c4d7c179154baf05422f96c17c946126726fc70bb214f9ababc59",
+        "docs/stage4-synthetic-custody-gates.json": "49ae3bd5aeac13c2e65bc1d42e2f97d1711150201398c74748c884799cac124e",
+        "tests/test_secure_engagement_live_preservation.py": "e3d81371f71602ae1ce918b9f1935038c21955e1e7e9a56dd9d7fad92f738811"
+      }
+    },
+    "later_offline_guard_evidence_links": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/inspect.py",
+        "tests/test_secure_synthetic_public_copy_inspect.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "boundary": "Check visible guard, lease, observation, completion and exported result claims in partial owned public copies, including when there is no lookup. Preserve historical results and distinguish completed results from failed recovery. No new import, public interface, observation producer or live authority.",
+      "remaining_proof": "Comparing public claims does not prove guard provenance, actual progress, durable transactions, recovery, completion or reader authenticity. K06, A01 and V03 retain all original obligations.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/inspect.py": "491d9b0b7a32405f1b5276dd8c46d9d2005ea7cb3b4c358e7defb292c1cbf9fd",
+        "tests/test_secure_synthetic_public_copy_inspect.py": "f6992c9bc6463bb75408a80414469b2703f3e4a7fb4d4f634b3e5041d070dfd8",
+        "docs/stage4-synthetic-custody-gates.json": "e1c97e779a03f452f102f1f445b06afe696fec88466c08f83295ce22e2d45912",
+        "tests/test_secure_engagement_live_preservation.py": "ccd58334d3ce86a8a8518b504334200e0dc068970ee4ece1a34f32b699148f4d"
+      }
+    },
+    "later_offline_review_evidence_links": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/inspect.py",
+        "tests/test_secure_synthetic_public_copy_inspect.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "boundary": "Read-only comparison of visible action, approval and lease claims in owned public copies. Verify the actual referenced action and selected approval, original subject, view, time order, session and immutable payload. Allow partial observations, later recovery identities and separate review attempts. No new imports or public interfaces.",
+      "remaining_proof": "Saved records cannot establish a trusted producer, live approval, use of a registry, freshness, actual terminal or graphical display, or authority. K01 and A01 still require their original physical observations, review and acceptance.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/inspect.py": "da2173bd80267b53910a57bca0acd28da7259242806fcf0f950d78f8488102c0",
+        "tests/test_secure_synthetic_public_copy_inspect.py": "cc2fa8c75946aee0bd9197c37b5a30690d99c9ceb51c5563420e5aff19e2d8e8",
+        "docs/stage4-synthetic-custody-gates.json": "b4ee4d98a97f9e773d119f59c04df67b545c75230d92f2bc5b0703f175461eee",
+        "tests/test_secure_engagement_live_preservation.py": "7577e8c7eb4b1ec90a0461e730c39b1a1a3c76c0feb0122c35c3fff6fe33c729"
+      }
+    },
+    "later_v03_offline_copy_matrix": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/inspect.py",
+        "tests/test_secure_synthetic_public_copy_inspect.py",
+        "tests/test_secure_synthetic_custody_contract.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "portable_node": "tests/test_secure_synthetic_custody_contract.py::test_s43_v03",
+      "boundary": "Linux offline G2 only. One fixed caller-supplied positional plan for synthetic Python and separate CLI entry point checks of twelve rehashed inert copy mutations. Bind case, bundle and operation before access. No new CLI arguments, file or environment inputs, import, network or authority. The standalone module still has empty expectations.",
+      "remaining_proof": "No trusted original launcher, immutable original observations, upstream provenance or semantic acceptance. Positional refusals do not prove intrinsic uniqueness. Preserve both actual readers, all twelve copied mutations and original custody requirements under G4.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/inspect.py": "fee31eaa0d9eb374ace3096540b115c4d1df5083340d20dece347e721278e9ce",
+        "tests/test_secure_synthetic_public_copy_inspect.py": "f1d6ef6c76657ea8f87bdc9ca8697dd476dfbb92944479394a9417bac18cc044",
+        "tests/test_secure_synthetic_custody_contract.py": "95aa79ef163cd77a081c444147dba12ed5bf4364139d4739b3a8a0e54baec221",
+        "docs/stage4-synthetic-custody-gates.json": "f0b1dd5087a5da6ca4b0caa0e5d403fa962c7c5f2f40c2e77b32ce8b2627f43b",
+        "tests/test_secure_engagement_live_preservation.py": "9693e9c7f798e4b5472b66dfb33181cd272d01d70241d9cb7665a2cf04ffa402"
+      }
+    },
+    "later_offline_copy_lease_bindings": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/inspect.py",
+        "tests/test_secure_synthetic_public_copy_inspect.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "boundary": "Verify visible preparation, reservation, release, exchange and cancellation links of closed lookups in owned public copies. Check sequence, transaction separation and immutable lease binding across partial exports. Keep trusted expectations external and preserve historical actors. No new import, CLI input or authority.",
+      "remaining_proof": "S4-V03 requires all twelve cross-record mutations through both readers with qualifying originals and custody. Structural checking of synthetic records cannot prove completeness, authority, trusted associations or reader provenance.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/inspect.py": "628b810c0481436f93808f28dfb349c980b4d40b7d90204d58d5be628cc0c767",
+        "tests/test_secure_synthetic_public_copy_inspect.py": "5540f13c8a5435b7582cfa502d873796e4df0469ff3761daa36559f0255b81c1",
+        "docs/stage4-synthetic-custody-gates.json": "f214af694d0fa85241e78acde02e90ba5d12ba7060a1cbd36a08d85c2dad0c01",
+        "tests/test_secure_engagement_live_preservation.py": "7907329a66828b919297ba73c9756e59094ac9e7492deeaafaf7b1ce762e24cd"
+      }
+    },
+    "later_offline_active_lease_history": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/authority.py",
+        "tests/test_secure_synthetic_custody_authority.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "boundary": "Read-only replay of the store-wide active lease limit in verified event order. A reservation holds the single slot until its own closure. Other preparations may coexist. No change to writes, schema, imports, release, launch or acceptance.",
+      "remaining_proof": "Stored consistency cannot prove live admission serialization, trusted timing, recovery, or independent observations of actual operations.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/authority.py": "ba2185d1010ac395c4d3ab6deb2819adba8330dd8f3f5e864392c0cdfa77f07e",
+        "tests/test_secure_synthetic_custody_authority.py": "6cb63905eb12cf331a92c4a2c5f01eaef2b4046d2ae4bc10e5d6911280312fa4",
+        "docs/stage4-synthetic-custody-gates.json": "b9b16bbf6783218e7fabc0caf0551ce4a393c21948aed4f52a12ed6be3b1de63",
+        "tests/test_secure_engagement_live_preservation.py": "8151de72b9c2779389aa64cd12537148f81d56a64742f92bde8e966a42f6a2f0"
+      }
+    },
+    "later_offline_private_result_guard": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "tests/test_secure_synthetic_custody_contract.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [
+        "recon_cockpit_synthetic/guard.py"
+      ],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "portable_nodes": {
+        "S4-A01": "tests/test_secure_synthetic_custody_contract.py::test_s43_a01",
+        "S4-A02": "tests/test_secure_synthetic_custody_contract.py::test_s43_a02",
+        "S4-A03": "tests/test_secure_synthetic_custody_contract.py::test_s43_a03",
+        "S4-A04": "tests/test_secure_synthetic_custody_contract.py::test_s43_a04",
+        "S4-A05": "tests/test_secure_synthetic_custody_contract.py::test_s43_a05",
+        "S4-K05": "tests/test_secure_synthetic_custody_contract.py::test_s43_k05"
+      },
+      "boundary": "Offline validation of one complete private result frame. Compare to the finite canonical six-field records using only a separately supplied operation ID and fixed relations. No raw response parsing in the guard, no I/O, emission, hashing, or authorization. Exercise the private HTTP classifier separately on inert synthetic responses.",
+      "remaining_proof": "No live worker, isolated guard, actual pipe or trusted operation binding. All original transport, progress, caller provenance, denial, no-follow-up, effect, output, independent inspection and acceptance requirements remain. A01 still shares only the K01 terminal observation.",
+      "previous_sha256": {
+        "tests/test_secure_synthetic_custody_contract.py": "6b38cdb9f03d00cfc901ba6600f7b4c5084347dc5bc14246381979f112d18660",
+        "docs/stage4-synthetic-custody-gates.json": "287a787b62a99bfc0894d6e8f3b412c804996515a5ec85da62641504ab48e9b1",
+        "tests/test_secure_engagement_live_preservation.py": "021263ca5826cfefb77f849af115f829a387efcc25c4be2b2647f2548422a6b0"
+      }
+    },
+    "later_k07_offline_source_denial": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/codec.py",
+        "tests/test_secure_synthetic_custody_contract.py",
+        "tests/test_secure_synthetic_custody_source.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "portable_node": "tests/test_secure_synthetic_custody_contract.py::test_s43_k07",
+      "boundary": "Offline K07 G2 source denial only. Require a built-in string schema version before comparing source input. Exercise the five public pairs through pure manifest, start and classifier checks. Compare separate fixture constants without building or reading a descriptor.",
+      "remaining_proof": "No verified live source, executable pin, authenticated selection, broker or original observation. Each of the five physical cases still requires original refusal before source access, trusted cutoff, complete effect coverage, immutable evidence and independent review.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/codec.py": "b5ad1fac427712972eb964fac55da83857449309f7f7bea75e8a408b2348effe",
+        "tests/test_secure_synthetic_custody_contract.py": "ba0b8502d03078a5ad29c08f6bf761a9ac0908f4d79df472a31ec64b4f12fbe0",
+        "tests/test_secure_synthetic_custody_source.py": "cdf5336862ec9667fe1d60127efc578cd9ae9956eb05b08cef1816e82e6335c4",
+        "docs/stage4-synthetic-custody-gates.json": "745668c36288157bbacb29b16ff74ccee6c4eb4d161d36190c2f5b34b821881c",
+        "tests/test_secure_engagement_live_preservation.py": "8c9c5d3e3a3112bd044c2fbe7add36b8a292c261286fc1fce3bff8887a75080a"
+      }
+    },
+    "later_k07_archive_close_integrity": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/evidence.py",
+        "recon_cockpit_synthetic/driver.py",
+        "tests/test_secure_synthetic_custody_archive.py",
+        "tests/test_secure_synthetic_custody_runtime.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "boundary": "K07 offline archive descriptor cleanup only. Refuse an uncertain close before using a read result, publishing a name, returning an acknowledgement or continuing after append. Keep the failed prefix without retrying a released descriptor. Private synthetic files and existing fixed error codes only.",
+      "remaining_proof": "No original producer, live ingress permission, new transport, resource enforcement or authority. All five K07 variants and original source, process, effects, custody and review requirements remain pending.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/evidence.py": "e8a4d7365c057d3090157f54a3335cf531ee11676966f99d009a76317dc2708f",
+        "recon_cockpit_synthetic/driver.py": "351c4555bae008a1be695c71b1d252b258600c234d0f2bbee8fb271a4137e357",
+        "tests/test_secure_synthetic_custody_archive.py": "6e6bfee589be28d41eecac212cf36a14a57fa65ad418c37cbad2eaae0030c5d2",
+        "tests/test_secure_synthetic_custody_runtime.py": "9306462fc39ca9134135e7c2e3de3083d2614bde5ecf8971de9797c47fb06389",
+        "docs/stage4-synthetic-custody-gates.json": "8c62d2f51b1ff961c94e0f51df0473e51f3200f73602903f5505288287fde08c",
+        "tests/test_secure_engagement_live_preservation.py": "6d3723ba6cce5063dc72f613f8016ed1c2fbe303430bede5e56d7ef3eb99d502"
+      }
+    },
+    "later_v04_offline_copy_matrix": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "tests/test_secure_synthetic_custody_contract.py",
+        "tests/test_secure_synthetic_public_copy_inspect.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "portable_node": "tests/test_secure_synthetic_custody_contract.py::test_s43_v04",
+      "boundary": "Linux offline G2 inert copies only. Exercise the nine replay mutations through Python and the separate CLI process. Seven ordinary CLI cases and two test-instrumented CLI races with fixed reasons. Hold and compare the private source directory and nine member descriptors across all observations.",
+      "remaining_proof": "No original custody, reader attribution or G4 proof. The instrumented test child cannot substitute for the required original reader evidence. Preserve the exact nine mutations, two original interfaces, bounded no-echo results, original before/after metadata and independent acceptance review.",
+      "previous_sha256": {
+        "tests/test_secure_synthetic_custody_contract.py": "f861f28051e6a417e66065ee667776d6d2f502e089297dac2547068a7289178e",
+        "tests/test_secure_synthetic_public_copy_inspect.py": "2cba55dc7dc2f82ff0f5e1bdf5b5fcfe655d400a2fadb0da5d601235fcf0b35f",
+        "docs/stage4-synthetic-custody-gates.json": "c3828490b927b6a9a3cba5147a0c6cb8c32b7f43b3f6f2ffdd88cfb117d42de8",
+        "tests/test_secure_engagement_live_preservation.py": "6e54849577233fa8f83e206a984ca42aff1e44f7bbcf6a9179d5f6d2aa6f2a0a"
+      }
+    },
+    "later_offline_copy_probe_cleanup": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/inspect.py",
+        "tests/test_secure_synthetic_public_copy_inspect.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "boundary": "S4-V04 offline copy reader cleanup only. Retain the member descriptor until the probe close succeeds. A reported close error refuses the copy and does not trigger a second attempt on the same descriptor.",
+      "remaining_proof": "No original inspection, custody or acceptance credit. All nine mutations, both readers, retained evidence and original review gates remain mandatory.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/inspect.py": "209db8b0bfec17169a6b192a7842c5d461998cfaa2f5874485d860d41d10ea7c",
+        "tests/test_secure_synthetic_public_copy_inspect.py": "83ad8524bd5e5eada8a4ad5421a82411e0e654b4823bd909bfd36a27421c987e",
+        "docs/stage4-synthetic-custody-gates.json": "b51a287877f600a848bb0d4ad82601bbaf841b8e4d231f5e305c2bd84f438134",
+        "tests/test_secure_engagement_live_preservation.py": "f9d9362f4a726fe8a2f029d4092d3aae6daeb0bd90a6143018a1bff7c17a4b3b"
+      }
+    },
+    "later_v02_reader_inventory_claims": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/inspect.py",
+        "tests/test_secure_synthetic_custody_contract.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "portable_node": "tests/test_secure_synthetic_custody_contract.py::test_s43_v02",
+      "boundary": "S4-G2 metadata consistency only. Match 89 distinct planned observations once against independent caller expectations and paired canonical claims. Count the manifest as one record. Compare the external manifest digest to SHA256 of the exact canonical public manifest bytes. Local arguments are not a trusted harness or a serialized format.",
+      "remaining_proof": "No original reader or inspection is performed. Selection, before/after custody, actual payloads and counts, reader provenance, retention of failures, outcome semantics and all S4-G4 evidence remain mandatory. Metadata cannot reconstruct discarded secret-bearing transcripts.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/inspect.py": "370566872ea9425d729cadbf53a47a5c31104da758ce43f10ceb2a4eed5285bc",
+        "tests/test_secure_synthetic_custody_contract.py": "efed1d0ac47bc88e63a9cbaf028b2c835d660d231a3de043f4e0f35f3e8a27aa",
+        "docs/stage4-synthetic-custody-gates.json": "4c6b38be2cf4886ec84d3a777135defa464a2eb1b4a60971234189caf7a90729",
+        "tests/test_secure_engagement_live_preservation.py": "1d376046bc554e65c5bb33d3065b9148caffe6273c4313a14e373b06f36b68eb"
+      }
     }
   },
   "stage4_acceptance": false,

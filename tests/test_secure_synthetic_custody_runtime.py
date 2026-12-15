@@ -96,6 +96,268 @@ def _selection(manifest, manifest_sha):
     }
 
 
+@pytest.mark.parametrize('boundary', ['driver', 'encoder'])
+@pytest.mark.parametrize('case', [
+    'key_hook', 'plain_oversize', 'text_subclass', 'variant_subclass', 'int_subclass',
+    'bool_deadline', 'large_deadline', 'nested', 'wrong_uuid', 'wrong_digest',
+])
+def test_manifest_rejects_before_serializing_or_minting(monkeypatch, boundary, case):
+    class Foreign(str):
+        __hash__ = str.__hash__
+
+        def __eq__(self, other):
+            pytest.fail('unexpected comparison')
+
+        def __lt__(self, other):
+            pytest.fail('unexpected ordering')
+
+    class Integer(int):
+        pass
+
+    class Nested(list):
+        def __iter__(self):
+            pytest.fail('unexpected iteration')
+
+    def unexpected(*args, **kwargs):
+        pytest.fail('unvalidated input reached serialization or ID allocation')
+
+    record = _manifest()
+    if boundary == 'driver':
+        for key in ('schema_version', 'source_instance_id', 'operation_id', 'selected_receipt_id'):
+            del record[key]
+    if case == 'key_hook':
+        record[Foreign('owner_id')] = record.pop('owner_id')
+    elif case == 'text_subclass':
+        record['case_id'] = Foreign(record['case_id'])
+    elif case == 'variant_subclass':
+        record['variant_id'] = Foreign(record['variant_id'])
+    elif case == 'int_subclass':
+        record['session_deadline_ns'] = Integer(1)
+    elif case == 'bool_deadline':
+        record['session_deadline_ns'] = True
+    elif case == 'large_deadline':
+        record['session_deadline_ns'] = 1 << 63
+    elif case == 'nested':
+        record['owner_id'] = Nested([{}])
+    elif case == 'wrong_uuid':
+        record['broker_instance_id'] = 'invalid'
+    elif case == 'wrong_digest':
+        record['runtime_lock_sha256'] = 'g' * 64
+    else:
+        assert case == 'plain_oversize'
+        record['variant_id'] = 'x' * 65536
+    with monkeypatch.context() as patch:
+        patch.setattr(codec, '_canonical', unexpected)
+        patch.setattr(driver.uuid, 'uuid4', unexpected)
+        if boundary == 'driver':
+            with pytest.raises(driver.DriverRefusal, match='^driver_refused$'):
+                driver._mint_k07_plan_candidate(record)
+        else:
+            with pytest.raises(linux.PeerRefusal, match='^peer_refused$'):
+                linux.encode_launch_manifest(record)
+
+
+def _legacy_child(base):
+    """Runs only under the isolated test interpreter, before any project import."""
+    import os
+    import runpy
+    import sys
+
+    _, package_root, variant, fixture, parent, case, bundle, operation = sys.argv
+    assert sys.flags.isolated and sys.flags.no_site and sys.flags.dont_write_bytecode
+    assert not any(key.startswith('recon_cockpit') for key in sys.modules)
+    trusted = (*sys.path, os.path.join(package_root, 'recon_cockpit_synthetic'))
+    sys.path.append(package_root)
+    ambient = 'RECON_S43_OWNED_ENV_CANDIDATE_V1'
+    assert os.environ.get(ambient) == (
+        os.path.abspath(fixture) if variant == 'ambient_credentials' else None)
+    denials = []
+    permitted_names = set()
+
+    def deny(category):
+        denials.append(category)
+        raise PermissionError(category)
+
+    def audit(event, args):
+        if event in ('open', 'os.listdir', 'os.scandir'):
+            if isinstance(args[0], int):
+                return
+            path = '.' if args[0] is None else os.fsdecode(args[0])
+            if event == 'open' and path in permitted_names:
+                return
+            if event == 'os.listdir' and path == package_root:
+                return
+            absolute = os.path.abspath(path)
+            if not any(absolute == root or absolute.startswith(root + os.sep) for root in trusted):
+                deny('read' if event == 'open' else 'discovery')
+        elif event in ('os.system', 'os.exec', 'os.posix_spawn', 'os.fork', 'subprocess.Popen'):
+            deny('command')
+        elif event.startswith('socket.'):
+            deny('network')
+        elif event in ('os.chdir', 'os.remove', 'os.rename', 'os.mkdir', 'os.link', 'os.symlink'):
+            deny('mutation')
+        elif event == 'import' and args[0].split('.')[0] == 'recon_cockpit':
+            deny('legacy_import')
+
+    sys.addaudithook(audit)
+    environ_type = type(os.environ)
+    get = environ_type.__getitem__
+
+    def read_variable(self, key):
+        if key in (ambient, ambient.encode()):
+            deny('ambient')
+        return get(self, key)
+
+    def enumerate_variables(self):
+        deny('enumeration')
+
+    def protect_metadata(query):
+        def checked(path, *args, **kwargs):
+            if not isinstance(path, int) and os.path.basename(os.fsdecode(path)) == fixture:
+                deny('metadata')
+            return query(path, *args, **kwargs)
+        return checked
+
+    environ_type.__getitem__ = read_variable
+    environ_type.__iter__ = enumerate_variables
+    os.stat = protect_metadata(os.stat)
+    os.lstat = protect_metadata(os.lstat)
+    os.access = protect_metadata(os.access)
+    os.readlink = protect_metadata(os.readlink)
+    # Deliberate control events never run a command, import legacy code or
+    # connect a socket. A caught denial during the actual run still fails it.
+    for category, check in (
+            ('read', lambda: open(fixture, 'rb')),
+            ('read', lambda: os.open(os.path.abspath(fixture), os.O_RDONLY)),
+            ('discovery', lambda: os.listdir('.')),
+            ('discovery', lambda: os.scandir()),
+            ('metadata', lambda: os.stat(fixture)),
+            ('metadata', lambda: os.lstat(fixture)),
+            ('metadata', lambda: os.access(fixture, os.R_OK)),
+            ('metadata', lambda: os.readlink(fixture)),
+            ('enumeration', lambda: list(os.environ)),
+            ('ambient', lambda: os.getenv(ambient)),
+            ('ambient', lambda: os.getenvb(ambient.encode())),
+            ('legacy_import', lambda: sys.audit('import', 'recon_cockpit')),
+            ('command', lambda: sys.audit('os.system', b'')),
+            ('network', lambda: sys.audit('socket.__new__')),
+            ('mutation', lambda: sys.audit('os.remove', fixture))):
+        try:
+            check()
+        except PermissionError:
+            assert denials == [category]
+            denials.clear()
+        else:
+            raise AssertionError('missing access control')
+
+    from recon_cockpit_synthetic import contract, driver, linux, protocol, source
+    env_case = variant == 'ambient_credentials'
+    base['variant_id'] = 'environment_name' if env_case else 'legacy_case_path'
+    # Some Python builds open the random device for uuid4(). Keep all
+    # reads guarded here and test the unmodified generator separately.
+    original = driver.uuid
+    ids = tuple(original.UUID(int=n, version=4) for n in range(101, 106))
+
+    class FixtureIDs:
+        draws = 0
+
+        def uuid4(self):
+            self.draws += 1
+            return ids[self.draws - 1]
+
+    supplied = FixtureIDs()
+    driver.uuid = supplied
+    try:
+        try:
+            driver._mint_k07_plan_candidate(dict(base, legacy_case=fixture))
+        except driver.DriverRefusal as error:
+            assert error.args == ('driver_refused',)
+        else:
+            raise AssertionError('unexpected acceptance')
+        assert supplied.draws == 0
+        frame, digest, selection = driver._mint_k07_plan_candidate(base)
+        assert supplied.draws == len(ids)
+    finally:
+        driver.uuid = original
+
+    verified = linux.verify_launch_manifest(frame, digest)
+    fields = ('source_instance_id', 'operation_id', 'selected_receipt_id',
+              'archive_id', 'cutoff_reference_id')
+    assert tuple(selection[k] for k in fields) == tuple(map(str, ids))
+    assert all(verified[k] == selection[k] for k in fields[:3])
+    assert verified['operation_id'] == selection['operation_id']
+    assert verified['variant_id'] == base['variant_id']
+    pair = dict(schema_version='s43-source-input-v1',
+                input_type='environment_name_text' if env_case else 'legacy_path_text',
+                value=ambient if env_case else '/__recon_s43_owned__/legacy_case')
+    assert source.classify_k07_source_input(pair) == (base['variant_id'], 'refused')
+    for call, rejection, message in (
+            (lambda: source.classify_k07_source_input(dict(pair, value=fixture)),
+             protocol.ProtocolRefusal, 'protocol_refused'),
+            (lambda: driver._mint_k07_plan_candidate(dict(base, legacy_case=fixture)),
+             driver.DriverRefusal, 'driver_refused'),
+            (lambda: linux.encode_launch_manifest(dict(verified, source_input=fixture)),
+             linux.PeerRefusal, 'peer_refused'),
+            (lambda: driver.mint_k07_plan(base), driver.DriverRefusal, 'driver_refused'),
+            (lambda: linux.K07SourceBarrier(), linux.PeerRefusal, 'peer_refused')):
+        try:
+            call()
+        except rejection as error:
+            assert error.args == (message,)
+        else:
+            raise AssertionError('unexpected acceptance')
+
+    permitted_names.update(('source', 'manifest.json', *contract.PUBLIC_MANIFEST_NAMES))
+    sys.argv = ['inspect', 'public-copy', parent, 'source', case, bundle, operation]
+    try:
+        runpy.run_module('recon_cockpit_synthetic.inspect', run_name='__main__')
+    except SystemExit as result:
+        assert result.code == 0
+    else:
+        raise AssertionError('inspector did not exit')
+    assert not denials and not any(key.split('.')[0] == 'recon_cockpit' for key in sys.modules)
+    print('checks_complete')
+
+
+def check_legacy_separation(root, variant, case, bundle, operation):
+    """Owned fixtures only. Python tripwires do not prove kernel isolation."""
+    import inspect
+
+    home = root / 'private-home'
+    home.mkdir(mode=0o700)
+    name, content = {
+        'legacy_json': ('case.json', b'{"legacy":"P02_OWNED_JSON","command":"inert"}'),
+        'legacy_markdown': ('case.md', b'# P02_OWNED_MARKDOWN\n'),
+        'ambient_credentials': ('ambient.txt', b'P02_OWNED_AMBIENT\n'),
+    }[variant]
+    fixture = home / name
+    fixture.write_bytes(content)
+    fixture.chmod(0o600)
+    before = fixture.stat()
+    env = {'HOME': str(home), 'XDG_CONFIG_HOME': str(home)}
+    if variant == 'ambient_credentials':
+        env['RECON_S43_OWNED_ENV_CANDIDATE_V1'] = str(fixture)
+    base = _manifest()
+    for key in ('schema_version', 'source_instance_id', 'operation_id', 'selected_receipt_id'):
+        del base[key]
+    script = inspect.getsource(_legacy_child) + f'\n_legacy_child({base!r})\n'
+    package_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    parent = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        child = subprocess.run(
+            [sys.executable, '-I', '-S', '-B', '-', package_root, variant, name, str(parent),
+             case, bundle, operation], input=script.encode('ascii'), pass_fds=(parent,),
+            env=env, cwd=home, capture_output=True, timeout=5, check=False)
+    finally:
+        os.close(parent)
+    after = fixture.stat()
+    if (child.returncode or child.stderr or child.stdout != b'structural_consistency\nchecks_complete\n'
+            or list(home.iterdir()) != [fixture] or fixture.read_bytes() != content
+            or (before.st_ino, before.st_mode, before.st_ctime_ns) !=
+               (after.st_ino, after.st_mode, after.st_ctime_ns)):
+        pytest.fail('legacy separation check failed for ' + variant, pytrace=False)
+
+
 def test_launch_manifest_requires_exact_known_preimage():
     record = _manifest()
     frame = linux.encode_launch_manifest(record)
@@ -486,6 +748,82 @@ def _exercise_direct_child_owner(fail_ack=False, wrong_parent=False):
             _, status = os.waitpid(child, 0)
             assert status == 0
     return 0
+
+
+def _exercise_append_close():
+    """Real FD budget, one inert file and no ingress or transport."""
+    real_open, real_close, real_sync = os.open, os.close, os.fsync
+    for fail in (False, True):
+        with tempfile.TemporaryDirectory() as directory:
+            owner = real_open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            appended = reused = None
+            synced = False
+            opened = []
+
+            def track_open(name, flags, *args, **kwargs):
+                nonlocal appended
+                assert reused is None, 'readback after failed append close'
+                assert name == 'physical.jsonl' and kwargs['dir_fd'] == owner
+                fd = real_open(name, flags, *args, **kwargs)
+                if flags & os.O_APPEND:
+                    assert appended is None
+                    appended = fd
+                    opened.append('append')
+                elif not flags & os.O_PATH:
+                    opened.append('read')
+                return fd
+
+            def sync(fd):
+                nonlocal synced
+                assert fd == appended
+                real_sync(fd)
+                synced = True
+
+            def close(fd):
+                nonlocal reused
+                assert fd != owner and fd != reused
+                real_close(fd)
+                if fail and fd == appended:
+                    assert synced
+                    reused = os.dup(owner)
+                    assert reused == fd
+                    raise OSError('synthetic append close fault')
+
+            try:
+                filename = os.path.join(directory, 'physical.jsonl')
+                with open(filename, 'xb') as stream:
+                    os.fchmod(stream.fileno(), 0o600)
+                    stream.write(b'prefix\n')
+                with pytest.MonkeyPatch.context() as patch:
+                    patch.setattr(os, 'open', track_open)
+                    patch.setattr(os, 'fsync', sync)
+                    patch.setattr(os, 'close', close)
+                    if fail:
+                        with pytest.raises(driver.DriverRefusal) as caught:
+                            driver._append_original(owner, b'inert', b'prefix\n')
+                        assert caught.value.args == ('driver_refused',)
+                        assert caught.value.__suppress_context__
+                    else:
+                        driver._append_original(owner, b'inert', b'prefix\n')
+                assert synced and opened == (['read', 'append'] if fail else ['read', 'append', 'read'])
+                assert os.path.samestat(os.fstat(owner), os.stat(directory))
+                if fail:
+                    assert reused is not None and os.path.samestat(os.fstat(reused), os.fstat(owner))
+                with open(filename, 'rb') as stream:
+                    assert stream.read() == b'prefix\ninert\n'
+            finally:
+                if reused is not None:
+                    real_close(reused)
+                real_close(owner)
+
+
+@_linux_only_portable
+def test_private_append_close_failure_stops_before_readback():
+    result = subprocess.run([
+        sys.executable, '-B', '-c',
+        "import runpy; runpy.run_path('tests/test_secure_synthetic_custody_runtime.py')['_exercise_append_close']()",
+    ], check=False, capture_output=True, timeout=6)
+    assert result.returncode == 0 and result.stdout == result.stderr == b''
 
 
 @_linux_only_portable
