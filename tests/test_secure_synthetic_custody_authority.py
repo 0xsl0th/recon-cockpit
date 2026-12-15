@@ -2842,6 +2842,38 @@ def test_schema_mutation_and_corruption_fail_closed(tmp_path, mutation):
     _invalid_existing_store(directory)
 
 
+@pytest.mark.parametrize('populated', [False, True], ids=['empty', 'populated'])
+@pytest.mark.parametrize('tail', ['none', 'zero_page', 'duplicate_page'])
+def test_cold_inspection_requires_exact_page_span(tmp_path, populated, tail):
+    if populated:
+        directory, _ = _populated(tmp_path)
+        inspect = authority.inspect_populated_store
+        expected = 'offline_consistent'
+    else:
+        directory = _created(tmp_path)
+        inspect = authority.verify_empty_store
+        expected = 'uninitialized'
+    database = directory / authority.DATABASE_NAME
+    original = database.read_bytes()
+    page_size = authority.PAGE_SIZE
+    if tail != 'none':
+        extra = bytes(page_size) if tail == 'zero_page' else original[:page_size]
+        with database.open('ab') as stream:
+            assert stream.write(extra) == page_size
+    before = database.stat()
+    contents = database.read_bytes()
+    assert len(contents) % page_size == 0 and len(contents) < authority.DATABASE_MAX_BYTES
+    if tail == 'none':
+        assert inspect(directory) == expected
+    else:
+        _refused(lambda: inspect(directory))
+    after = database.stat()
+    assert os.path.samestat(before, after)
+    assert before.st_mtime_ns == after.st_mtime_ns
+    assert database.read_bytes() == contents
+    assert set(os.listdir(directory)) == {authority.DATABASE_NAME}
+
+
 def test_persistent_page_size_mismatch_is_unavailable(tmp_path):
     directory = _created(tmp_path)
     database = directory / authority.DATABASE_NAME
@@ -2897,6 +2929,76 @@ def test_cold_inspection_refuses_empty_or_sidecar_store(tmp_path):
     _refused(lambda: authority.inspect_populated_store(directory))
     (directory / 'authority.sqlite3-journal').write_bytes(b'orphan')
     _refused(lambda: authority.inspect_populated_store(directory))
+
+
+def test_cold_readers_leave_hot_journal_for_sqlite(tmp_path, monkeypatch):
+    directory = _created(tmp_path)
+    database = directory / authority.DATABASE_NAME
+    journal = directory / (database.name + '-journal')
+    pristine = database.read_bytes()
+    uri = database.as_uri() + '?mode=rw'
+    # Only this isolated fixture writer exits without closing. A small cache
+    # forces dirty pages onto disk before COMMIT, even on a roomy filesystem.
+    child = """
+import os, sqlite3, sys
+db = sqlite3.connect(sys.argv[1], uri=True, timeout=0, isolation_level=None)
+sql = db.execute
+assert sql('PRAGMA page_size').fetchone() == (4096,)
+assert sql('PRAGMA journal_mode').fetchone() == ('delete',)
+assert sql('PRAGMA max_page_count=8192').fetchone() == (8192,)
+sql('PRAGMA synchronous=EXTRA')
+assert sql('PRAGMA synchronous').fetchone() == (3,)
+sql('PRAGMA foreign_keys=ON')
+sql('PRAGMA recursive_triggers=ON')
+sql('PRAGMA mmap_size=0')
+sql('PRAGMA temp_store=MEMORY')
+sql('PRAGMA cache_size=8')
+sql('PRAGMA cache_spill=ON')
+sql('BEGIN IMMEDIATE')
+sql('CREATE TABLE scratch(payload BLOB)')
+sql('INSERT INTO scratch VALUES (zeroblob(262144))')
+assert db.in_transaction
+os._exit(73)
+"""
+    result = subprocess.run([sys.executable, '-ISB', '-c', child, uri],
+                            stdin=subprocess.DEVNULL, capture_output=True, timeout=10)
+    assert result.returncode == 73, result.stderr
+
+    def snapshot():
+        assert set(directory.iterdir()) == {database, journal}
+        files = {}
+        for path, limit in ((database, authority.DATABASE_MAX_BYTES),
+                            (journal, authority.JOURNAL_MAX_BYTES)):
+            info = path.lstat()
+            assert info.st_mode == 0o100600 and info.st_nlink == 1
+            assert 0 < info.st_size <= limit
+            files[path] = (info.st_dev, info.st_ino, info.st_mtime_ns, path.read_bytes())
+        return files
+
+    interrupted = snapshot()
+    assert interrupted[database][-1] != pristine
+    data = interrupted[journal][-1]
+    assert len(data) > 512 and data[:8] == bytes.fromhex('d9d505f920a163d7')
+    assert int.from_bytes(data[8:12], 'big') > 0
+    assert int.from_bytes(data[16:20], 'big') * authority.PAGE_SIZE == len(pristine)
+    assert int.from_bytes(data[24:28], 'big') == authority.PAGE_SIZE
+
+    with monkeypatch.context() as patch:
+        patch.setattr(sqlite3, 'connect', lambda *a, **kw: pytest.fail('cold reader opened SQLite'))
+        for inspect in (authority.verify_empty_store, authority.inspect_populated_store):
+            _refused(lambda: inspect(directory))
+            assert snapshot() == interrupted
+
+    # Only SQLite may resolve this single-database fixture's journal.
+    db = sqlite3.connect(uri, uri=True, timeout=0, isolation_level=None)
+    try:
+        assert db.execute('PRAGMA integrity_check').fetchall() == [('ok',)]
+        assert db.execute('PRAGMA foreign_key_check').fetchall() == []
+    finally:
+        db.close()
+    assert set(directory.iterdir()) == {database}
+    assert database.read_bytes() == pristine
+    assert authority.verify_empty_store(directory) == 'uninitialized'
 
 
 def test_cold_inspection_retains_prior_usage_when_new_roe_lowers_ceiling(tmp_path):
@@ -3252,79 +3354,100 @@ def _assert_prepared_candidate(db, ids):
     return json.loads(lease['canonical_record']), db.execute(allowance).fetchall()
 
 
-def _contend_for_last_action(directory, binding, winner, loser):
-    """Control SQLite serialization order. Neither test thread invokes a live method."""
+def _contend_for_last_action(directory, binding, candidates, first_index):
+    """Schedule two identical fixture transactions at the actual SQLite BEGIN."""
     barrier = threading.Barrier(2, timeout=10)
     confirmed = threading.Event()
-    outcome = []
-    primary = authority._ManagementStore(directory, binding)
-    db = primary._connection
+    outcomes = {}
+    errors = []
+    trace = []
 
-    def check_loser():
+    def contend(index):
+        ids = candidates[index]
+        store = authority._ManagementStore(directory, binding)
+        db = store._connection
+
+        class Instrumented:
+            @property
+            def in_transaction(self):
+                return db.in_transaction
+
+            def execute(self, sql, params=()):
+                if sql == 'BEGIN IMMEDIATE;':
+                    assert not db.in_transaction
+                    trace.append((index, 'waiting'))
+                    barrier.wait()
+                    if index != first_index:
+                        assert confirmed.wait(10) and first_index in outcomes
+                cursor = db.execute(sql, params)
+                if sql in ('BEGIN IMMEDIATE;', 'BEGIN;', 'COMMIT;', 'ROLLBACK;'):
+                    trace.append((index, sql))
+                return cursor
+
+        def write_fixture():
+            assert db.in_transaction
+            # Owner and prepared-state queries must still succeed in the
+            # losing transaction. Only the final budget query may deny it.
+            lease, fits = _assert_prepared_candidate(db, ids)
+            trace.append((index, 'budget', len(fits)))
+            if not fits:
+                raise authority._ManagementRefused()
+            assert fits == [(1,)]
+            assert not db.execute(
+                "SELECT 1 FROM leases WHERE state IN ('reserved','released')").fetchall()
+            sequence, head = db.execute(
+                'SELECT last_event_sequence,last_event_sha256 FROM store_state').fetchone()
+            assert sequence == 3
+            event, change = _reservation_fixture(ids, lease, sequence, head, 0, None)
+            _fixture_changes(db, (event,), change)
+            return {'last_event_sequence': 4, 'last_event_sha256': event['event_sha256']}, event
+
         try:
-            secondary = authority._ManagementStore(directory, binding)
+            assert store.state == 'ready' and db.total_changes == 0
+            assert _assert_prepared_candidate(db, ids)[1] == [(1,)]
+            store._connection = Instrumented()
             try:
-                other = secondary._connection
-                assert other is not db and _assert_prepared_candidate(other, loser)[1] == [(1,)]
-                attempts = []
-
-                def exhausted():
-                    assert other.in_transaction
-                    # Both non-budget predicates still pass despite the occupied slot.
-                    attempts.append(_assert_prepared_candidate(other, loser)[1])
-                    if not attempts[-1]:
-                        raise authority._ManagementRefused()
-                    pytest.fail('second action still fits the one-action budget')
-
-                barrier.wait()
-                assert confirmed.wait(10)
-                with pytest.raises(authority._ManagementRefused):
-                    secondary._transaction('ready', exhausted)
-                assert attempts == [[]]
-                assert secondary.state == 'ready' and other.total_changes == 0
-                assert not other.in_transaction
-                outcome.append(_generation_snapshot(other))
-            finally:
-                secondary.close()
-        except BaseException as error:
-            barrier.abort()
-            outcome.append(error)
-
-    def write_fixture():
-        assert db.in_transaction
-        lease, fits = _assert_prepared_candidate(db, winner)
-        assert fits == [(1,)]
-        assert not db.execute(
-            "SELECT 1 FROM leases WHERE state IN ('reserved','released')").fetchall()
-        sequence, head = db.execute(
-            'SELECT last_event_sequence,last_event_sha256 FROM store_state').fetchone()
-        assert sequence == 3
-        event, change = _reservation_fixture(winner, lease, sequence, head, 0, None)
-        _fixture_changes(db, (event,), change)
-        return {'last_event_sequence': 4, 'last_event_sha256': event['event_sha256']}, event
-
-    try:
-        assert _assert_prepared_candidate(db, winner)[1] == [(1,)]
-        contender = threading.Thread(target=check_loser)
-        contender.start()
-        try:
-            barrier.wait()
-            event = primary._transaction('ready', write_fixture)
-            assert primary.state == 'ready' and not db.in_transaction
-            committed = _generation_snapshot(db)
-            confirmed.set()
+                event = store._transaction('ready', write_fixture)
+            except authority._ManagementRefused:
+                assert db.total_changes == 0
+                event = None
+            assert store.state == 'ready' and not db.in_transaction
+            outcomes[index] = (event, _generation_snapshot(db), db, threading.get_ident())
+            if index == first_index:
+                trace.append((index, 'confirmed'))
+                confirmed.set()
         finally:
-            if not confirmed.is_set():
-                barrier.abort()
-            contender.join(timeout=12)
-            assert not contender.is_alive()
-        if outcome and isinstance(outcome[0], BaseException):
-            raise outcome[0]
-        assert outcome == [committed] and _generation_snapshot(db) == committed
-        assert len(committed['reservations']) == 1
-        return event, committed['reservations']
+            store._connection = db
+            store.close()
+
+    def secondary():
+        try:
+            contend(1)
+        except BaseException as error:
+            errors.append(error)
+            barrier.abort()
+            confirmed.set()
+
+    worker = threading.Thread(target=secondary)
+    worker.start()
+    try:
+        contend(0)
+    except BaseException:
+        barrier.abort()
+        confirmed.set()
+        raise
     finally:
-        primary.close()
+        worker.join(timeout=12)
+        assert not worker.is_alive()
+    if errors:
+        raise errors[0]
+    event, committed, first_db, first_thread = outcomes[first_index]
+    denied, unchanged, other_db, other_thread = outcomes[1 - first_index]
+    assert first_db is not other_db and first_thread != other_thread
+    assert event is not None and denied is None
+    assert unchanged == committed and len(committed['reservations']) == 1
+    assert sorted(trace[:2]) == [(0, 'waiting'), (1, 'waiting')]
+    return event, committed, trace[2:]
 
 
 def _check_retained_allowance(database, winner, loser, fresh, reserved, original, final):
@@ -3381,12 +3504,13 @@ def _check_retained_allowance(database, winner, loser, fresh, reserved, original
         next_reservation_fits=bool(fits))
     plan = ('allowance_observed', fresh['owner_id'], fresh['session_id'], writer,
             winner['engagement_id'], winner['store_id'], winner['clock_epoch_id'], record)
-    assert codec.decode_public_transactions_jsonl(
-        _lookup_bytes(observation) + b'\n', (plan,)) == [observation]
+    decoded, = codec.decode_public_transactions_jsonl(
+        _lookup_bytes(observation) + b'\n', (plan,))
+    assert decoded == observation
+    return decoded
 
 
-@pytest.mark.parametrize('winner_index', [0, 1])
-def test_offline_last_action_retained_after_fixture_recovery(tmp_path, monkeypatch, winner_index):
+def check_last_action(tmp_path, monkeypatch, winner_index):
     """Synthetic storage history only. No release, actual owner change or acceptance claim."""
     inventory = json.loads((Path(__file__).resolve().parents[1]
                             / 'docs/stage4-synthetic-custody-gates.json').read_text())
@@ -3407,10 +3531,12 @@ def test_offline_last_action_retained_after_fixture_recovery(tmp_path, monkeypat
     finally:
         db.close()
     winner, loser = ((first, second), (second, first))[winner_index]
-    reserved, original = _contend_for_last_action(
-        directory, _management_binding(monkeypatch, first), winner, loser)
+    reserved, committed, trace = _contend_for_last_action(
+        directory, _management_binding(monkeypatch, first), (first, second), winner_index)
+    assert authority.inspect_populated_store(directory) == 'offline_consistent'
     db = sqlite3.connect(database, isolation_level=None)
     try:
+        assert _generation_snapshot(db) == committed
         db.execute('PRAGMA foreign_keys=ON;')
         _stored_lease_step(db, winner, 'lease_closed', 'unreleased')
         fresh, _ = _append_recovery(db, loser)
@@ -3418,7 +3544,16 @@ def test_offline_last_action_retained_after_fixture_recovery(tmp_path, monkeypat
         final = _stored_lease_step(db, fresh, 'lease_closed', 'unadmitted', reconcile=True)
     finally:
         db.close()
-    _check_retained_allowance(database, winner, loser, fresh, reserved, original, final)
+    observed = _check_retained_allowance(
+        database, winner, loser, fresh, reserved, committed['reservations'], final)
+    return trace, observed
+
+
+@pytest.mark.parametrize('winner_index', [0, 1])
+def test_offline_last_action_retained_after_fixture_recovery(tmp_path, monkeypatch, winner_index):
+    _, observed = check_last_action(tmp_path, monkeypatch, winner_index)
+    assert observed['reservation_count'] == 1
+    assert observed['next_reservation_fits'] is False
 
 
 def _stored_handoff(connection, first, second, close_kind, overlap):

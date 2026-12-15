@@ -551,6 +551,29 @@ def _lease_reject(record, code):
     return _reject(lambda: codec.decode_public_lease(_wire(record), SUBJECT, OTHER, LEASE_ID), code)
 
 
+def test_public_operation_profile_matches_inventory(pytestconfig):
+    inventory = pytestconfig.rootpath / 'docs/stage4-synthetic-custody-gates.json'
+    operation = json.loads(inventory.read_bytes())['operation']
+    digest = hashlib.sha256(_wire(operation)).hexdigest()
+    roe, lease = _roe(), _lease()
+    assert digest == roe['operation_profile_sha256'] == lease['operation_profile_sha256']
+    _roe_roundtrip(roe)
+    _lease_accept(lease)
+
+    # Only the digest reaches these codecs. Actual endpoint checks require the runtime.
+    for field, value in (
+        ('numeric_address', '127.0.0.2'),
+        ('port', 9444),
+        ('host', 'other.owned.invalid:9443'),
+        ('sni', 'other.owned.invalid'),
+    ):
+        assert operation[field] != value
+        changed = hashlib.sha256(_wire({**operation, field: value})).hexdigest()
+        assert changed != digest
+        _roe_reject(dict(roe, operation_profile_sha256=changed), 'invalid_value')
+        _lease_reject(dict(lease, operation_profile_sha256=changed), 'invalid_value')
+
+
 def test_public_lease_canonical_examples():
     for state, kind, released in LEASE_STATES:
         for cancel in (False, True):
@@ -10636,13 +10659,14 @@ def test_s43_a07():
 
 
 def _v02_example(mapping, index, *, status='failed', python_pin='d' * 64, cli_pin='e' * 64,
-                 with_progress=False):
+                 with_progress=False, runtime_lock='c' * 64):
     """In-memory public metadata only. No original reader runs or transcript."""
     case = f'00000000-0000-4000-8000-{index:012x}'
     bundle = f'11111111-1111-4111-8111-{index:012x}'
-    context = _wire(dict(_ccx_record(mapping, status=status), case_id=case, bundle_id=bundle))
+    context = _wire(dict(_ccx_record(mapping, status=status), case_id=case, bundle_id=bundle,
+                         runtime_lock_sha256=runtime_lock))
     result = _wire(_record(('interrupted_unknown', None, None, None)))
-    progress = _wire(dict(_progress(), runtime_lock_sha256='c' * 64)) + b'\n' if with_progress else b''
+    progress = _wire(dict(_progress(), runtime_lock_sha256=runtime_lock)) + b'\n' if with_progress else b''
     count = 4 if with_progress else 3
     manifest = _pm_record()
     manifest['bundle_id'] = bundle
@@ -10878,6 +10902,57 @@ def test_v02_inventory_digest_domains(change):
 
 
 
+def test_v02_inventory_progress_lock():
+    rows = _v02_inventory()
+    first, last = rows[0][0][0], rows[-1][0][0]
+    rows[-1] = _v02_example(last, len(rows), runtime_lock='f' * 64)
+    _v02_compare(rows, True)  # Empty progress and identical results across locks.
+    rows[0] = _v02_example(first, 1, with_progress=True)
+    rows[-1] = _v02_example(last, len(rows), with_progress=True, runtime_lock='f' * 64)
+    _v02_compare(rows, True)  # Distinct nonempty progress under different locks.
+    shared = _wire(dict(_progress(), runtime_lock_sha256='c' * 64)) + b'\n'
+    rows[-1] = _v02_member(rows[-1], 'progress.jsonl', shared)
+    _v02_compare(rows, False)  # Same bytes would have to carry two different locks.
+    rows[-1] = _v02_example(last, len(rows), with_progress=True)
+    _v02_compare(rows, True)
+
+
+@pytest.mark.parametrize('parent,physical,transactions', [
+    ('S43-AUTH01', 1072, 51), ('S43-AUTH02', 1070, 50),
+    ('S43-AUTH03', 1070, 50), ('S43-AUTH04', 1070, 50),
+])
+@pytest.mark.parametrize('member,width', [
+    ('physical.jsonl', 2049), ('transactions.jsonl', 2049), ('progress.jsonl', 1025),
+])
+@pytest.mark.parametrize('boundary', ['count', 'single_bytes', 'full_bytes'])
+def test_v02_inventory_profile_limits(parent, physical, transactions, member, width, boundary):
+    # Only metadata is compared. Exact aggregate limits cannot validate unseen lines.
+    limit = {'physical.jsonl': physical, 'transactions.jsonl': transactions, 'progress.jsonl': 48}[member]
+    count = 1 if boundary == 'single_bytes' else limit
+    rows = _v02_inventory()
+    index, = (i for i, row in enumerate(rows) if row[0][0][0] == parent)
+    status = 'interrupted_unknown' if boundary == 'single_bytes' else 'failed'
+    original = _v02_example(rows[index][0][0], index + 1, status=status)
+    data = member.encode('ascii')  # Unique digest input, never a record or reader output.
+    rows[index] = _v02_member(original, member, data, records=count, size=count * width)
+    _v02_compare(rows, True)
+    rows[index] = _v02_member(original, member, data, records=count + int(boundary == 'count'),
+                              size=count * width + int(boundary != 'count'))
+    _v02_compare(rows, False)
+
+
+@pytest.mark.parametrize('member,count,size', [
+    ('physical.jsonl', 1075, 1075 * 2049 + 1),
+    ('transactions.jsonl', 64, 131072),
+    ('progress.jsonl', 48, 48 * 1025 + 1),
+])
+def test_v02_inventory_ordinary_limits(member, count, size):
+    rows = _v02_inventory()
+    index, = (i for i, row in enumerate(rows) if row[0][0][0] == 'S43-AUTH05')
+    rows[index] = _v02_member(rows[index], member, member.encode('ascii'), records=count, size=size)
+    _v02_compare(rows, True)
+
+
 def _v02_binding_lines():
     for kind in PUBB_KINDS:
         for n in range(len(PUBB_IDS) + 1):
@@ -10963,6 +11038,7 @@ def test_s43_p02(tmp_path):
 
 @_linux_only_portable
 @pytest.mark.parametrize('variant', [
+    'distinct_actions_final_allowance',
     'concurrent_generation_writers', 'broker_restart_after_completion_before_ack',
     'broker_restart_after_reservation', 'broker_restart_after_release',
     'reservation_commit_failure', 'release_commit_failure', 'completion_commit_failure',
@@ -10971,6 +11047,21 @@ def test_s43_p02(tmp_path):
 def test_s43_authority(tmp_path, monkeypatch, variant):
     """Offline G2. No live owner, runtime or physical evidence."""
     import test_secure_synthetic_custody_authority as store
+
+    if variant == 'distinct_actions_final_allowance':
+        for first, second in ((0, 1), (1, 0)):
+            root = tmp_path / str(first)
+            root.mkdir(mode=0o700)
+            with monkeypatch.context() as patch:
+                trace, observed = store.check_last_action(root, patch, first)
+            assert trace == [
+                (first, 'BEGIN IMMEDIATE;'), (first, 'budget', 1), (first, 'COMMIT;'),
+                (first, 'BEGIN;'), (first, 'ROLLBACK;'), (first, 'confirmed'),
+                (second, 'BEGIN IMMEDIATE;'), (second, 'budget', 0), (second, 'ROLLBACK;'),
+            ]
+            assert observed['reservation_count'] == observed['budgets']['actions'] == 1
+            assert observed['next_reservation_fits'] is False
+        return
 
     faults = {
         'reservation_commit_failure': ('allowance_reserved', 1021, (1019,)),

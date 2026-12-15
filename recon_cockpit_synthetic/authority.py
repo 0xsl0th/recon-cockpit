@@ -544,7 +544,7 @@ def _expected_schema():
         reference.close()
 
 
-def _verify_base(connection):
+def _verify_base(connection, *, cold_fd=None):
     if tuple(connection.execute(_SCHEMA_QUERY)) != _expected_schema():
         _refuse()
     if connection.execute('PRAGMA integrity_check;').fetchall() != [('ok',)]:
@@ -554,10 +554,14 @@ def _verify_base(connection):
     page_count = connection.execute('PRAGMA page_count;').fetchone()
     if page_count is None or not 0 < page_count[0] <= PAGE_LIMIT:
         _refuse()
+    # SQLite can use the header page count despite additional whole pages.
+    # Compare logical lengths only on a quiescent, pinned read-only store.
+    if cold_fd is not None and os.fstat(cold_fd).st_size != page_count[0] * PAGE_SIZE:
+        _refuse()
 
 
-def _verify(connection):
-    _verify_base(connection)
+def _verify(connection, *, cold_fd=None):
+    _verify_base(connection, cold_fd=cold_fd)
     for table in _TABLES:
         if connection.execute(f'SELECT 1 FROM {table} LIMIT 1;').fetchone() is not None:
             _refuse()
@@ -978,8 +982,8 @@ def _verify_reservations(rows, events, leases, by_id, revisions):
     _require(admitted == len(rows))
 
 
-def _verify_populated_rows(connection, *, binding=None):
-    _verify_base(connection)
+def _verify_populated_rows(connection, *, binding=None, cold_fd=None):
+    _verify_base(connection, cold_fd=cold_fd)
     rows = {table: _bounded_rows(connection, table) for table in _TABLES}
     _require(len(rows['store_state']) == 1)
     state = rows['store_state'][0]
@@ -1002,10 +1006,10 @@ def _verify_populated_rows(connection, *, binding=None):
     return state
 
 
-def _verify_populated(connection, *, binding=None):
+def _verify_populated(connection, *, binding=None, cold_fd=None):
     connection.execute('BEGIN;')
     try:
-        return _verify_populated_rows(connection, binding=binding)
+        return _verify_populated_rows(connection, binding=binding, cold_fd=cold_fd)
     finally:
         connection.execute('ROLLBACK;')
 
@@ -1035,10 +1039,11 @@ def _run(directory, *, create, populated=False):
                         connection.execute('ROLLBACK;')
                         raise
                     os.fsync(directory_fd)
+                cold_fd = None if create else file_fd
                 if populated:
-                    _verify_populated(connection)
+                    _verify_populated(connection, cold_fd=cold_fd)
                 else:
-                    _verify(connection)
+                    _verify(connection, cold_fd=cold_fd)
             finally:
                 connection.close()
             _audit_writer_files(directory, directory_fd, file_fd, mutating=False)
