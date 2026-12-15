@@ -12406,6 +12406,27 @@
         "docs/stage4-synthetic-custody-gates.json": "4b0dc2cbdb4eecb47151aeaa793ba467df4efa69aed2ccea4114d5df22ac5864",
         "tests/test_secure_engagement_live_preservation.py": "29730814184c8ed4e412193bacb5285570df08b1c60f17e9e5e38f827ec6b99a"
       }
+    },
+    "later_offline_final_allowance_contention": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "tests/test_secure_synthetic_custody_authority.py",
+        "tests/test_secure_synthetic_custody_contract.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "portable_node": "tests/test_secure_synthetic_custody_contract.py::test_s43_authority[distinct_actions_final_allowance]",
+      "boundary": "S43-AUTH01 portable accounting only. Two thread-owned SQLite connections reach the same test transaction before BEGIN. Check both orders, one charge, budget refusal with zero writes, rollback and retained usage on a fresh read-only projection of the synthetic history.",
+      "remaining_proof": "No live reserve method, authority grant, original caller observation, request, owner transition, restricted invocation or reader provenance. All operational and original G3 and G4 obligations remain required.",
+      "previous_sha256": {
+        "tests/test_secure_synthetic_custody_authority.py": "5ffbee2dcd3b299dc446064acb8e4ef2f3436181bd3f4e6bddf90bb677db9f94",
+        "tests/test_secure_synthetic_custody_contract.py": "e349f839bd1fc61adc01be4b02e06d04be8591f4bcd557b9e6f94ea6a29b0878",
+        "docs/stage4-synthetic-custody-gates.json": "4ace01424c8e3d242457450b3a3d6fde1b3af23874103c4214421caa61362ebc",
+        "tests/test_secure_engagement_live_preservation.py": "fc431aea573a146054a15c35fbcf6f65458ef85b363ecec9cf317c02387564b3"
+      }
     }
   },
   "stage4_acceptance": false,

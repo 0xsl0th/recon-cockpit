@@ -732,7 +732,7 @@ def test_exact_accepted_source_and_change_allowlist():
     reviewed_documents = {
         environment_proposal: '020fd3c5323dad959acdece5d2a93c65004a8aaefbf414e5c2cc9341017909de',
         'docs/stage4-synthetic-custody.md': 'a55710bf771810f750708474d3d733cf4c88fe53f6ad791c9607f735226ca8a6',
-        'docs/stage4-synthetic-custody-gates.json': '4ace01424c8e3d242457450b3a3d6fde1b3af23874103c4214421caa61362ebc',
+        'docs/stage4-synthetic-custody-gates.json': '9fc72db1a845e6a090b280b712a23733d74b6f84080f97dac8a4f87405e8e1b4',
         'docs/stage4-synthetic-decision-ingress.md': 'dcfb977b47dcc4378af9ce8dd1989341437f078636f0ea9b326d14c7c9312484',
         'docs/stage4-synthetic-authority-store.md': '87b6155beb29f9a390e810c4fed516722a9f92d5d4d86f6fed595c731e2766aa',
         'docs/stage4-synthetic-integrated-runtime.md': 'eb195e100bd63565e166d95b11e39e5dd08e2d9414a6bb59fa75a3274cf4d3df',
@@ -755,7 +755,7 @@ def test_exact_accepted_source_and_change_allowlist():
         'recon_cockpit_synthetic/__init__.py': 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
         'recon_cockpit_synthetic/contract.py': 'bafa09249e47e0183d6c8f10285a8096afc6c0fc13dfe8acf87469e5998edfc7',
         'recon_cockpit_synthetic/codec.py': 'aa7f1026b2b4de8acb6595da57725bc0b3a1ba7130a9ccd5889195c603e55910',
-        'tests/test_secure_synthetic_custody_contract.py': 'e349f839bd1fc61adc01be4b02e06d04be8591f4bcd557b9e6f94ea6a29b0878',
+        'tests/test_secure_synthetic_custody_contract.py': '40aa9cf214e2564af6ec1d0a080610e5bfc76beea69863c8df9c2f2c37b64123',
     }
     s43_codec_imports = {
         'recon_cockpit_synthetic/guard.py': {
@@ -887,7 +887,7 @@ def test_exact_accepted_source_and_change_allowlist():
     }
     s43_authority_files = {
         'recon_cockpit_synthetic/authority.py': 'e0ceb60f6039e0ff562e7712e4c825d3c4495a00454b2482902bba5bbccdccdc',
-        'tests/test_secure_synthetic_custody_authority.py': '5ffbee2dcd3b299dc446064acb8e4ef2f3436181bd3f4e6bddf90bb677db9f94',
+        'tests/test_secure_synthetic_custody_authority.py': '1861730cb4c38518b3509f7bc6ba90d611609c18af565b268480a18894a3c848',
     }
     s43_authority_imports = {
         'recon_cockpit_synthetic/authority.py': {
@@ -1183,6 +1183,29 @@ def test_exact_accepted_source_and_change_allowlist():
     }
     assert archive_close['modified_paths'] == list(archive_close_inputs)
     assert archive_close['previous_sha256'] == archive_close_inputs
+    contention = gates['source_scope']['later_offline_final_allowance_contention']
+    assert contention['status'] == 'independent_narrow_scope_review_passed_offline_only'
+    assert contention['implementation_authorized_for_this_slice_only'] is True
+    assert contention['native_execution_and_acceptance_unchanged'] is True
+    assert contention['new_paths'] == []
+    contention_inputs = {
+        'tests/test_secure_synthetic_custody_authority.py': '5ffbee2dcd3b299dc446064acb8e4ef2f3436181bd3f4e6bddf90bb677db9f94',
+        'tests/test_secure_synthetic_custody_contract.py': 'e349f839bd1fc61adc01be4b02e06d04be8591f4bcd557b9e6f94ea6a29b0878',
+        'docs/stage4-synthetic-custody-gates.json': '4ace01424c8e3d242457450b3a3d6fde1b3af23874103c4214421caa61362ebc',
+        'tests/test_secure_engagement_live_preservation.py': 'fc431aea573a146054a15c35fbcf6f65458ef85b363ecec9cf317c02387564b3',
+    }
+    assert contention['modified_paths'] == list(contention_inputs)
+    assert contention['previous_sha256'] == contention_inputs
+    auth01, = (case for case in gates['affected_authority_cases'] if case['id'] == 'S43-AUTH01')
+    continuity = gates['auth01_owner_continuity_contract']
+    assert contention['portable_node'] == (
+        'tests/test_secure_synthetic_custody_contract.py::test_s43_authority[distinct_actions_final_allowance]')
+    assert contention['portable_node'] == auth01['planned_portable_node'] == continuity['portable_node']
+    assert contention['portable_node'] == gates['implementation_plan']['test_mapping']['S43-AUTH01']['portable_node']
+    assert auth01['semantic_status'] == 'pending' and auth01['physical_required'] is True
+    assert auth01['execution_authorized'] is False and auth01['canonical_obligation'] is False
+    assert continuity['implementation_authorized'] is False and continuity['execution_authorized'] is False
+    assert continuity['acceptance'] is False
     management_revision = gates['source_scope']['later_offline_management_revision']
     assert management_revision['status'] == 'independent_narrow_scope_review_passed_offline_only'
     assert management_revision['implementation_authorized_for_this_slice_only'] is True

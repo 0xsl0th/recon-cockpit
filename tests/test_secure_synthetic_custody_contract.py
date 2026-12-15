@@ -10963,6 +10963,7 @@ def test_s43_p02(tmp_path):
 
 @_linux_only_portable
 @pytest.mark.parametrize('variant', [
+    'distinct_actions_final_allowance',
     'concurrent_generation_writers', 'broker_restart_after_completion_before_ack',
     'broker_restart_after_reservation', 'broker_restart_after_release',
     'reservation_commit_failure', 'release_commit_failure', 'completion_commit_failure',
@@ -10971,6 +10972,21 @@ def test_s43_p02(tmp_path):
 def test_s43_authority(tmp_path, monkeypatch, variant):
     """Offline G2. No live owner, runtime or physical evidence."""
     import test_secure_synthetic_custody_authority as store
+
+    if variant == 'distinct_actions_final_allowance':
+        for first, second in ((0, 1), (1, 0)):
+            root = tmp_path / str(first)
+            root.mkdir(mode=0o700)
+            with monkeypatch.context() as patch:
+                trace, observed = store.check_last_action(root, patch, first)
+            assert trace == [
+                (first, 'BEGIN IMMEDIATE;'), (first, 'budget', 1), (first, 'COMMIT;'),
+                (first, 'BEGIN;'), (first, 'ROLLBACK;'), (first, 'confirmed'),
+                (second, 'BEGIN IMMEDIATE;'), (second, 'budget', 0), (second, 'ROLLBACK;'),
+            ]
+            assert observed['reservation_count'] == observed['budgets']['actions'] == 1
+            assert observed['next_reservation_fits'] is False
+        return
 
     faults = {
         'reservation_commit_failure': ('allowance_reserved', 1021, (1019,)),
