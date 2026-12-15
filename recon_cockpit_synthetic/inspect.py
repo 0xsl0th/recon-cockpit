@@ -2657,6 +2657,18 @@ def _binding_total_possible(records: int, size: int, widths: set[int], totals: l
     return bool((totals[records] >> size) & 1)
 
 
+def _recovery_member_limits(parent: str) -> dict:
+    # Selected reservations apply to failed prefixes too. Widths exclude the LF.
+    if parent not in ('S43-AUTH01', 'S43-AUTH02', 'S43-AUTH03', 'S43-AUTH04'):
+        return {}
+    contention = parent == 'S43-AUTH01'
+    return {
+        'physical.jsonl': (1072 if contention else 1070, 2048),
+        'progress.jsonl': (48, 1024),
+        'transactions.jsonl': (51 if contention else 50, 2048),
+    }
+
+
 def _reader_pair_matches(expected: tuple, frames: tuple, bounds: tuple, payloads: dict) -> bool:
     mapping, case, bundle, digest, count, python_code, cli_code = expected
     context_frame, manifest_frame, python_frame, cli_frame = frames
@@ -2682,24 +2694,30 @@ def _reader_pair_matches(expected: tuple, frames: tuple, bounds: tuple, payloads
             or entries[6]['records'] != 1 or entries[6]['bytes'] not in result_sizes):
         return False
     # Nonempty files have disjoint schema versions across member names.
-    # All empty JSONL files share the same bytes. Only payload digests
-    # participate, never reader, runtime or upstream pins.
+    # All empty JSONL files share the same bytes. Only payload digests are keys.
     empty_digest = hashlib.sha256(b'').hexdigest()
+    limits = _recovery_member_limits(context['parent_id'])
     for entry in entries:
-        size, records = entry['bytes'], entry['records']
+        name, size, records = entry['name'], entry['bytes'], entry['records']
         if (size == 0) != (entry['sha256'] == empty_digest):
             return False
-        claim = size, records, entry['name'] if size else None
+        # Every progress row carries the context lock checked by _copy_check_progress.
+        lock = context['runtime_lock_sha256'] if size and name == 'progress.jsonl' else None
+        claim = size, records, name if size else None, lock
         if payloads.setdefault(entry['sha256'], claim) != claim:
             return False
-        if entry['name'] not in _PUBLIC_JSONL:
+        if name not in _PUBLIC_JSONL:
             continue
-        if not line_minima[entry['name']] * records <= size <= 3073 * records:
+        if not line_minima[name] * records <= size <= 3073 * records:
             return False
-        if (entry['name'] == 'bindings.jsonl'
-                and not _binding_total_possible(records, size, binding_widths, binding_totals)):
+        if name in limits:
+            # Reject impossible totals. Only the reader can verify each line.
+            max_records, width = limits[name]
+            if records > max_records or size > records * (width + 1):
+                return False
+        if name == 'bindings.jsonl' and not _binding_total_possible(records, size, binding_widths, binding_totals):
             return False
-        if entry['name'] == 'progress.jsonl' and records > 48:
+        if name == 'progress.jsonl' and records > 48:
             return False
     return (hashlib.sha256(context_frame).hexdigest() == manifest['context_sha256']
             and hashlib.sha256(manifest_frame).hexdigest() == digest)

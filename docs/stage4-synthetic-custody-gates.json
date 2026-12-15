@@ -12445,6 +12445,26 @@
         "docs/stage4-synthetic-custody-gates.json": "9fc72db1a845e6a090b280b712a23733d74b6f84080f97dac8a4f87405e8e1b4",
         "tests/test_secure_engagement_live_preservation.py": "838088563ef1037ee43919165f08d9ab51f86dfeb27c4c4b61b06c5fe2aa1073"
       }
+    },
+    "later_v02_profile_consistency": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/inspect.py",
+        "tests/test_secure_synthetic_custody_contract.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "boundary": "Offline V02 inventory comparison only. Require repeated nonempty progress payloads to agree on the runtime lock. Apply the existing AUTH01 and AUTH02–04 physical, progress and transaction reservations to count and byte claims, including failed prefixes.",
+      "remaining_proof": "Totals cannot establish individual line sizes or authenticate content. All 89 original bundles, 178 immutable reader observations and their independent provenance remain required.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/inspect.py": "4161b9a57a177c1b82d2f4f0b300197d981962b03f5535b57bb3c86e6be75564",
+        "tests/test_secure_synthetic_custody_contract.py": "4179dd2277405faca7f588aa7d3ddffe5775b68a0c134f4024cd64dca8609fe0",
+        "docs/stage4-synthetic-custody-gates.json": "35807fdfe222a4416777221e1c1c83bee68590df0b11f4558aaab5108070aab1",
+        "tests/test_secure_engagement_live_preservation.py": "a55f3d80ba34bf298be0d1a6da31b7b6d11adba04f087c2bcd1e25ec7d8c0876"
+      }
     }
   },
   "stage4_acceptance": false,

@@ -10659,13 +10659,14 @@ def test_s43_a07():
 
 
 def _v02_example(mapping, index, *, status='failed', python_pin='d' * 64, cli_pin='e' * 64,
-                 with_progress=False):
+                 with_progress=False, runtime_lock='c' * 64):
     """In-memory public metadata only. No original reader runs or transcript."""
     case = f'00000000-0000-4000-8000-{index:012x}'
     bundle = f'11111111-1111-4111-8111-{index:012x}'
-    context = _wire(dict(_ccx_record(mapping, status=status), case_id=case, bundle_id=bundle))
+    context = _wire(dict(_ccx_record(mapping, status=status), case_id=case, bundle_id=bundle,
+                         runtime_lock_sha256=runtime_lock))
     result = _wire(_record(('interrupted_unknown', None, None, None)))
-    progress = _wire(dict(_progress(), runtime_lock_sha256='c' * 64)) + b'\n' if with_progress else b''
+    progress = _wire(dict(_progress(), runtime_lock_sha256=runtime_lock)) + b'\n' if with_progress else b''
     count = 4 if with_progress else 3
     manifest = _pm_record()
     manifest['bundle_id'] = bundle
@@ -10899,6 +10900,57 @@ def test_v02_inventory_digest_domains(change):
         rows[0] = ((*expected[:5], pin, expected[6]), (frames[0], frames[1], receipt, frames[3]))
     _v02_compare(rows, change == 'separate_pins')
 
+
+
+def test_v02_inventory_progress_lock():
+    rows = _v02_inventory()
+    first, last = rows[0][0][0], rows[-1][0][0]
+    rows[-1] = _v02_example(last, len(rows), runtime_lock='f' * 64)
+    _v02_compare(rows, True)  # Empty progress and identical results across locks.
+    rows[0] = _v02_example(first, 1, with_progress=True)
+    rows[-1] = _v02_example(last, len(rows), with_progress=True, runtime_lock='f' * 64)
+    _v02_compare(rows, True)  # Distinct nonempty progress under different locks.
+    shared = _wire(dict(_progress(), runtime_lock_sha256='c' * 64)) + b'\n'
+    rows[-1] = _v02_member(rows[-1], 'progress.jsonl', shared)
+    _v02_compare(rows, False)  # Same bytes would have to carry two different locks.
+    rows[-1] = _v02_example(last, len(rows), with_progress=True)
+    _v02_compare(rows, True)
+
+
+@pytest.mark.parametrize('parent,physical,transactions', [
+    ('S43-AUTH01', 1072, 51), ('S43-AUTH02', 1070, 50),
+    ('S43-AUTH03', 1070, 50), ('S43-AUTH04', 1070, 50),
+])
+@pytest.mark.parametrize('member,width', [
+    ('physical.jsonl', 2049), ('transactions.jsonl', 2049), ('progress.jsonl', 1025),
+])
+@pytest.mark.parametrize('boundary', ['count', 'single_bytes', 'full_bytes'])
+def test_v02_inventory_profile_limits(parent, physical, transactions, member, width, boundary):
+    # Only metadata is compared. Exact aggregate limits cannot validate unseen lines.
+    limit = {'physical.jsonl': physical, 'transactions.jsonl': transactions, 'progress.jsonl': 48}[member]
+    count = 1 if boundary == 'single_bytes' else limit
+    rows = _v02_inventory()
+    index, = (i for i, row in enumerate(rows) if row[0][0][0] == parent)
+    status = 'interrupted_unknown' if boundary == 'single_bytes' else 'failed'
+    original = _v02_example(rows[index][0][0], index + 1, status=status)
+    data = member.encode('ascii')  # Unique digest input, never a record or reader output.
+    rows[index] = _v02_member(original, member, data, records=count, size=count * width)
+    _v02_compare(rows, True)
+    rows[index] = _v02_member(original, member, data, records=count + int(boundary == 'count'),
+                              size=count * width + int(boundary != 'count'))
+    _v02_compare(rows, False)
+
+
+@pytest.mark.parametrize('member,count,size', [
+    ('physical.jsonl', 1075, 1075 * 2049 + 1),
+    ('transactions.jsonl', 64, 131072),
+    ('progress.jsonl', 48, 48 * 1025 + 1),
+])
+def test_v02_inventory_ordinary_limits(member, count, size):
+    rows = _v02_inventory()
+    index, = (i for i, row in enumerate(rows) if row[0][0][0] == 'S43-AUTH05')
+    rows[index] = _v02_member(rows[index], member, member.encode('ascii'), records=count, size=size)
+    _v02_compare(rows, True)
 
 
 def _v02_binding_lines():
