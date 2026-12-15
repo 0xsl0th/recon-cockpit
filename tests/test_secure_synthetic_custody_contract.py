@@ -10878,6 +10878,62 @@ def test_v02_inventory_digest_domains(change):
 
 
 
+def _v02_binding_lines():
+    for kind in PUBB_KINDS:
+        for n in range(len(PUBB_IDS) + 1):
+            yield _wire(dict(_public_binding(), kind=kind, related_ids=list(PUBB_IDS[:n]))) + b'\n'
+
+
+def test_v02_inventory_binding_shapes():
+    lines = list(_v02_binding_lines())
+    sizes = set(map(len, lines))
+    assert (len(lines), len(sizes), min(sizes), max(sizes)) == (60, 48, 269, 708)
+    rows = _v02_inventory()
+    for i, line in enumerate(lines):
+        rows[i] = _v02_member(rows[i], 'bindings.jsonl', line)
+    _v02_compare(rows, True)
+
+    # Test every allowed count in one inventory, including zero. Mix line
+    # lengths, with distinct record IDs even when the shape repeats.
+    rows = _v02_inventory()
+    data = b''
+    for n in range(65):
+        rows[n] = _v02_member(rows[n], 'bindings.jsonl', data, records=n)
+        if n < 64:
+            record_id = f'00000000-1234-4234-9234-{n:012x}'
+            data += lines[n % len(lines)].replace(OTHER.encode(), record_id.encode())
+    _v02_compare(rows, True)
+
+
+@pytest.mark.parametrize('count,claimed', [
+    (1, 268), (1, 271), (1, 709), (2, 700), (2, 1415),
+    (64, 269 * 64 - 1), (64, 708 * 64 - 1), (64, 708 * 64 + 1),
+])
+def test_v02_inventory_binding_impossible_totals(count, claimed):
+    # Recompute the manifest, both reader receipts and independent pins.
+    # A total possible for a different count must still be refused.
+    rows = _v02_inventory()
+    longest = max(_v02_binding_lines(), key=len)
+    data = b''.join(longest.replace(OTHER.encode(), f'00000000-1234-4234-9234-{i:012x}'.encode())
+                    for i in range(count))
+    assert len(data) == 708 * count
+    rows[0] = _v02_member(rows[0], 'bindings.jsonl', data, records=count)
+    _v02_compare(rows, True)
+    rows[0] = _v02_member(rows[0], 'bindings.jsonl', data, size=claimed, records=count)
+    _v02_compare(rows, False)
+
+
+def test_v02_inventory_binding_digest_domain():
+    # Equal feasible lengths isolate the single-object versus JSONL digest check.
+    rows = _v02_inventory()
+    lines = {len(line): line for line in _v02_binding_lines()}
+    i, context = next((i, frames[0]) for i, (_, frames) in enumerate(rows) if len(frames[0]) in lines)
+    rows[i] = _v02_member(rows[i], 'bindings.jsonl', lines[len(context)])
+    _v02_compare(rows, True)
+    rows[i] = _v02_member(rows[i], 'bindings.jsonl', context)
+    _v02_compare(rows, False)
+
+
 def _linux_only_portable(test):
     if sys.platform != 'linux':
         return pytest.mark.integration(test)

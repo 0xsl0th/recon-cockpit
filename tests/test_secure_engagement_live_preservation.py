@@ -732,7 +732,7 @@ def test_exact_accepted_source_and_change_allowlist():
     reviewed_documents = {
         environment_proposal: '020fd3c5323dad959acdece5d2a93c65004a8aaefbf414e5c2cc9341017909de',
         'docs/stage4-synthetic-custody.md': 'a55710bf771810f750708474d3d733cf4c88fe53f6ad791c9607f735226ca8a6',
-        'docs/stage4-synthetic-custody-gates.json': 'baee109d5a434a9c2d2fb72ef2ded3c55ce9dbcab53d3ceceedf3afb911ee17a',
+        'docs/stage4-synthetic-custody-gates.json': '858b2a2ee276cacb796292046fd591bc53cfa7dc94b7a314ff68982497c528a3',
         'docs/stage4-synthetic-decision-ingress.md': 'dcfb977b47dcc4378af9ce8dd1989341437f078636f0ea9b326d14c7c9312484',
         'docs/stage4-synthetic-authority-store.md': '87b6155beb29f9a390e810c4fed516722a9f92d5d4d86f6fed595c731e2766aa',
         'docs/stage4-synthetic-integrated-runtime.md': 'eb195e100bd63565e166d95b11e39e5dd08e2d9414a6bb59fa75a3274cf4d3df',
@@ -755,7 +755,7 @@ def test_exact_accepted_source_and_change_allowlist():
         'recon_cockpit_synthetic/__init__.py': 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
         'recon_cockpit_synthetic/contract.py': 'bafa09249e47e0183d6c8f10285a8096afc6c0fc13dfe8acf87469e5998edfc7',
         'recon_cockpit_synthetic/codec.py': 'aa7f1026b2b4de8acb6595da57725bc0b3a1ba7130a9ccd5889195c603e55910',
-        'tests/test_secure_synthetic_custody_contract.py': '4c7604d9f763c9acfc79e5842aa62bfa3d26d593f2ea76a0f7bfdd304a2a92eb',
+        'tests/test_secure_synthetic_custody_contract.py': 'e349f839bd1fc61adc01be4b02e06d04be8591f4bcd557b9e6f94ea6a29b0878',
     }
     s43_codec_imports = {
         'recon_cockpit_synthetic/guard.py': {
@@ -997,7 +997,7 @@ def test_exact_accepted_source_and_change_allowlist():
     assert archive_amendment['execution_and_acceptance_unchanged'] is True
     s43_archive_files = {
         'recon_cockpit_synthetic/evidence.py': '53cce47f7ed3c8cbe639d073c34b36aba3035d0e5508ee251a2ddd571aff99e5',
-        'recon_cockpit_synthetic/inspect.py': '0c66c1b94208998999c04585662a4ad0a00f48956e88f663e511a372093ae5f6',
+        'recon_cockpit_synthetic/inspect.py': '4161b9a57a177c1b82d2f4f0b300197d981962b03f5535b57bb3c86e6be75564',
         'tests/test_secure_synthetic_custody_archive.py': '4ae39eaf152dcdefdfaacd0d2b21788a077415fb5f73af72af954987f52653e7',
     }
     s43_archive_imports = {
@@ -1418,6 +1418,20 @@ def test_exact_accepted_source_and_change_allowlist():
                 assert node.level == 0 and all(alias.name != '*' for alias in node.names)
                 imports.add(node.module)
         assert imports == integrated_imports[name], name
+    binding_sizes = gates['source_scope']['later_offline_v02_binding_sizes']
+    assert binding_sizes['status'] == 'independent_narrow_scope_review_passed_offline_only'
+    assert binding_sizes['implementation_authorized_for_this_slice_only'] is True
+    assert binding_sizes['native_execution_and_acceptance_unchanged'] is True
+    assert binding_sizes['new_paths'] == []
+    assert binding_sizes['portable_nodes'] == []
+    binding_size_inputs = {
+        'recon_cockpit_synthetic/inspect.py': '0c66c1b94208998999c04585662a4ad0a00f48956e88f663e511a372093ae5f6',
+        'tests/test_secure_synthetic_custody_contract.py': '4c7604d9f763c9acfc79e5842aa62bfa3d26d593f2ea76a0f7bfdd304a2a92eb',
+        'docs/stage4-synthetic-custody-gates.json': 'baee109d5a434a9c2d2fb72ef2ded3c55ce9dbcab53d3ceceedf3afb911ee17a',
+        'tests/test_secure_engagement_live_preservation.py': 'e04ea7da83f8962d7eeac237eb0bfc34b4990b68b42366fa9d576bd6badb8942',
+    }
+    assert binding_sizes['modified_paths'] == list(binding_size_inputs)
+    assert binding_sizes['previous_sha256'] == binding_size_inputs
     archive_stability = gates['source_scope']['later_offline_k07_archive_stability']
     assert archive_stability['status'] == 'independent_narrow_scope_review_passed_offline_only'
     assert archive_stability['implementation_authorized_for_this_slice_only'] is True

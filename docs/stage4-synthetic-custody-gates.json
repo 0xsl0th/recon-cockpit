@@ -11526,6 +11526,27 @@
         "tests/test_secure_engagement_live_preservation.py": "e6f6aa431e2f08908b15f9f4e8547547027b0687b15fbc9fc499715634d8d518"
       }
     },
+    "later_offline_v02_binding_sizes": {
+      "status": "independent_narrow_scope_review_passed_offline_only",
+      "modified_paths": [
+        "recon_cockpit_synthetic/inspect.py",
+        "tests/test_secure_synthetic_custody_contract.py",
+        "docs/stage4-synthetic-custody-gates.json",
+        "tests/test_secure_engagement_live_preservation.py"
+      ],
+      "new_paths": [],
+      "implementation_authorized_for_this_slice_only": true,
+      "native_execution_and_acceptance_unchanged": true,
+      "portable_nodes": [],
+      "boundary": "Offline V02 metadata comparison only. Reject binding byte totals that cannot represent the claimed number of canonical LF-terminated records. Preserve all existing reader, manifest and identity checks.",
+      "remaining_proof": "Actual payloads, trusted selection and code provenance, original immutable reader pairs and before/after custody remain required. No execution or acceptance.",
+      "previous_sha256": {
+        "recon_cockpit_synthetic/inspect.py": "0c66c1b94208998999c04585662a4ad0a00f48956e88f663e511a372093ae5f6",
+        "tests/test_secure_synthetic_custody_contract.py": "4c7604d9f763c9acfc79e5842aa62bfa3d26d593f2ea76a0f7bfdd304a2a92eb",
+        "docs/stage4-synthetic-custody-gates.json": "baee109d5a434a9c2d2fb72ef2ded3c55ce9dbcab53d3ceceedf3afb911ee17a",
+        "tests/test_secure_engagement_live_preservation.py": "e04ea7da83f8962d7eeac237eb0bfc34b4990b68b42366fa9d576bd6badb8942"
+      }
+    },
     "later_offline_k07_archive_stability": {
       "status": "independent_narrow_scope_review_passed_offline_only",
       "modified_paths": [

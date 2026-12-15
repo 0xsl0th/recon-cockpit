@@ -2597,6 +2597,17 @@ def inspect_owned_public_copy(parent_fd: int, bundle_name: str,
         return str(error)
 
 
+def _binding_line_sizes() -> set[int]:
+    # Only the kind and number of related UUIDs vary in width. Include LF.
+    ids = [f'00000000-0000-4000-8000-{n:012x}' for n in range(contract.PUBLIC_BINDING_MAX_RELATED_IDS)]
+    return {
+        len(codec._canonical(dict(schema_version='s43-public-binding-v1', kind=kind,
+                                  subject_id=ids[0], record_id=ids[0], public_manifest_sha256='0' * 64,
+                                  related_ids=ids[:count]))) + 1
+        for kind in contract.PUBLIC_BINDING_KINDS for count in range(len(ids) + 1)
+    }
+
+
 def _reader_payload_bounds() -> tuple:
     # An operation UUID always occupies the same canonical width. This sizes
     # the closed grammar only and supplies no outcome or operation identity.
@@ -2612,7 +2623,7 @@ def _reader_payload_bounds() -> tuple:
         # per value and the intervening commas. No optional fields assumed.
         return min(2 + sum(len(key) + 5 for key in fields) for fields in variants)
 
-    return result_sizes, {
+    line_minima = {
         'authority.jsonl': minimum(contract.ROE_FIELDS, contract.LEASE_FIELDS, contract.EVENT_FIELDS),
         'bindings.jsonl': minimum(contract.PUBLIC_BINDING_FIELDS),
         'observations.jsonl': minimum(contract.OBSERVATION_FIELDS),
@@ -2629,6 +2640,21 @@ def _reader_payload_bounds() -> tuple:
         'transactions.jsonl': minimum(contract.LOOKUP_OBSERVED_FIELDS, contract.TRANSACTION_WITNESS_FIELDS,
                                       codec._ALLOWANCE_SUBJECTS),
     }
+    # Bit zero is the only possible total for zero lines. Keep the table
+    # local to this inventory, shared across its 89 manifest comparisons.
+    return result_sizes, line_minima, _binding_line_sizes(), [1]
+
+
+def _binding_total_possible(records: int, size: int, widths: set[int], totals: list[int]) -> bool:
+    # The manifest codec bounds records at 64. Bit b in row n means exactly
+    # n lines can occupy b bytes. The largest row ends at bit 64 * 708.
+    while len(totals) <= records:
+        previous = totals[-1]
+        reachable = 0
+        for width in widths:
+            reachable |= previous << width
+        totals.append(reachable)
+    return bool((totals[records] >> size) & 1)
 
 
 def _reader_pair_matches(expected: tuple, frames: tuple, bounds: tuple, payloads: dict) -> bool:
@@ -2647,7 +2673,7 @@ def _reader_pair_matches(expected: tuple, frames: tuple, bounds: tuple, payloads
         return False
     manifest = codec.decode_public_manifest_claims(manifest_frame, bundle)
     entries = manifest['members']  # The codec validated the eight names in order.
-    result_sizes, line_minima = bounds
+    result_sizes, line_minima, binding_widths, binding_totals = bounds
     # The manifest counts as one record and consumes space in the all-nine
     # budget. Its own bytes are deliberately excluded from total_bytes.
     if (manifest['total_bytes'] + len(manifest_frame) > contract.PUBLIC_MANIFEST_TOTAL_BYTES_MAX
@@ -2669,6 +2695,9 @@ def _reader_pair_matches(expected: tuple, frames: tuple, bounds: tuple, payloads
         if entry['name'] not in _PUBLIC_JSONL:
             continue
         if not line_minima[entry['name']] * records <= size <= 3073 * records:
+            return False
+        if (entry['name'] == 'bindings.jsonl'
+                and not _binding_total_possible(records, size, binding_widths, binding_totals)):
             return False
         if entry['name'] == 'progress.jsonl' and records > 48:
             return False
