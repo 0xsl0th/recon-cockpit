@@ -19,6 +19,7 @@ test = ["pytest==9.1.1"]
 recon-cockpit = "recon_cockpit.cli:main"
 recon-secure-agent = "recon_cockpit.secure_agent.cli:main"
 recon-cockpit-gui = "recon_cockpit.gui.cli:main"
+recon-cockpit-portal = "recon_cockpit.portal.__main__:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -29,3 +30,6 @@ markers = [
 
 [tool.setuptools.packages.find]
 include = ["recon_cockpit*"]
+
+[tool.setuptools.package-data]
+"recon_cockpit.portal" = ["fixtures/*.json"]

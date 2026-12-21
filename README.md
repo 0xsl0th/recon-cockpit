@@ -9,6 +9,7 @@ The project now also explores a harder problem: **how can an agent help with sec
 | Work through one lab target by hand | [Interactive cockpit](#interactive-cockpit) |
 | See how an agent action is checked before execution | [Secure Agent Mode](#secure-agent-mode) |
 | Review scope and saved evidence in a local window | [Offline desktop](#offline-desktop) |
+| Browse bundled synthetic engagements over local HTTP | [Read-only development portal](#read-only-development-portal) |
 
 ## Install
 
@@ -84,6 +85,27 @@ python -m recon_cockpit.gui
 ```
 
 See the [desktop guide](docs/desktop-gui.md) for the exact scope, approval, cancellation, and evidence behavior. Its dry run still needs the supported Linux isolation environment, even though it runs no tools.
+
+## Read-only development portal
+
+The first portal slice serves two bundled synthetic engagements as HTML and JSON. It includes engagement details, assets, findings, evidence metadata, and reports; it does not expose evidence content, credentials, case files, or any execution path.
+
+```bash
+recon-cockpit-portal --port 8000
+```
+
+Open `http://127.0.0.1:8000/`. The versioned JSON routes are:
+
+```text
+GET /api/v1/engagements
+GET /api/v1/engagements/{engagement_id}
+GET /api/v1/findings/{finding_id}
+GET /api/v1/reports/{report_id}
+```
+
+**Do not expose this development server.** It has no authentication or TLS. Do not put it behind a proxy or tunnel, forward or publish its port, or deploy it. Loopback is enforced, but loopback is not authentication. The fixture uses `.invalid` hostnames and reserved `192.0.2.x` addresses only.
+
+The server accepts `GET` and `HEAD`; other common write methods are rejected. There are no command, shell, runner, plugin, provider, target, or arbitrary file-path endpoints. Authentication, TLS, and sanitized private-data import remain separate later work.
 
 ## What is verified, and what comes next
 

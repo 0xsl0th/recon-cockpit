@@ -262,3 +262,27 @@ cannot undo a request already sent: the CLI returns an audit error and the
 controller refuses later execution. Reconcile unmatched `execution_started`
 events after interruption or failure. Local logs are not tamper-proof. Hashes
 bind content for approval; no hash chain or host-compromise protection is claimed.
+
+## Read-only portal development slice
+
+The portal is a stdlib-only modular monolith under `recon_cockpit.portal`:
+
+```text
+loopback HTTP transport -> application service -> independent portal read store
+                           |-> HTML/JSON presenters <- immutable read models
+```
+
+`PortalReadStore` loads the bundled synthetic JSON fixture once, validates its
+schema and relationships, and returns frozen models. The service contains only
+read queries. The HTTP layer has fixed `GET`/`HEAD` routes; presenters serialize
+JSON and escape all model text embedded in HTML.
+
+This read store is separate from case, credential, authority, approval, audit,
+and execution stores. The portal neither imports the legacy runner nor exposes
+evidence content or secret-bearing case files. It is not a synchronization or
+migration layer. A later importer must validate and sanitize explicitly selected
+records into an independent portal snapshot before the read store can use them.
+
+The transport binds `127.0.0.1` and has no authentication or TLS. Non-loopback
+exposure requires a separate reviewed authentication and transport-security
+milestone. Remote execution is outside the portal architecture.
