@@ -247,6 +247,42 @@ _LOCK_PROBE_AMENDMENT = {'path': 'tests/test_secure_engagement_dispatch_store.py
                                  '                        assert probe()=="blocked"\n'
                                  '                    assert probe()=="acquired"\n'
                                  '                finally:other.close()\n'}]}
+_WORKFLOW_TIMEOUT_AMENDMENT = {
+    'path': '.github/workflows/portable-tests.yml',
+    'mode': '100644',
+    'before': {'bytes': 2622,
+               'sha256': 'f2a8cfff12d6dd21cb924a8089c9eb2a6bf1e48301110f742ce607205e82da5c',
+               'git_blob': '50ad738f05284932109ca1a705e34bc59dc631e5'},
+    'after': {'bytes': 2615,
+              'sha256': '369225163acdb8dedec09ba27211a9ff03821ddd8004fc5943b24fe208b0bf9f',
+              'git_blob': 'dea6644de01f99d6c7fd9e1fcb16af822074ab6c'},
+    'replacements': [{
+        'before_text': '    # The expanded portable suite can exceed fifteen minutes on slower runners.\n'
+                       '    # Keep time for setup and the completeness guard; native limits are separate.\n'
+                       '    timeout-minutes: 20\n',
+        'after_text': '    # The expanded portable suite can exceed one hour on slower runners.\n'
+                      '    # Keep time for setup and the completeness guard; native limits are separate.\n'
+                      '    timeout-minutes: 75\n',
+    }],
+}
+_DISPATCH_TIMEOUT_AMENDMENT = {
+    'path': 'tests/test_secure_engagement_dispatch_preservation.py',
+    'mode': '100644',
+    'before': {'bytes': 16557,
+               'sha256': '9e14da57d239000188f14cbf0809e71d513d6d5a3068ed4998636f714726b7cc',
+               'git_blob': '4635309c47e2975f923498bf73c9ee1a29ed7c13'},
+    'after': {'bytes': 16673,
+              'sha256': '547ea74ee2e13d8f1d95f7456e6efb644f48f33a9fdcca704b03692d7cddec6f',
+              'git_blob': '9cb21649895e9abc5df598bd291189fd7ccaecce'},
+    'replacements': [
+        {'before_text': '    refreshed = {\n',
+         'after_text': '    refreshed = {\n'
+                       '        ".github/workflows/portable-tests.yml": '
+                       '"369225163acdb8dedec09ba27211a9ff03821ddd8004fc5943b24fe208b0bf9f",\n'},
+        {'before_text': '    assert len(fixed) == 1079\n',
+         'after_text': '    assert len(fixed) == 1078\n'},
+    ],
+}
 _APPROVED_SOURCE_CHANGES = {'pyproject.toml': {'after_bytes': 745,
                     'after_git_blob': '3f2135c18703c6d8b8ffdb5dcce600c612839a2f',
                     'after_sha256': '3989fe11357acb3144ea7c5e0dc87aebe970e325f32e1a9fbbb1f82954574832',
@@ -642,11 +678,20 @@ def test_exact_accepted_source_and_change_allowlist():
         assert ('100755' if info.st_mode & 0o111 else '100644') == row['mode']
         if row['path'] not in status:
             raw = path.read_bytes()
+            if row['path'] == _WORKFLOW_TIMEOUT_AMENDMENT['path']:
+                change = _WORKFLOW_TIMEOUT_AMENDMENT
+                assert change['before']['sha256'] == row['sha256']
+                assert change['before']['git_blob'] == row['git_blob']
+                raw = _restore_fixture_change(raw, row['mode'], change)
+            if row['path'] == _DISPATCH_TIMEOUT_AMENDMENT['path']:
+                raw = _restore_fixture_change(raw, row['mode'], _DISPATCH_TIMEOUT_AMENDMENT)
             if row["path"] in desktop_restorations:
                 recipe = desktop_restorations[row["path"]]
                 raw = restore(raw, recipe)
                 staged = subprocess.check_output(["git", "ls-files", "--stage", "-z", "--", row["path"]], cwd=ROOT)
-                assert staged == f"100644 {recipe[1][2]} 0\t{row['path']}\0".encode()
+                staged_blob = (_DISPATCH_TIMEOUT_AMENDMENT['after']['git_blob']
+                               if row['path'] == dispatch_change['path'] else recipe[1][2])
+                assert staged == f"100644 {staged_blob} 0\t{row['path']}\0".encode()
             if row["path"] in ARCHIVE_GUI_RECIPES:
                 previous = CATALOG_RECIPES.get(row["path"]) or SAVED_PROGRESS_RECIPES[row["path"]]
                 raw = restore(raw, previous)
@@ -2110,7 +2155,22 @@ def test_exact_accepted_source_and_change_allowlist():
         "tests/test_finding_archive.py": "eb30077da7e772e617fb4e942a40bfc7dbe278d26bae706c903d40bde1f01f88",
         "docs/finding-report.md": "49c6f86241456514586020eb1be286207a07da6b6334cdaf11a10c1982860a99",
     }
-    for name, digest in (*desktop_files.items(), *disposition_files.items(), *finding_report_files.items()):
+    portal_files = {
+        "MANIFEST.in": "e2cc4b2df428e44311661d0e81356d6c61fd90c6c7cc9a4a00a22e52c11a67ce",
+        "docs/portal.md": "19589af555d9961b530b729f08049248ea13923c13e6708f9e9d84dadafea027",
+        "recon_cockpit/portal/__init__.py": "440e2a19a7eb5532046de63bcce4f4cfb14cd630a0cc751c98fb4dfbac5f1a24",
+        "recon_cockpit/portal/__main__.py": "b306847f286a48905fb1a559c5e81b1efe61f23947e2f4c5879a7f09311c436c",
+        "recon_cockpit/portal/fixtures/demo.json": "2860cd68b1eb27d4e5b00a6b4992e841e72267c6f6ac873796db7ca171d95aec",
+        "recon_cockpit/portal/models.py": "fcdb4b0decf78988440d2b46a905cd66bd2e322b0401bb387ffdf2c1809375a6",
+        "recon_cockpit/portal/server.py": "06c692de8a2e4b34649bd9655ceba5e3f391c37d9427967fc5047fffa37c80cc",
+        "recon_cockpit/portal/service.py": "ded225d84e92862c32deb5da5ba4631326db729668cb0748ae22262138f92bce",
+        "recon_cockpit/portal/store.py": "c857ce90d805da6aaa812573e9142276a16ecbecb1958aeba25e8483c97f187e",
+        "recon_cockpit/portal/views.py": "ab6a2f72f2452ab3f44d0c5efd97af4d20df902611f054b6fc303e1da425689f",
+        "tests/test_portal_api.py": "40ecdd56a228cf663ce45ab570e9d1b5b78c4f58116e3de12456cda5381d7639",
+        "tests/test_portal_service.py": "d6a539f3fec943ec15bf0646133b9c5379ac4d3636853ba7482bf48162f5e89a",
+        "tests/test_portal_views.py": "4aef8604fd2f140481a01d85490cf7a93c3af70061751a26361c5a4b021aafa3",
+    }
+    for name, digest in (*desktop_files.items(), *disposition_files.items(), *finding_report_files.items(), *portal_files.items()):
         path = ROOT / name
         assert stat.S_ISREG(path.lstat().st_mode) and not path.stat().st_mode & 0o111
         raw = path.read_bytes()
@@ -2118,7 +2178,7 @@ def test_exact_accepted_source_and_change_allowlist():
         blob = hashlib.sha1(b"blob " + str(len(raw)).encode("ascii") + b"\0" + raw).hexdigest()
         assert subprocess.check_output(["git", "ls-files", "--stage", "-z", "--", name], cwd=ROOT) == (
             f"100644 {blob} 0\t{name}\0".encode())
-    assert tracked <= {row['path'] for row in baseline} | _new_paths() | sync_additions | reviewed_documents.keys() | s43_codec_files.keys() | s43_authority_files.keys() | s43_k07_files.keys() | s43_archive_files.keys() | public_copy_files.keys() | integrated_files.keys() | monitor_files.keys() | bootstrap_files.keys() | response_files.keys() | fixture_files.keys() | desktop_files.keys() | disposition_files.keys() | finding_report_files.keys()
+    assert tracked <= {row['path'] for row in baseline} | _new_paths() | sync_additions | reviewed_documents.keys() | s43_codec_files.keys() | s43_authority_files.keys() | s43_k07_files.keys() | s43_archive_files.keys() | public_copy_files.keys() | integrated_files.keys() | monitor_files.keys() | bootstrap_files.keys() | response_files.keys() | fixture_files.keys() | desktop_files.keys() | disposition_files.keys() | finding_report_files.keys() | portal_files.keys()
     assert all((ROOT / name).is_file() for name in _new_paths())
 
 

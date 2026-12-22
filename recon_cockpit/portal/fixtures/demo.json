@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "engagements": [
+    {
+      "id": "eng-web-demo",
+      "name": "Synthetic Web Review",
+      "status": "completed",
+      "authorized_scope": "Synthetic assets only: demo.invalid and 192.0.2.10",
+      "started_at": "2026-01-10T10:00:00Z",
+      "updated_at": "2026-01-10T11:30:00Z",
+      "assets": [
+        {
+          "id": "asset-web-demo",
+          "hostname": "www.demo.invalid",
+          "address": "192.0.2.10",
+          "kind": "web application",
+          "notes": "Reserved documentation address and invalid DNS name; no live target."
+        },
+        {
+          "id": "asset-api-demo",
+          "hostname": "api.demo.invalid",
+          "address": "192.0.2.11",
+          "kind": "API service",
+          "notes": "Synthetic inventory entry for portal demonstration."
+        }
+      ],
+      "findings": [
+        {
+          "id": "finding-headers-demo",
+          "title": "Demonstration missing security headers",
+          "severity": "low",
+          "status": "confirmed",
+          "summary": "A bundled synthetic observation shows how finding details appear.",
+          "asset_ids": ["asset-web-demo"],
+          "evidence": [
+            {
+              "id": "evidence-headers-demo",
+              "name": "synthetic-response-headers.txt",
+              "media_type": "text/plain",
+              "size_bytes": 184,
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "captured_at": "2026-01-10T10:20:00Z",
+              "description": "Metadata for a bundled synthetic response; content is not served."
+            }
+          ]
+        },
+        {
+          "id": "finding-tls-demo",
+          "title": "Demonstration TLS inventory note",
+          "severity": "info",
+          "status": "reviewed",
+          "summary": "A synthetic TLS configuration note demonstrates evidence metadata links.",
+          "asset_ids": ["asset-api-demo"],
+          "evidence": [
+            {
+              "id": "evidence-tls-demo",
+              "name": "synthetic-tls-summary.json",
+              "media_type": "application/json",
+              "size_bytes": 312,
+              "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "captured_at": "2026-01-10T10:25:00Z",
+              "description": "Metadata for a synthetic TLS summary; no native evidence is claimed."
+            }
+          ]
+        }
+      ],
+      "reports": [
+        {
+          "id": "report-web-demo",
+          "title": "Synthetic Web Review Report",
+          "generated_at": "2026-01-10T11:30:00Z",
+          "summary": "A small report generated entirely from bundled demonstration data.",
+          "format": "markdown",
+          "finding_ids": ["finding-headers-demo", "finding-tls-demo"],
+          "content": "# Synthetic Web Review\n\nThis is demonstration content, not an assessment of a real system.\n\n## Findings\n\n- Demonstration missing security headers (low)\n- Demonstration TLS inventory note (info)"
+        }
+      ]
+    },
+    {
+      "id": "eng-inventory-demo",
+      "name": "Synthetic Service Inventory",
+      "status": "in_progress",
+      "authorized_scope": "Synthetic assets only: inventory.demo.invalid and 192.0.2.20",
+      "started_at": "2026-01-12T09:00:00Z",
+      "updated_at": "2026-01-12T09:15:00Z",
+      "assets": [
+        {
+          "id": "asset-inventory-demo",
+          "hostname": "inventory.demo.invalid",
+          "address": "192.0.2.20",
+          "kind": "service host",
+          "notes": "A second fixture engagement makes list and navigation behavior visible."
+        }
+      ],
+      "findings": [
+        {
+          "id": "finding-inventory-demo",
+          "title": "Demonstration service inventory entry",
+          "severity": "info",
+          "status": "draft",
+          "summary": "This synthetic draft finding has no evidence metadata yet.",
+          "asset_ids": ["asset-inventory-demo"],
+          "evidence": []
+        }
+      ],
+      "reports": []
+    }
+  ]
+}
