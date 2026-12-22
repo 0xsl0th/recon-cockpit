@@ -209,31 +209,6 @@ container or weaken host security silently to make a test pass.
 - Network byte limits distinguish captured response bytes from protocol overhead;
   audit metadata is intentionally lossy and excludes raw forensic response text.
 
-## Read-only portal boundaries
-
-The development portal serves only bundled synthetic data. Its independent read
-store has no connection to case, credential, authority, approval, audit, or
-execution stores, and its fixed routes expose no legacy runner, command, target,
-provider, or file-path operation. Evidence metadata is readable; evidence
-content is not. Reports are synthetic text, not native assessment evidence.
-
-HTTP clients and fixture text are untrusted. Route patterns allow only known
-identifiers, common write methods fail with 405, unknown routes fail with 404,
-and HTML presenters escape model text. Responses use no-store, content-type,
-framing, referrer, and content-security headers. These controls do not make the
-stdlib development server production-ready.
-
-The server binds loopback but has no authentication or TLS. Any local process,
-or browser content able to reach a loopback service, must therefore be treated
-as able to read the fixture. Loopback is not an identity check; do not place
-private engagement data in this store, and do not proxy, tunnel, forward,
-publish, or deploy the listener. A later online milestone needs reviewed
-authentication, transport security, and request-host handling before exposure.
-
-Future imports must treat source records as untrusted and explicitly validate
-and sanitize them into an independent snapshot. Legacy plaintext credentials
-and secret-bearing case files must never be synchronized into the portal.
-
 ## Validation plan
 
 Portable tests cover schema, policy, approvals, audit failure, malicious result
