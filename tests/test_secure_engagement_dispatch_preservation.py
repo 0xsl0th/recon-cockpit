@@ -178,6 +178,7 @@ def test_preserves_source_and_native_closures():
     # The historical inventory stays frozen. These later documentation and test
     # dependency updates are pinned separately so the accepted code remains fixed.
     refreshed = {
+        ".github/workflows/portable-tests.yml": "369225163acdb8dedec09ba27211a9ff03821ddd8004fc5943b24fe208b0bf9f",
         "README.md": "67f8ecabfab120d4dbe94fe0859f43d21947daf2eee2ee97cf1ba5e30d42b6a1",
         "docs/competition-proposal.md": "08965e6f5e562646b6d476ac2f1f969871c1bcc2e216478be96ba0f9dd697af1",
         "docs/competition-proposal-appendix.md": "bd438b04b1610cfae3005443bedb6a8646d2f86e294a8aa112df225efea61116",
@@ -187,7 +188,7 @@ def test_preserves_source_and_native_closures():
     assert set(refreshed) <= set(manifest) and not set(refreshed) & exceptions
     fixed = [r["path"] for r in baseline
              if r["path"] not in exceptions and r["path"] not in refreshed]
-    assert len(fixed) == 1079
+    assert len(fixed) == 1078
     _pin(fixed)
     for name, expected_hash in refreshed.items():
         path = ROOT / name

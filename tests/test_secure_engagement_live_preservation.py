@@ -247,6 +247,42 @@ _LOCK_PROBE_AMENDMENT = {'path': 'tests/test_secure_engagement_dispatch_store.py
                                  '                        assert probe()=="blocked"\n'
                                  '                    assert probe()=="acquired"\n'
                                  '                finally:other.close()\n'}]}
+_WORKFLOW_TIMEOUT_AMENDMENT = {
+    'path': '.github/workflows/portable-tests.yml',
+    'mode': '100644',
+    'before': {'bytes': 2622,
+               'sha256': 'f2a8cfff12d6dd21cb924a8089c9eb2a6bf1e48301110f742ce607205e82da5c',
+               'git_blob': '50ad738f05284932109ca1a705e34bc59dc631e5'},
+    'after': {'bytes': 2615,
+              'sha256': '369225163acdb8dedec09ba27211a9ff03821ddd8004fc5943b24fe208b0bf9f',
+              'git_blob': 'dea6644de01f99d6c7fd9e1fcb16af822074ab6c'},
+    'replacements': [{
+        'before_text': '    # The expanded portable suite can exceed fifteen minutes on slower runners.\n'
+                       '    # Keep time for setup and the completeness guard; native limits are separate.\n'
+                       '    timeout-minutes: 20\n',
+        'after_text': '    # The expanded portable suite can exceed one hour on slower runners.\n'
+                      '    # Keep time for setup and the completeness guard; native limits are separate.\n'
+                      '    timeout-minutes: 75\n',
+    }],
+}
+_DISPATCH_TIMEOUT_AMENDMENT = {
+    'path': 'tests/test_secure_engagement_dispatch_preservation.py',
+    'mode': '100644',
+    'before': {'bytes': 16557,
+               'sha256': '9e14da57d239000188f14cbf0809e71d513d6d5a3068ed4998636f714726b7cc',
+               'git_blob': '4635309c47e2975f923498bf73c9ee1a29ed7c13'},
+    'after': {'bytes': 16673,
+              'sha256': '547ea74ee2e13d8f1d95f7456e6efb644f48f33a9fdcca704b03692d7cddec6f',
+              'git_blob': '9cb21649895e9abc5df598bd291189fd7ccaecce'},
+    'replacements': [
+        {'before_text': '    refreshed = {\n',
+         'after_text': '    refreshed = {\n'
+                       '        ".github/workflows/portable-tests.yml": '
+                       '"369225163acdb8dedec09ba27211a9ff03821ddd8004fc5943b24fe208b0bf9f",\n'},
+        {'before_text': '    assert len(fixed) == 1079\n',
+         'after_text': '    assert len(fixed) == 1078\n'},
+    ],
+}
 _APPROVED_SOURCE_CHANGES = {'pyproject.toml': {'after_bytes': 745,
                     'after_git_blob': '3f2135c18703c6d8b8ffdb5dcce600c612839a2f',
                     'after_sha256': '3989fe11357acb3144ea7c5e0dc87aebe970e325f32e1a9fbbb1f82954574832',
@@ -642,11 +678,20 @@ def test_exact_accepted_source_and_change_allowlist():
         assert ('100755' if info.st_mode & 0o111 else '100644') == row['mode']
         if row['path'] not in status:
             raw = path.read_bytes()
+            if row['path'] == _WORKFLOW_TIMEOUT_AMENDMENT['path']:
+                change = _WORKFLOW_TIMEOUT_AMENDMENT
+                assert change['before']['sha256'] == row['sha256']
+                assert change['before']['git_blob'] == row['git_blob']
+                raw = _restore_fixture_change(raw, row['mode'], change)
+            if row['path'] == _DISPATCH_TIMEOUT_AMENDMENT['path']:
+                raw = _restore_fixture_change(raw, row['mode'], _DISPATCH_TIMEOUT_AMENDMENT)
             if row["path"] in desktop_restorations:
                 recipe = desktop_restorations[row["path"]]
                 raw = restore(raw, recipe)
                 staged = subprocess.check_output(["git", "ls-files", "--stage", "-z", "--", row["path"]], cwd=ROOT)
-                assert staged == f"100644 {recipe[1][2]} 0\t{row['path']}\0".encode()
+                staged_blob = (_DISPATCH_TIMEOUT_AMENDMENT['after']['git_blob']
+                               if row['path'] == dispatch_change['path'] else recipe[1][2])
+                assert staged == f"100644 {staged_blob} 0\t{row['path']}\0".encode()
             if row["path"] in ARCHIVE_GUI_RECIPES:
                 previous = CATALOG_RECIPES.get(row["path"]) or SAVED_PROGRESS_RECIPES[row["path"]]
                 raw = restore(raw, previous)
