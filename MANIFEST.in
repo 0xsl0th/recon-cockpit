@@ -1,1 +1,2 @@
 recursive-include recon_cockpit/portal/fixtures *.json
+include recon_cockpit/portal/portal.css

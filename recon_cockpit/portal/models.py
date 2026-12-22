@@ -8,6 +8,7 @@ from dataclasses import dataclass
 @dataclass(frozen=True, slots=True)
 class Asset:
     id: str
+    engagement_id: str
     hostname: str
     address: str
     kind: str
@@ -60,3 +61,12 @@ class Engagement:
     assets: tuple[Asset, ...]
     findings: tuple[Finding, ...]
     reports: tuple[Report, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class WorkerHealth:
+    id: str
+    status: str
+    observed_at: str
+    detail: str
+    synthetic: bool

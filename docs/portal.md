@@ -1,81 +1,90 @@
-# Read-only portal checkpoint
+# Private online portal
 
-Updated 2026-12-21. This is the current restart path for portal work. Older
-roadmaps and handovers remain historical unless current source supports them.
+The online portal is a private, single-operator, read-only modular monolith. It
+serves the bundled synthetic engagements, assets, findings, evidence metadata,
+reports, and worker-health snapshot through HTML and JSON. It does not import
+private cases or expose execution.
 
-## Recovered state
+## Bootstrap and run
 
-- The original Lenovo checkout remains on `main` at
-  `3e51cf8912370f6833b75e5bd2b182479e9e7671`, with its modified documents,
-  untracked planning documents, and stash preserved.
-- This work is isolated on `feature/read-only-portal`, based on `origin/main`
-  at `4f67be9897951da930c0748df8110bec21d5892f`.
-- Private checkpoints, cases, credentials, evidence, tokens, and VPN material
-  are excluded from the branch.
-
-## Current slice
-
-The stdlib-only modular monolith has frozen read models, a validated bundled
-fixture store, an application service, escaped HTML and JSON presenters, and a
-loopback-only HTTP transport. Two synthetic engagements expose assets,
-findings, evidence metadata, and reports through fixed GET/HEAD routes. The
-fixture uses `.invalid` names and reserved `192.0.2.x` addresses.
-
-Run it from a source checkout with:
+Python 3.11 or newer is required. From a source checkout, create the one
+operator interactively:
 
 ```bash
-python -m recon_cockpit.portal --port 8000
+python -m recon_cockpit.portal.online bootstrap
+python -m recon_cockpit.portal.online serve --public-host portal.example.test
 ```
 
-Open `http://127.0.0.1:8000/`. Do not proxy, tunnel, forward, publish, or deploy
-this listener: it has no authentication or TLS, and loopback is not an identity
-check.
+The default database is
+`~/.local/share/recon-cockpit/online-portal.sqlite3`. Override it with
+`--database` or `RECON_ONLINE_DATABASE`. Its parent directory must be owned by
+the service user with mode `0700`; the database must have mode `0600`.
+Bootstrap refuses to create a second operator.
 
-The versioned JSON routes are:
+The backend always binds to `127.0.0.1` (port `8443` by default) and speaks plain HTTP only on that
+loopback socket. It is not a directly usable development listener: every
+request must have the exact configured `Host`, `X-Forwarded-Proto: https`, and
+one valid, non-loopback `X-Forwarded-For` address. Access it through the HTTPS
+proxy, not by publishing or tunneling the backend.
 
-```text
-GET /api/v1/engagements
-GET /api/v1/engagements/{engagement_id}
-GET /api/v1/findings/{finding_id}
-GET /api/v1/reports/{report_id}
-```
+## Tailnet access
 
-The read store is separate from case, credential, authority, approval, audit,
-and execution stores. The portal neither imports the legacy runner nor exposes
-evidence content or secret-bearing case files. There are no runner, command,
-shell, arbitrary file-path, plugin, provider, or target endpoints.
+`deploy/online-portal/nginx.conf` is an Nginx TLS virtual-host example and
+`deploy/online-portal/recon-online-portal.service` is a hardened systemd unit.
+Before enabling either, replace all of these placeholders consistently:
 
-## Boundaries and next step
+- `100.64.0.10`: the host's assigned Tailscale address, not a public address.
+- `portal.example.test`: the private DNS name operators will use.
+- `/etc/nginx/tls/portal.crt` and `.key`: a certificate valid for that name.
+- `/opt/recon-cockpit` and the `recon-cockpit` service account, if different.
 
-- S4.2c is accepted at merge
-  `3e51cf8912370f6833b75e5bd2b182479e9e7671`; see
-  [the custody record](stage4-synthetic-custody.md).
-- S4.3 remains at 0/19 accepted obligations with no execution lock. S4.3,
-  S4.4, native execution, and live-model work are paused, not reopened.
-- Authentication, TLS, non-loopback deployment, private-data import,
-  evidence-content download, synchronization, and remote execution are not
-  implemented by this slice.
+Nginx has no wildcard or cleartext listener. It overwrites forwarding headers
+and proxies only to the loopback backend. Keep Tailscale ACLs restricted to the
+single operator and the host; neither Tailscale nor a private address range is
+a substitute for portal authentication. Review and render the unit and Nginx
+configuration before installing them. No deployment or host network changes
+are performed by this repository's tests.
 
-After this read-only PR passes its checks and merges, the single next step is a
-separate online-portal PR. It will reuse this read model and add private
-single-user HTTPS access, mature authentication and secure sessions,
-persistent server-side storage, CSRF protection, security headers, rate limits,
-audit logging, safe reverse-proxy/Tailscale configuration, and worker-health
-views. It will not expose remote execution.
+Initialize the service database as the unprivileged service user before
+starting the unit. The service's `/var/lib/recon-cockpit` state directory is
+the only writable application path. Bootstrap does not print or store the
+plaintext password.
 
-## Review scope and verification
+Open `https://portal.example.test/` through the tailnet after substituting the
+real private name. Login establishes a server-side session with a `Secure`,
+`HttpOnly`, `SameSite=Strict`, `__Host-` cookie. Sessions have a 30-minute idle
+expiry and a 12-hour absolute expiry. Logout requires POST and a session-bound
+CSRF token; login uses a separate pre-authentication CSRF flow.
 
-The first PR contains `recon_cockpit/portal/`, its bundled fixture and package
-manifest, focused portal tests, and this checkpoint. Accepted frozen source and
-documentation baselines remain unchanged.
+## Read surface
+
+Authenticated HTML collections and detail pages are available at
+`/engagements`, `/assets`, `/findings`, `/reports`, and `/worker-health`.
+Equivalent versioned JSON routes are rooted at `/api/v1/`, with detail routes
+such as `/api/v1/engagements/{id}` and `/api/v1/findings/{id}`.
+
+SQLite persists the operator password hash, sessions, CSRF secret, rate-limit
+buckets, audit records, and the synthetic read snapshot. Passwords use scrypt;
+request and login throttles, generic credential failures, security headers,
+strict proxy validation, and audit logging are enabled in the application.
+Evidence responses contain metadata, not evidence content.
+
+## Limits and checks
+
+This slice has no private-data importer, multi-user accounts, password reset or
+recovery flow, remote execution, target contact, live-model integration,
+evidence-content downloads, or legacy credential synchronization. Worker
+health is synthetic status data, not a live worker control channel. The online
+read store is separate from authority, approval, execution, and legacy case
+stores. The unauthenticated legacy loopback portal remains separate.
+
+Run the focused checks with:
 
 ```bash
-python -m pytest tests/test_portal_service.py tests/test_portal_api.py tests/test_portal_views.py
-python -m pytest tests/test_secure_engagement_dispatch_preservation.py tests/test_secure_engagement_live_preservation.py
+python -m pytest tests/test_online_auth.py tests/test_online_api.py tests/test_online_cli.py tests/test_online_deployment.py -q
+python -m pytest tests/test_portal_service.py tests/test_portal_api.py tests/test_portal_views.py -q
 ```
 
-Accept only when all selected tests pass, the HTTP listener is loopback-only,
-HTML escapes model text, evidence content is absent, common writes return 405,
-and unknown or unsupported routes return 404. Focused portable checks are not a
-complete portable suite, native/Linux validation, deployment approval, or
-execution acceptance.
+Passing focused tests does not constitute a native deployment review, a full
+portable suite, or execution acceptance. S4.3 and live-model work remain
+paused.

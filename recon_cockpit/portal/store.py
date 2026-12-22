@@ -11,7 +11,7 @@ import json
 import re
 from typing import Any
 
-from .models import Asset, Engagement, EvidenceMetadata, Finding, Report
+from .models import Asset, Engagement, EvidenceMetadata, Finding, Report, WorkerHealth
 
 
 ID_PATTERN = re.compile(r"[a-z][a-z0-9-]{2,63}\Z")
@@ -54,6 +54,14 @@ def _objects(value: Any) -> list[dict[str, Any]]:
     return [_mapping(item) for item in value]
 
 
+def load_fixture_document() -> dict[str, Any]:
+    fixture = resources.files("recon_cockpit.portal").joinpath("fixtures/demo.json")
+    try:
+        return _mapping(json.loads(fixture.read_text(encoding="utf-8")))
+    except (OSError, UnicodeError, json.JSONDecodeError) as error:
+        raise FixtureError("unable to load bundled portal fixture") from error
+
+
 def _evidence(value: dict[str, Any]) -> EvidenceMetadata:
     size = value.get("size_bytes")
     if not isinstance(size, int) or isinstance(size, bool) or size < 0:
@@ -77,6 +85,7 @@ def _engagement(value: dict[str, Any]) -> Engagement:
     assets = tuple(
         Asset(
             id=_id(item),
+            engagement_id=engagement_id,
             hostname=_text(item, "hostname"),
             address=_text(item, "address"),
             kind=_text(item, "kind"),
@@ -141,26 +150,44 @@ def _engagement(value: dict[str, Any]) -> Engagement:
 class PortalReadStore:
     """Load the bundled fixture once and expose only immutable read models."""
 
-    def __init__(self) -> None:
-        fixture = resources.files("recon_cockpit.portal").joinpath("fixtures/demo.json")
-        try:
-            raw = json.loads(fixture.read_text(encoding="utf-8"))
-            document = _mapping(raw)
-            if document.get("schema_version") != 1:
-                raise FixtureError("unsupported fixture schema")
-            engagements = tuple(_engagement(item) for item in _objects(document.get("engagements")))
-        except (OSError, UnicodeError, json.JSONDecodeError) as error:
-            raise FixtureError("unable to load bundled portal fixture") from error
+    def __init__(self, document: dict[str, Any] | None = None) -> None:
+        document = load_fixture_document() if document is None else _mapping(document)
+        if document.get("schema_version") != 1:
+            raise FixtureError("unsupported fixture schema")
+        engagements = tuple(_engagement(item) for item in _objects(document.get("engagements")))
 
         self._engagements = {item.id: item for item in engagements}
         if len(self._engagements) != len(engagements):
             raise FixtureError("duplicate engagement identifier")
+        self._assets = {asset.id: asset for item in engagements for asset in item.assets}
         self._findings = {finding.id: finding for item in engagements for finding in item.findings}
         self._reports = {report.id: report for item in engagements for report in item.reports}
+        if sum(len(item.assets) for item in engagements) != len(self._assets):
+            raise FixtureError("duplicate asset identifier")
         if sum(len(item.findings) for item in engagements) != len(self._findings):
             raise FixtureError("duplicate finding identifier")
         if sum(len(item.reports) for item in engagements) != len(self._reports):
             raise FixtureError("duplicate report identifier")
+        worker = document.get("worker_health")
+        if worker is None:
+            self._worker_health = WorkerHealth(
+                id="worker-synthetic",
+                status="not_reported",
+                observed_at="not reported",
+                detail="No worker health metadata is present in this synthetic snapshot.",
+                synthetic=True,
+            )
+        else:
+            worker = _mapping(worker)
+            if worker.get("synthetic") is not True:
+                raise FixtureError("worker health must be explicitly synthetic")
+            self._worker_health = WorkerHealth(
+                id=_id(worker),
+                status=_text(worker, "status"),
+                observed_at=_text(worker, "observed_at"),
+                detail=_text(worker, "detail"),
+                synthetic=True,
+            )
 
     def engagements(self) -> tuple[Engagement, ...]:
         return tuple(self._engagements.values())
@@ -168,8 +195,23 @@ class PortalReadStore:
     def engagement(self, engagement_id: str) -> Engagement | None:
         return self._engagements.get(engagement_id)
 
+    def assets(self) -> tuple[Asset, ...]:
+        return tuple(self._assets.values())
+
+    def asset(self, asset_id: str) -> Asset | None:
+        return self._assets.get(asset_id)
+
     def finding(self, finding_id: str) -> Finding | None:
         return self._findings.get(finding_id)
 
+    def findings(self) -> tuple[Finding, ...]:
+        return tuple(self._findings.values())
+
     def report(self, report_id: str) -> Report | None:
         return self._reports.get(report_id)
+
+    def reports(self) -> tuple[Report, ...]:
+        return tuple(self._reports.values())
+
+    def worker_health(self) -> WorkerHealth:
+        return self._worker_health
