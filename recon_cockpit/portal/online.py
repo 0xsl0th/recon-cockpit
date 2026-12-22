@@ -35,6 +35,19 @@ def _bootstrap(args: argparse.Namespace) -> int:
     return 0
 
 
+def _change_password(args: argparse.Namespace) -> int:
+    store = _store(args.database)
+    username = input("Username: ")
+    current_password = getpass.getpass("Current password: ")
+    new_password = getpass.getpass("New password: ")
+    confirmation = getpass.getpass("Confirm new password: ")
+    if new_password != confirmation:
+        raise AuthenticationError("new passwords do not match")
+    Authenticator(store).rotate_password(username, current_password, new_password)
+    print("Changed operator password and revoked all existing sessions.")
+    return 0
+
+
 def _serve(args: argparse.Namespace) -> int:
     public_host = validate_public_host(args.public_host)
     store = _store(args.database)
@@ -58,6 +71,11 @@ def build_parser() -> argparse.ArgumentParser:
     bootstrap = subcommands.add_parser("bootstrap", help="create the single operator interactively")
     bootstrap.add_argument("--database", default=os.environ.get("RECON_ONLINE_DATABASE", DEFAULT_DATABASE))
     bootstrap.set_defaults(handler=_bootstrap)
+    change_password = subcommands.add_parser("change-password", help="rotate the operator password interactively")
+    change_password.add_argument(
+        "--database", default=os.environ.get("RECON_ONLINE_DATABASE", DEFAULT_DATABASE)
+    )
+    change_password.set_defaults(handler=_change_password)
     serve = subcommands.add_parser("serve", help="run the loopback-only authenticated backend")
     serve.add_argument("--database", default=os.environ.get("RECON_ONLINE_DATABASE", DEFAULT_DATABASE))
     serve.add_argument("--public-host", required=True, help="exact Host and HTTPS Origin served by the reverse proxy")

@@ -5,6 +5,7 @@ import os
 import pytest
 
 from recon_cockpit.portal import online
+from recon_cockpit.portal.auth import Authenticator
 from recon_cockpit.portal.online_store import OnlineStore
 from recon_cockpit.portal.store import load_fixture_document
 
@@ -44,6 +45,23 @@ def test_bootstrap_rejects_password_mismatch(tmp_path, monkeypatch, capsys):
     assert "passwords do not match" in capsys.readouterr().err
     store = OnlineStore(path, load_fixture_document(), created_at="2026-01-01T00:00:00Z")
     assert not store.operator_exists()
+
+
+def test_change_password_rotates_credentials_and_revokes_sessions(tmp_path, monkeypatch, capsys):
+    path = database_path(tmp_path)
+    monkeypatch.setattr("builtins.input", lambda prompt: "operator")
+    passwords = iter([PASSWORD, PASSWORD])
+    monkeypatch.setattr(online.getpass, "getpass", lambda prompt: next(passwords))
+    assert online.main(["bootstrap", "--database", str(path)]) == 0
+    store = OnlineStore(path, load_fixture_document(), created_at="2026-01-01T00:00:00Z")
+    token = Authenticator(store).login("operator", PASSWORD, "203.0.113.10")
+
+    passwords = iter([PASSWORD, PASSWORD + " new", PASSWORD + " new"])
+    monkeypatch.setattr(online.getpass, "getpass", lambda prompt: next(passwords))
+    assert online.main(["change-password", "--database", str(path)]) == 0
+    assert Authenticator(store).session(token) is None
+    assert Authenticator(store).login("operator", PASSWORD + " new", "203.0.113.10")
+    assert "revoked all existing sessions" in capsys.readouterr().out
 
 
 def test_serve_requires_bootstrapped_operator_and_valid_configuration(tmp_path, capsys):

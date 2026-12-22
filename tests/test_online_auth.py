@@ -161,3 +161,23 @@ def test_snapshot_digest_tampering_fails_closed(tmp_path):
         connection.execute("UPDATE portal_snapshot SET document_json = '{}', updated_at = 'tampered' WHERE id = 1")
     with pytest.raises(OnlineStoreError, match="digest mismatch"):
         store.snapshot_document()
+
+
+def test_password_rotation_requires_current_password_and_revokes_sessions(tmp_path):
+    store = make_store(tmp_path)
+    authenticator = Authenticator(store)
+    authenticator.bootstrap("operator", PASSWORD, now=99)
+    token = authenticator.login("operator", PASSWORD, SOURCE, now=100)
+    original = dict(store.password_record("operator"))
+
+    with pytest.raises(AuthenticationError, match="invalid username or current password"):
+        authenticator.rotate_password("operator", "incorrect password", PASSWORD + " new", now=101)
+    assert dict(store.password_record("operator")) == original
+    assert authenticator.session(token, now=102) is not None
+
+    authenticator.rotate_password("operator", PASSWORD, PASSWORD + " new", now=103)
+    assert authenticator.session(token, now=104) is None
+    with pytest.raises(AuthenticationError, match="invalid username or password"):
+        authenticator.login("operator", PASSWORD, SOURCE, now=105)
+    replacement = authenticator.login("operator", PASSWORD + " new", SOURCE, now=106)
+    assert authenticator.session(replacement, now=107) is not None

@@ -66,13 +66,17 @@ class Authenticator:
     def __init__(self, store: OnlineStore) -> None:
         self.store = store
 
-    def bootstrap(self, username: str, password: str, *, now: int | None = None) -> None:
-        if not USERNAME.fullmatch(username):
-            raise AuthenticationError("username must be 3-64 letters, digits, dots, underscores, or hyphens")
+    @staticmethod
+    def _validate_password(password: str) -> None:
         if not 14 <= len(password) <= 1024:
             raise AuthenticationError("password must contain 14-1024 characters")
         if password.strip() != password or not password.strip():
             raise AuthenticationError("password must not start or end with whitespace")
+
+    def bootstrap(self, username: str, password: str, *, now: int | None = None) -> None:
+        if not USERNAME.fullmatch(username):
+            raise AuthenticationError("username must be 3-64 letters, digits, dots, underscores, or hyphens")
+        self._validate_password(password)
         salt = secrets.token_bytes(16)
         record: dict[str, str | int] = {
             "username": username,
@@ -84,6 +88,28 @@ class Authenticator:
             "created_at": int(time.time() if now is None else now),
         }
         self.store.create_operator(record)
+
+    def rotate_password(
+        self, username: str, current_password: str, new_password: str, *, now: int | None = None
+    ) -> None:
+        self._validate_password(new_password)
+        record = self.store.password_record(username)
+        if record is None:
+            raise AuthenticationError("invalid username or current password")
+        salt, expected = _password_parameters(record)
+        candidate = _password_hash(current_password, salt, SCRYPT_N, SCRYPT_R, SCRYPT_P)
+        if not hmac.compare_digest(candidate, expected):
+            raise AuthenticationError("invalid username or current password")
+        replacement_salt = secrets.token_bytes(16)
+        replacement_hash = _password_hash(
+            new_password, replacement_salt, SCRYPT_N, SCRYPT_R, SCRYPT_P
+        )
+        self.store.rotate_password(
+            username,
+            replacement_salt.hex(),
+            replacement_hash.hex(),
+            int(time.time() if now is None else now),
+        )
 
     @staticmethod
     def _throttle_key(username: str, source_address: str) -> str:

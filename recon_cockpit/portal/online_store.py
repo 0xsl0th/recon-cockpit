@@ -201,6 +201,20 @@ class OnlineStore:
         with self._connect() as connection:
             return connection.execute("SELECT * FROM operator WHERE username = ?", (username,)).fetchone()
 
+    def rotate_password(self, username: str, salt: str, password_hash: str, now: int) -> None:
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            cursor = connection.execute(
+                "UPDATE operator SET password_salt = ?, password_hash = ? WHERE id = 1 AND username = ?",
+                (salt, password_hash, username),
+            )
+            if cursor.rowcount != 1:
+                raise OnlineStoreError("the bootstrapped operator could not be updated")
+            connection.execute(
+                "UPDATE sessions SET revoked_at = ? WHERE username = ? AND revoked_at IS NULL",
+                (now, username),
+            )
+
     def create_session(self, token_hash: str, username: str, now: int, absolute_expires_at: int) -> None:
         with self._connect() as connection:
             connection.execute(
