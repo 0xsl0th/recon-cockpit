@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .models import Engagement, Finding, Report
+from .models import Asset, Engagement, Finding, Report, WorkerHealth
 from .store import PortalReadStore
 
 
@@ -23,14 +23,32 @@ class PortalService:
             raise NotFoundError("engagement not found")
         return engagement
 
+    def list_assets(self) -> tuple[Asset, ...]:
+        return self._store.assets()
+
+    def get_asset(self, asset_id: str) -> Asset:
+        asset = self._store.asset(asset_id)
+        if asset is None:
+            raise NotFoundError("asset not found")
+        return asset
+
     def get_finding(self, finding_id: str) -> Finding:
         finding = self._store.finding(finding_id)
         if finding is None:
             raise NotFoundError("finding not found")
         return finding
 
+    def list_findings(self) -> tuple[Finding, ...]:
+        return self._store.findings()
+
     def get_report(self, report_id: str) -> Report:
         report = self._store.report(report_id)
         if report is None:
             raise NotFoundError("report not found")
         return report
+
+    def list_reports(self) -> tuple[Report, ...]:
+        return self._store.reports()
+
+    def get_worker_health(self) -> WorkerHealth:
+        return self._store.worker_health()

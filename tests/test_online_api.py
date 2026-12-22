@@ -1,0 +1,482 @@
+"""Focused HTTP boundary tests for the private online portal."""
+
+from contextlib import contextmanager
+from http.client import HTTPConnection, HTTPResponse
+import json
+import os
+import re
+import socket
+import threading
+from urllib.parse import urlencode
+
+import pytest
+
+from recon_cockpit.portal.auth import Authenticator
+from recon_cockpit.portal.online_server import (
+    LOGIN_COOKIE,
+    MAX_BODY_BYTES,
+    RATE_LIMIT,
+    SESSION_COOKIE,
+    create_online_server,
+    validate_public_host,
+)
+from recon_cockpit.portal.online_store import OnlineStore, OnlineStoreError
+from recon_cockpit.portal.store import load_fixture_document
+
+
+PASSWORD = "a sufficiently long test password"
+PUBLIC_HOST = "portal.example.test"
+SOURCE = "203.0.113.10"
+BASE_HEADERS = {
+    "Host": PUBLIC_HOST,
+    "X-Forwarded-Proto": "https",
+    "X-Forwarded-For": SOURCE,
+}
+
+
+def make_store(tmp_path):
+    os.chmod(tmp_path, 0o700)
+    store = OnlineStore(
+        tmp_path / "online.sqlite3",
+        load_fixture_document(),
+        created_at="2026-01-01T00:00:00Z",
+    )
+    Authenticator(store).bootstrap("operator", PASSWORD, now=100)
+    return store
+
+
+@contextmanager
+def running_server(store, clock=lambda: 1_000):
+    server = create_online_server(0, store, PUBLIC_HOST, clock=clock)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield server
+    finally:
+        server.shutdown()
+        thread.join(timeout=5)
+        server.server_close()
+
+
+def request(server, method, path, *, headers=None, body=None):
+    connection = HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+    merged_headers = dict(BASE_HEADERS)
+    if headers:
+        merged_headers.update(headers)
+    if isinstance(body, dict):
+        body = urlencode(body)
+        merged_headers.setdefault("Content-Type", "application/x-www-form-urlencoded")
+    try:
+        connection.request(method, path, body=body, headers=merged_headers)
+        response = connection.getresponse()
+        payload = response.read()
+        return response, payload
+    finally:
+        connection.close()
+
+
+def raw_get(server, extra_header):
+    headers = [*BASE_HEADERS.items(), ("Cookie", "first=value"), extra_header]
+    request_bytes = (
+        "GET /login HTTP/1.1\r\n"
+        + "".join(f"{name}: {value}\r\n" for name, value in headers)
+        + "Connection: close\r\n\r\n"
+    ).encode("ascii")
+    with socket.create_connection(("127.0.0.1", server.server_port), timeout=5) as connection:
+        connection.sendall(request_bytes)
+        response = HTTPResponse(connection, method="GET")
+        response.begin()
+        response.read()
+        return response
+
+
+def login(server):
+    response, body = request(server, "GET", "/login")
+    assert response.status == 200
+    login_cookie = response.getheader("Set-Cookie").split(";", 1)[0]
+    csrf_token = re.search(rb'name="csrf_token" value="([a-f0-9]+)"', body).group(1).decode()
+    response, _ = request(
+        server,
+        "POST",
+        "/login",
+        headers={
+            "Cookie": login_cookie,
+            "Origin": f"https://{PUBLIC_HOST}",
+        },
+        body={"username": "operator", "password": PASSWORD, "csrf_token": csrf_token},
+    )
+    assert response.status == 303
+    session_cookie = next(
+        value.split(";", 1)[0]
+        for value in response.msg.get_all("Set-Cookie")
+        if value.startswith(f"{SESSION_COOKIE}=")
+    )
+    return session_cookie
+
+
+def session_csrf(server, session_cookie):
+    response, body = request(server, "GET", "/engagements", headers={"Cookie": session_cookie})
+    assert response.status == 200
+    return re.search(rb'name="csrf_token" value="([a-f0-9]+)"', body).group(1).decode()
+
+
+def assert_security_headers(response: HTTPResponse):
+    assert response.getheader("Cache-Control") == "no-store"
+    assert response.getheader("X-Content-Type-Options") == "nosniff"
+    assert response.getheader("X-Frame-Options") == "DENY"
+    assert response.getheader("Strict-Transport-Security") == "max-age=31536000"
+    assert response.getheader("Referrer-Policy") == "no-referrer"
+    assert response.getheader("Cross-Origin-Opener-Policy") == "same-origin"
+    assert response.getheader("Cross-Origin-Resource-Policy") == "same-origin"
+    assert "default-src 'none'" in response.getheader("Content-Security-Policy")
+    assert "frame-ancestors 'none'" in response.getheader("Content-Security-Policy")
+
+
+def test_login_logout_and_secure_persistent_session(tmp_path):
+    store = make_store(tmp_path)
+    with running_server(store) as server:
+        response, body = request(server, "GET", "/")
+        assert response.status == 303
+        assert response.getheader("Location") == "/login"
+        assert_security_headers(response)
+
+        response, body = request(server, "GET", "/login")
+        login_cookie = response.getheader("Set-Cookie")
+        assert login_cookie.startswith(f"{LOGIN_COOKIE}=")
+        for attribute in ("Path=/", "Secure", "HttpOnly", "SameSite=Strict", "Max-Age=900"):
+            assert attribute in login_cookie
+        csrf_token = re.search(rb'name="csrf_token" value="([a-f0-9]+)"', body).group(1).decode()
+
+        response, _ = request(
+            server,
+            "POST",
+            "/login",
+            headers={"Cookie": login_cookie.split(";", 1)[0], "Origin": f"https://{PUBLIC_HOST}"},
+            body={"username": "operator", "password": PASSWORD, "csrf_token": csrf_token},
+        )
+        assert response.status == 303
+        cookies = response.msg.get_all("Set-Cookie")
+        session_cookie = next(value for value in cookies if value.startswith(f"{SESSION_COOKIE}="))
+        assert "Max-Age=43200" in session_cookie
+        for attribute in ("Path=/", "Secure", "HttpOnly", "SameSite=Strict"):
+            assert attribute in session_cookie
+        assert any(value.startswith(f"{LOGIN_COOKIE}=;") and "Max-Age=0" in value for value in cookies)
+        session = session_cookie.split(";", 1)[0]
+
+        response, body = request(server, "GET", "/", headers={"Cookie": session})
+        assert response.status == 303
+        assert response.getheader("Location") == "/engagements"
+        csrf_token = session_csrf(server, session)
+        response, _ = request(
+            server,
+            "POST",
+            "/logout",
+            headers={"Cookie": session, "Origin": f"https://{PUBLIC_HOST}"},
+            body={"csrf_token": csrf_token},
+        )
+        assert response.status == 303
+        assert response.getheader("Location") == "/login"
+        assert "Max-Age=0" in response.getheader("Set-Cookie")
+        response, _ = request(server, "GET", "/engagements", headers={"Cookie": session})
+        assert response.status == 401
+
+    with running_server(store) as restarted:
+        session = login(restarted)
+        response, _ = request(restarted, "GET", "/engagements", headers={"Cookie": session})
+        assert response.status == 200
+    event_details = [(event["event_type"], event["detail"]) for event in store.audit_events()]
+    assert ("authentication", "session_created") in event_details
+    assert ("authentication", "session_revoked") in event_details
+    assert ("portal_read", "engagements.list") in event_details
+
+
+def test_invalid_credentials_and_login_throttling(tmp_path):
+    store = make_store(tmp_path)
+    with running_server(store) as server:
+        for attempt in range(5):
+            response, body = request(server, "GET", "/login")
+            cookie = response.getheader("Set-Cookie").split(";", 1)[0]
+            csrf_token = re.search(rb'name="csrf_token" value="([a-f0-9]+)"', body).group(1).decode()
+            response, body = request(
+                server,
+                "POST",
+                "/login",
+                headers={"Cookie": cookie, "Origin": f"https://{PUBLIC_HOST}"},
+                body={"username": "operator", "password": "incorrect password", "csrf_token": csrf_token},
+            )
+            assert response.status == (429 if attempt == 4 else 401)
+            assert b"Invalid username or password" in body or b"Too many login attempts" in body
+        assert response.getheader("Retry-After") == "900"
+    assert any(event["outcome"] == "throttled" for event in store.audit_events())
+
+
+@pytest.mark.parametrize(
+    "path,expected",
+    [
+        ("/engagements", "eng-web-demo"),
+        ("/engagements/eng-web-demo", "eng-web-demo"),
+        ("/assets", "asset-web-demo"),
+        ("/assets/asset-web-demo", "asset-web-demo"),
+        ("/findings", "finding-headers-demo"),
+        ("/findings/finding-headers-demo", "finding-headers-demo"),
+        ("/reports", "report-web-demo"),
+        ("/reports/report-web-demo", "report-web-demo"),
+        ("/worker-health", "worker-synthetic"),
+    ],
+)
+def test_every_html_read_route_requires_authentication_and_escapes_fixture(tmp_path, path, expected):
+    document = load_fixture_document()
+    document["engagements"][0]["name"] = 'Synthetic <script>alert("x")</script>'
+    os.chmod(tmp_path, 0o700)
+    store = OnlineStore(tmp_path / "online.sqlite3", document, created_at="2026-01-01T00:00:00Z")
+    Authenticator(store).bootstrap("operator", PASSWORD)
+    with running_server(store) as server:
+        response, _ = request(server, "GET", path)
+        assert response.status == 401
+        session = login(server)
+        response, body = request(server, "GET", path, headers={"Cookie": session})
+        assert response.status == 200
+        assert response.getheader("Content-Type") == "text/html; charset=utf-8"
+        assert expected.encode() in body
+        assert b"<script>alert" not in body
+        if path.startswith("/engagements"):
+            assert b"Synthetic &lt;script&gt;" in body
+        assert_security_headers(response)
+
+
+@pytest.mark.parametrize(
+    "path,key,expected",
+    [
+        ("/api/v1/engagements", "id", "eng-web-demo"),
+        ("/api/v1/engagements/eng-web-demo", "id", "eng-web-demo"),
+        ("/api/v1/assets", "id", "asset-web-demo"),
+        ("/api/v1/assets/asset-web-demo", "id", "asset-web-demo"),
+        ("/api/v1/findings", "id", "finding-headers-demo"),
+        ("/api/v1/findings/finding-headers-demo", "id", "finding-headers-demo"),
+        ("/api/v1/reports", "id", "report-web-demo"),
+        ("/api/v1/reports/report-web-demo", "id", "report-web-demo"),
+        ("/api/v1/worker-health", "id", "worker-synthetic"),
+    ],
+)
+def test_every_json_read_route_is_fixed_and_read_only(tmp_path, path, key, expected):
+    store = make_store(tmp_path)
+    with running_server(store) as server:
+        response, body = request(server, "GET", path)
+        assert response.status == 401
+        assert json.loads(body) == {"error": "authentication_required"}
+        session = login(server)
+        response, body = request(server, "GET", path, headers={"Cookie": session})
+        assert response.status == 200
+        payload = json.loads(body)
+        item = payload[0] if isinstance(payload, list) else payload
+        assert item[key] == expected
+        if "finding" in path:
+            assert all("content" not in entry for entry in item.get("evidence", []))
+        response, _ = request(server, "POST", path, headers={"Cookie": session}, body="")
+        assert response.status == 405
+        assert response.getheader("Allow") == "GET, HEAD"
+
+
+def test_evidence_metadata_and_worker_health_are_sanitized(tmp_path):
+    store = make_store(tmp_path)
+    with running_server(store) as server:
+        session = login(server)
+        response, body = request(server, "GET", "/api/v1/findings/finding-headers-demo", headers={"Cookie": session})
+        finding = json.loads(body)
+        assert finding["evidence"][0]["id"] == "evidence-headers-demo"
+        assert set(finding["evidence"][0]) == {
+            "id", "name", "media_type", "size_bytes", "sha256", "captured_at", "description"
+        }
+        response, body = request(server, "GET", "/api/v1/worker-health", headers={"Cookie": session})
+        worker = json.loads(body)
+        assert worker["synthetic"] is True
+        assert worker["status"] == "offline"
+
+
+@pytest.mark.parametrize(
+    "headers,status",
+    [
+        ({"Host": "other.example.test"}, 403),
+        ({"Host": "portal.example.test, other.example.test"}, 403),
+        ({"X-Forwarded-Proto": "http"}, 403),
+        ({"X-Forwarded-Proto": "https, https"}, 403),
+        ({"X-Forwarded-For": "not-an-address"}, 403),
+        ({"X-Forwarded-For": "127.0.0.1"}, 403),
+        ({"X-Forwarded-For": f"{SOURCE}, 198.51.100.2"}, 403),
+        ({"X-Forwarded-For": ""}, 403),
+    ],
+)
+def test_proxy_headers_fail_closed(tmp_path, headers, status):
+    store = make_store(tmp_path)
+    with running_server(store) as server:
+        response, _ = request(server, "GET", "/login", headers=headers)
+        assert response.status == status
+
+
+@pytest.mark.parametrize("missing", ["Host", "X-Forwarded-Proto", "X-Forwarded-For"])
+def test_required_proxy_header_cannot_be_omitted(tmp_path, missing):
+    store = make_store(tmp_path)
+    with running_server(store) as server:
+        response, _ = request(server, "GET", "/login", headers={missing: ""})
+        assert response.status == 403
+
+
+@pytest.mark.parametrize(
+    "header,status",
+    [
+        (("Host", PUBLIC_HOST), 403),
+        (("X-Forwarded-Proto", "https"), 403),
+        (("X-Forwarded-For", SOURCE), 403),
+        (("Cookie", "duplicate=value"), 400),
+    ],
+)
+def test_duplicate_security_headers_are_rejected(tmp_path, header, status):
+    store = make_store(tmp_path)
+    with running_server(store) as server:
+        response = raw_get(server, header)
+        assert response.status == status
+
+
+def test_csrf_origin_cookie_and_form_validation(tmp_path):
+    store = make_store(tmp_path)
+    with running_server(store) as server:
+        response, body = request(server, "GET", "/login")
+        cookie = response.getheader("Set-Cookie").split(";", 1)[0]
+        csrf_token = re.search(rb'name="csrf_token" value="([a-f0-9]+)"', body).group(1).decode()
+        form = {"username": "operator", "password": PASSWORD, "csrf_token": csrf_token}
+        response, _ = request(
+            server, "POST", "/login", headers={"Cookie": cookie, "Origin": "https://evil.example.test"}, body=form
+        )
+        assert response.status == 403
+        response, _ = request(
+            server, "POST", "/login", headers={"Cookie": cookie, "Origin": f"https://{PUBLIC_HOST}"},
+            body={**form, "csrf_token": "0" * 64},
+        )
+        assert response.status == 403
+        response, _ = request(
+            server, "POST", "/login", headers={"Origin": f"https://{PUBLIC_HOST}"}, body=form
+        )
+        assert response.status == 403
+        response, _ = request(
+            server, "POST", "/login", headers={
+                "Cookie": cookie, "Origin": f"https://{PUBLIC_HOST}",
+                "Content-Type": "application/x-www-form-urlencoded",
+            },
+            body=urlencode(form) + "&username=duplicate",
+        )
+        assert response.status == 400
+        response, _ = request(
+            server, "POST", "/login", headers={
+                "Cookie": cookie, "Origin": f"https://{PUBLIC_HOST}",
+                "Content-Type": "application/x-www-form-urlencoded",
+            },
+            body=urlencode(form) + "&unexpected=value",
+        )
+        assert response.status == 400
+        response, _ = request(
+            server, "POST", "/login", headers={
+                "Cookie": cookie, "Origin": f"https://{PUBLIC_HOST}",
+                "Content-Type": "application/x-www-form-urlencoded",
+            },
+            body=urlencode(form) + "%ZZ",
+        )
+        assert response.status == 400
+        assert any(event["event_type"] == "login_csrf" for event in store.audit_events())
+
+
+def test_logout_rejects_cross_origin_and_csrf_from_another_session(tmp_path):
+    store = make_store(tmp_path)
+    with running_server(store) as server:
+        first = login(server)
+        second = login(server)
+        second_csrf = session_csrf(server, second)
+        response, _ = request(
+            server, "POST", "/logout", headers={"Cookie": first, "Origin": f"https://{PUBLIC_HOST}"},
+            body={"csrf_token": second_csrf},
+        )
+        assert response.status == 403
+        first_csrf = session_csrf(server, first)
+        response, _ = request(
+            server, "POST", "/logout", headers={"Cookie": first, "Origin": "https://evil.example.test"},
+            body={"csrf_token": first_csrf},
+        )
+        assert response.status == 403
+        response, _ = request(server, "GET", "/engagements", headers={"Cookie": first})
+        assert response.status == 200
+        assert any(event["event_type"] == "logout_csrf" for event in store.audit_events())
+
+
+def test_body_limits_methods_head_and_unknown_routes(tmp_path):
+    store = make_store(tmp_path)
+    with running_server(store) as server:
+        response, body = request(server, "GET", "/does-not-exist")
+        assert response.status == 404
+        response, body = request(server, "GET", "/api/v1/does-not-exist")
+        assert response.status == 404
+        assert json.loads(body) == {"error": "not_found"}
+        response, _ = request(server, "PUT", "/engagements")
+        assert response.status == 405
+        response, body = request(server, "HEAD", "/login")
+        assert response.status == 200
+        assert body == b""
+        assert int(response.getheader("Content-Length")) > 0
+        response, _ = request(server, "GET", "/login", body="not-allowed")
+        assert response.status == 400
+        response, _ = request(
+            server, "POST", "/login", headers={"Content-Length": str(MAX_BODY_BYTES + 1)}, body=""
+        )
+        assert response.status == 413
+        response, _ = request(
+            server, "POST", "/login", headers={"Transfer-Encoding": "chunked"}, body=""
+        )
+        assert response.status == 400
+        response, _ = request(
+            server, "POST", "/login", headers={"Content-Type": "application/json"}, body="{}"
+        )
+        assert response.status == 415
+        response, _ = request(server, "GET", "/engagements?name=ignored")
+        assert response.status == 400
+
+
+def test_static_css_is_public_but_other_files_are_not(tmp_path):
+    store = make_store(tmp_path)
+    with running_server(store) as server:
+        response, body = request(server, "GET", "/static/portal.css")
+        assert response.status == 200
+        assert response.getheader("Content-Type") == "text/css; charset=utf-8"
+        assert b"body" in body
+        for path in ("/api/v1/execute", "/api/v1/import", "/api/v1/files", "/static/online_server.py"):
+            response, _ = request(server, "GET", path)
+            assert response.status == 404
+
+
+def test_request_rate_limit_is_audited(tmp_path):
+    store = make_store(tmp_path)
+    with running_server(store) as server:
+        for _ in range(RATE_LIMIT):
+            response, _ = request(server, "GET", "/static/portal.css")
+            assert response.status == 200
+        response, _ = request(server, "GET", "/static/portal.css")
+        assert response.status == 429
+        assert response.getheader("Retry-After") == "60"
+    events = store.audit_events()
+    assert any(event["event_type"] == "rate_limit" and event["source_address"] == SOURCE for event in events)
+    assert any(event["detail"] == "rate_limited" for event in events)
+
+
+def test_loopback_binding_and_configuration_validation(tmp_path):
+    store = make_store(tmp_path)
+    server = create_online_server(0, store, PUBLIC_HOST)
+    try:
+        assert server.server_address[0] == "127.0.0.1"
+    finally:
+        server.server_close()
+    for port in (-1, 65536):
+        with pytest.raises(ValueError, match="port"):
+            create_online_server(port, store, PUBLIC_HOST)
+    for host in ("", "UPPER.example.test", "example.test:0", "example.test:65536", "example..test"):
+        with pytest.raises(ValueError):
+            validate_public_host(host)
+    empty = OnlineStore(tmp_path / "empty.sqlite3", load_fixture_document(), created_at="2026-01-01T00:00:00Z")
+    with pytest.raises(OnlineStoreError, match="bootstrap"):
+        create_online_server(0, empty, PUBLIC_HOST)

@@ -5,16 +5,27 @@ from __future__ import annotations
 from html import escape
 from typing import Any
 
-from .models import Asset, Engagement, EvidenceMetadata, Finding, Report
+from .models import Asset, Engagement, EvidenceMetadata, Finding, Report, WorkerHealth
 
 
 def asset_json(asset: Asset) -> dict[str, Any]:
     return {
         "id": asset.id,
+        "engagement_id": asset.engagement_id,
         "hostname": asset.hostname,
         "address": asset.address,
         "kind": asset.kind,
         "notes": asset.notes,
+    }
+
+
+def worker_health_json(worker: WorkerHealth) -> dict[str, Any]:
+    return {
+        "id": worker.id,
+        "status": worker.status,
+        "observed_at": worker.observed_at,
+        "detail": worker.detail,
+        "synthetic": worker.synthetic,
     }
 
 

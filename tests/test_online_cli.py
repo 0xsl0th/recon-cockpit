@@ -1,0 +1,106 @@
+"""Focused CLI tests for online portal bootstrap and serving."""
+
+import os
+
+import pytest
+
+from recon_cockpit.portal import online
+from recon_cockpit.portal.online_store import OnlineStore
+from recon_cockpit.portal.store import load_fixture_document
+
+
+PASSWORD = "a sufficiently long test password"
+
+
+def database_path(tmp_path):
+    os.chmod(tmp_path, 0o700)
+    return tmp_path / "online.sqlite3"
+
+
+def test_bootstrap_is_interactive_persists_hashes_and_refuses_second_user(tmp_path, monkeypatch, capsys):
+    path = database_path(tmp_path)
+    monkeypatch.setattr("builtins.input", lambda prompt: "operator")
+    passwords = iter([PASSWORD, PASSWORD])
+    monkeypatch.setattr(online.getpass, "getpass", lambda prompt: next(passwords))
+
+    assert online.main(["bootstrap", "--database", str(path)]) == 0
+    store = OnlineStore(path, load_fixture_document(), created_at="2026-01-01T00:00:00Z")
+    record = store.password_record("operator")
+    assert record["password_hash"] != PASSWORD
+    assert len(record["password_hash"]) == 64
+    assert "Bootstrapped operator 'operator'" in capsys.readouterr().out
+
+    assert online.main(["bootstrap", "--database", str(path)]) == 2
+    assert "already been bootstrapped" in capsys.readouterr().err
+
+
+def test_bootstrap_rejects_password_mismatch(tmp_path, monkeypatch, capsys):
+    path = database_path(tmp_path)
+    monkeypatch.setattr("builtins.input", lambda prompt: "operator")
+    passwords = iter([PASSWORD, PASSWORD + " different"])
+    monkeypatch.setattr(online.getpass, "getpass", lambda prompt: next(passwords))
+
+    assert online.main(["bootstrap", "--database", str(path)]) == 2
+    assert "passwords do not match" in capsys.readouterr().err
+    store = OnlineStore(path, load_fixture_document(), created_at="2026-01-01T00:00:00Z")
+    assert not store.operator_exists()
+
+
+def test_serve_requires_bootstrapped_operator_and_valid_configuration(tmp_path, capsys):
+    path = database_path(tmp_path)
+    assert online.main(["serve", "--database", str(path), "--public-host", "portal.example.test"]) == 2
+    assert "bootstrap" in capsys.readouterr().err
+    assert online.main(
+        ["serve", "--database", str(path), "--public-host", "INVALID HOST", "--port", "0"]
+    ) == 2
+    assert "public host" in capsys.readouterr().err
+    assert online.main(
+        ["serve", "--database", str(path), "--public-host", "portal.example.test", "--port", "65536"]
+    ) == 2
+    assert "port" in capsys.readouterr().err
+
+
+def test_serve_uses_loopback_and_closes_cleanly(tmp_path, monkeypatch, capsys):
+    path = database_path(tmp_path)
+    monkeypatch.setattr("builtins.input", lambda prompt: "operator")
+    passwords = iter([PASSWORD, PASSWORD])
+    monkeypatch.setattr(online.getpass, "getpass", lambda prompt: next(passwords))
+    assert online.main(["bootstrap", "--database", str(path)]) == 0
+
+    class FakeServer:
+        server_address = ("127.0.0.1", 8443)
+        closed = False
+
+        def serve_forever(self):
+            raise KeyboardInterrupt
+
+        def server_close(self):
+            self.closed = True
+
+    fake = FakeServer()
+    arguments = {}
+
+    def create(port, store, public_host):
+        arguments.update(port=port, store=store, public_host=public_host)
+        return fake
+
+    monkeypatch.setattr(online, "create_online_server", create)
+    assert online.main(
+        ["serve", "--database", str(path), "--public-host", "portal.example.test", "--port", "8443"]
+    ) == 0
+    assert arguments["port"] == 8443
+    assert arguments["public_host"] == "portal.example.test"
+    assert fake.closed
+    output = capsys.readouterr().out
+    assert "http://127.0.0.1:8443" in output
+    assert "https://portal.example.test/" in output
+    assert "no execution" in output.lower() or "remote execution" in output.lower()
+
+
+def test_parser_uses_environment_database_and_requires_public_host(tmp_path, monkeypatch):
+    path = database_path(tmp_path)
+    monkeypatch.setenv("RECON_ONLINE_DATABASE", str(path))
+    parser = online.build_parser()
+    assert parser.parse_args(["bootstrap"]).database == str(path)
+    with pytest.raises(SystemExit):
+        parser.parse_args(["serve"])
