@@ -21,6 +21,16 @@ The default database is
 the service user with mode `0700`; the database must have mode `0600`.
 Bootstrap refuses to create a second operator.
 
+Rotate the operator password interactively while the service is stopped:
+
+```bash
+python -m recon_cockpit.portal.online change-password
+```
+
+Rotation requires the current password, writes a fresh scrypt salt and hash,
+and immediately revokes every existing operator session. The next login must
+use the new password. Keep the database permissions unchanged during rotation.
+
 The backend always binds to `127.0.0.1` (port `8443` by default) and speaks plain HTTP only on that
 loopback socket. It is not a directly usable development listener: every
 request must have the exact configured `Host`, `X-Forwarded-Proto: https`, and
