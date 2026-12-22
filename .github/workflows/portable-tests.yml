@@ -17,9 +17,9 @@ jobs:
   portable:
     name: Portable (${{ matrix.os }}, Python ${{ matrix.python }})
     runs-on: ${{ matrix.os }}
-    # The expanded portable suite can exceed twenty minutes on slower runners.
+    # The expanded portable suite can exceed thirty minutes on slower runners.
     # Keep time for setup and the completeness guard; native limits are separate.
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
