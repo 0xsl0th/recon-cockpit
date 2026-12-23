@@ -17,6 +17,16 @@ ActionExecutor = Callable[..., bytes]
 
 
 @dataclass(frozen=True, slots=True)
+class OnlineActionAuditRecord:
+    request_id: str
+    intent_sha256: str
+    action: str
+    status: str
+    output_sha256: str
+    output_bytes: int
+
+
+@dataclass(frozen=True, slots=True)
 class OnlineActionResult:
     request_id: str
     intent_sha256: str
@@ -36,13 +46,18 @@ class OnlineActionDispatcher:
         self,
         approvals: OnlineActionApprovalStore,
         executors: Mapping[str, ActionExecutor],
+        *,
+        audit: Callable[[OnlineActionAuditRecord], None] | None = None,
     ):
         if set(executors) != set(SUPPORTED_ACTIONS) or not all(
             callable(executors[action]) for action in SUPPORTED_ACTIONS
         ):
             raise ValueError("typed executor registry is invalid")
+        if audit is not None and not callable(audit):
+            raise ValueError("action audit sink is invalid")
         self._approvals = approvals
         self._executors = MappingProxyType(dict(executors))
+        self._audit = audit
 
     def dispatch(
         self,
@@ -60,9 +75,30 @@ class OnlineActionDispatcher:
         intent = bound.intent
 
         def result(status: str, output: bytes = b"") -> OnlineActionResult:
-            return OnlineActionResult(
+            action_result = OnlineActionResult(
                 intent.request_id, intent.intent_sha256, intent.action, status, output
             )
+            if self._audit is None:
+                return action_result
+            try:
+                self._audit(
+                    OnlineActionAuditRecord(
+                        request_id=action_result.request_id,
+                        intent_sha256=action_result.intent_sha256,
+                        action=action_result.action,
+                        status=action_result.status,
+                        output_sha256=action_result.output_sha256,
+                        output_bytes=len(action_result.output),
+                    )
+                )
+            except Exception:
+                return OnlineActionResult(
+                    intent.request_id,
+                    intent.intent_sha256,
+                    intent.action,
+                    "audit_failed",
+                )
+            return action_result
 
         approval_error = self._approvals.consume(approval_reference, bound)
         if approval_error is not None:

@@ -46,9 +46,11 @@ def scoped_action(action="http_headers"):
     return bind_action_scope(intent=intent, engagement=engagement)
 
 
-def dispatcher(approvals, headers, identify=lambda bound: b"identify"):
+def dispatcher(approvals, headers, identify=lambda bound: b"identify", *, audit=None):
     return OnlineActionDispatcher(
-        approvals, {"http_headers": headers, "http_identify": identify}
+        approvals,
+        {"http_headers": headers, "http_identify": identify},
+        audit=audit,
     )
 
 
@@ -188,3 +190,52 @@ def test_requires_exactly_the_closed_typed_executor_registry():
         OnlineActionDispatcher(approvals, {"http_headers": lambda bound: b""})
     with pytest.raises(ValueError, match="registry"):
         dispatcher(approvals, lambda bound: b"", identify="not callable")
+
+
+def test_emits_metadata_only_audit_records_for_every_dispatch_outcome():
+    approvals = OnlineActionApprovalStore()
+    bound = scoped_action()
+    grant = approvals.issue(bound)
+    records = []
+    service = dispatcher(approvals, lambda scoped: b"synthetic", audit=records.append)
+
+    succeeded = service.dispatch(bound, grant.reference)
+    replayed = service.dispatch(bound, grant.reference)
+    cancelled_grant = approvals.issue(bound)
+    cancel_event = threading.Event()
+    cancel_event.set()
+    cancelled = service.dispatch(
+        bound, cancelled_grant.reference, cancel_event=cancel_event
+    )
+
+    assert [item.status for item in records] == [
+        "succeeded",
+        "approval_unknown_or_replayed",
+        "cancelled",
+    ]
+    assert [succeeded.status, replayed.status, cancelled.status] == [
+        item.status for item in records
+    ]
+    assert records[0].output_sha256 == hashlib.sha256(b"synthetic").hexdigest()
+    assert records[0].output_bytes == len(b"synthetic")
+    assert all(item.request_id == REQUEST_ID for item in records)
+    assert all(item.intent_sha256 == bound.intent.intent_sha256 for item in records)
+    assert all(not hasattr(item, "output") for item in records)
+
+
+def test_audit_failure_suppresses_output_and_executor_details():
+    approvals = OnlineActionApprovalStore()
+    bound = scoped_action()
+    grant = approvals.issue(bound)
+
+    def fail_audit(record):
+        raise RuntimeError("sensitive audit detail")
+
+    service = dispatcher(
+        approvals, lambda scoped: b"sensitive output", audit=fail_audit
+    )
+
+    result = service.dispatch(bound, grant.reference)
+
+    assert result.status == "audit_failed"
+    assert result.output == b""
