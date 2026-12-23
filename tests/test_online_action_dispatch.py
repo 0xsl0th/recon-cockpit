@@ -1,6 +1,8 @@
 """Focused checks for typed, approval-gated online action dispatch."""
 
 import hashlib
+import threading
+import time
 
 import pytest
 
@@ -130,6 +132,54 @@ def test_revoked_approval_and_invalid_executor_result_fail_closed():
     )
     assert invalid.status == "executor_result_invalid"
     assert invalid.output == b""
+
+
+def test_pre_cancellation_consumes_approval_without_execution():
+    approvals = OnlineActionApprovalStore()
+    bound = scoped_action()
+    grant = approvals.issue(bound)
+    cancel_event = threading.Event()
+    cancel_event.set()
+    calls = []
+    service = dispatcher(approvals, lambda scoped: calls.append(scoped))
+
+    result = service.dispatch(bound, grant.reference, cancel_event=cancel_event)
+    replay = service.dispatch(bound, grant.reference)
+
+    assert result.status == "cancelled"
+    assert result.output == b""
+    assert calls == []
+    assert replay.status == "approval_unknown_or_replayed"
+
+
+def test_in_flight_cancellation_is_sanitized_and_dispatcher_is_reusable():
+    approvals = OnlineActionApprovalStore()
+    bound = scoped_action()
+    grant = approvals.issue(bound)
+    cancel_event = threading.Event()
+
+    def execute(scoped, *, cancel_event):
+        cancel_event.wait(1)
+        raise RuntimeError("sensitive executor detail")
+
+    service = dispatcher(approvals, execute)
+    timer = threading.Timer(0.1, cancel_event.set)
+    started = time.monotonic()
+    timer.start()
+    try:
+        result = service.dispatch(bound, grant.reference, cancel_event=cancel_event)
+    finally:
+        timer.cancel()
+        timer.join()
+
+    assert result.status == "cancelled"
+    assert result.output == b""
+    assert time.monotonic() - started < 3
+    next_bound = scoped_action("http_identify")
+    next_grant = approvals.issue(next_bound)
+    succeeded = service.dispatch(next_bound, next_grant.reference)
+    assert succeeded.status == "succeeded"
+    assert succeeded.output == b"identify"
 
 
 def test_requires_exactly_the_closed_typed_executor_registry():
