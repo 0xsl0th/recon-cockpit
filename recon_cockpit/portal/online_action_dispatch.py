@@ -13,7 +13,7 @@ from .online_action_scope import ScopedReconAction
 from .online_actions import SUPPORTED_ACTIONS
 
 
-ActionExecutor = Callable[[ScopedReconAction], bytes]
+ActionExecutor = Callable[..., bytes]
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,10 +45,18 @@ class OnlineActionDispatcher:
         self._executors = MappingProxyType(dict(executors))
 
     def dispatch(
-        self, bound: ScopedReconAction, approval_reference: str | None
+        self,
+        bound: ScopedReconAction,
+        approval_reference: str | None,
+        *,
+        cancel_event=None,
     ) -> OnlineActionResult:
         if type(bound) is not ScopedReconAction:
             raise TypeError("scoped action is invalid")
+        if cancel_event is not None and not callable(
+            getattr(cancel_event, "is_set", None)
+        ):
+            raise TypeError("dispatch cancellation is invalid")
         intent = bound.intent
 
         def result(status: str, output: bytes = b"") -> OnlineActionResult:
@@ -59,10 +67,21 @@ class OnlineActionDispatcher:
         approval_error = self._approvals.consume(approval_reference, bound)
         if approval_error is not None:
             return result(approval_error)
+        if cancel_event is not None and cancel_event.is_set():
+            return result("cancelled")
         try:
-            output = self._executors[intent.action](bound)
+            if cancel_event is None:
+                output = self._executors[intent.action](bound)
+            else:
+                output = self._executors[intent.action](
+                    bound, cancel_event=cancel_event
+                )
         except Exception:
+            if cancel_event is not None and cancel_event.is_set():
+                return result("cancelled")
             return result("execution_failed")
+        if cancel_event is not None and cancel_event.is_set():
+            return result("cancelled")
         if not isinstance(output, bytes):
             return result("executor_result_invalid")
         maximum = SLOTS[intent.action][4]

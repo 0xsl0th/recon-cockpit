@@ -1,11 +1,13 @@
 """Focused synthetic checks for spawn-isolated typed action execution."""
 
 import os
+import threading
 import time
 
 import pytest
 
 from recon_cockpit.portal.online_action_isolation import (
+    IsolatedActionExecutionCancelled,
     IsolatedActionExecutionError,
     IsolatedActionExecutor,
 )
@@ -71,6 +73,39 @@ def test_timeout_terminates_child_and_new_execution_succeeds():
 
     assert time.monotonic() - started < 3
     identify = executor().execute("http_identify", scoped_action("http_identify"))
+    assert int(identify) != os.getpid()
+
+
+def test_pre_cancelled_execution_does_not_start_a_child():
+    cancel_event = threading.Event()
+    cancel_event.set()
+
+    with pytest.raises(IsolatedActionExecutionCancelled) as captured:
+        executor().execute(
+            "http_headers", scoped_action(), cancel_event=cancel_event
+        )
+
+    assert str(captured.value) == "isolated execution cancelled"
+
+
+def test_in_flight_cancellation_terminates_child_and_allows_reuse():
+    service = executor(child_timeout)
+    cancel_event = threading.Event()
+    timer = threading.Timer(0.1, cancel_event.set)
+    started = time.monotonic()
+    timer.start()
+    try:
+        with pytest.raises(IsolatedActionExecutionCancelled) as captured:
+            service.execute(
+                "http_headers", scoped_action(), cancel_event=cancel_event
+            )
+    finally:
+        timer.cancel()
+        timer.join()
+
+    assert str(captured.value) == "isolated execution cancelled"
+    assert time.monotonic() - started < 3
+    identify = service.execute("http_identify", scoped_action("http_identify"))
     assert int(identify) != os.getpid()
 
 
