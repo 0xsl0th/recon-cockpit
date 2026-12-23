@@ -11,6 +11,7 @@ from recon_cockpit.portal.online_sync import (
     OnlineSyncError,
     canonical_snapshot_json,
     decode_sync_envelope,
+    encode_sync_envelope,
 )
 from recon_cockpit.portal.online_store import OnlineStore
 from recon_cockpit.portal.store import load_fixture_document
@@ -50,6 +51,29 @@ def test_decodes_canonical_digest_checked_envelope():
     assert envelope.observed_at == "2026-12-23T01:02:03.123456Z"
     assert envelope.snapshot["worker_health"]["synthetic"] is True
     assert envelope.snapshot_json == canonical_snapshot_json(envelope.snapshot)
+
+
+def test_worker_encoder_round_trips_and_enforces_the_transport_limit():
+    snapshot = portal_snapshot("encoded")
+    body = encode_sync_envelope(
+        worker_id="kali-lab",
+        sequence=8,
+        observed_at="2026-12-23T01:02:04Z",
+        snapshot=snapshot,
+    )
+
+    envelope = decode_sync_envelope(body)
+    assert envelope.sequence == 8
+    assert envelope.snapshot == snapshot
+    assert len(body) <= MAX_SYNC_BODY_BYTES
+
+    with pytest.raises(OnlineSyncError, match="size limit"):
+        encode_sync_envelope(
+            worker_id="kali-lab",
+            sequence=9,
+            observed_at="2026-12-23T01:02:05Z",
+            snapshot={"padding": "x" * MAX_SYNC_BODY_BYTES},
+        )
 
 
 def test_detects_snapshot_tampering():
