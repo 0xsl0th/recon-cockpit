@@ -11,12 +11,14 @@ import ipaddress
 import json
 import re
 import secrets
+import threading
 import time
 from typing import Any, Callable
 from urllib.parse import parse_qsl
 
 from .auth import Authenticator, AuthenticationError, LoginThrottledError, SessionIdentity, utc_now
 from .online_store import OnlineStore, OnlineStoreError
+from .online_sync import MAX_SYNC_BODY_BYTES, OnlineSyncError, decode_sync_envelope
 from .online_views import (
     render_asset,
     render_assets,
@@ -116,6 +118,7 @@ class OnlinePortalHTTPServer(ThreadingHTTPServer):
             raise OnlineStoreError("bootstrap the single operator before starting the portal")
         self.store = store
         self.service = PortalService(PortalReadStore(store.snapshot_document()))
+        self.sync_lock = threading.Lock()
         self.authenticator = Authenticator(store)
         self.public_host = validate_public_host(public_host)
         self.clock = clock
@@ -201,6 +204,9 @@ class OnlinePortalRequestHandler(BaseHTTPRequestHandler):
             if method != "POST":
                 raise RequestRejected(HTTPStatus.METHOD_NOT_ALLOWED, "method_not_allowed")
             return self._logout(proxy)
+        if path == "/api/v1/sync":
+            self._require_methods("POST")
+            return self._sync(proxy)
         if path == "/":
             self._require_methods("GET", "HEAD")
             self._require_no_body()
@@ -379,6 +385,41 @@ class OnlinePortalRequestHandler(BaseHTTPRequestHandler):
         self.server.store.audit(utc_now(), "authentication", identity.username, proxy.source_address, "success", "session_revoked")
         return self._redirect("/login", headers=(("Set-Cookie", _cookie(SESSION_COOKIE, "", max_age=0)),))
 
+    def _sync(self, proxy: ProxyIdentity) -> Response:
+        identity = self._session()
+        if identity is None:
+            raise RequestRejected(HTTPStatus.UNAUTHORIZED, "authentication_required")
+        self._require_origin()
+        expected = self.server.authenticator.session_csrf(identity)
+        if not self.server.authenticator.csrf_matches(expected, self.headers.get("X-CSRF-Token", "")):
+            self.server.store.audit(
+                utc_now(), "sync_csrf", identity.username, proxy.source_address, "rejected", "csrf_mismatch"
+            )
+            raise RequestRejected(HTTPStatus.FORBIDDEN, "csrf_rejected")
+        try:
+            envelope = decode_sync_envelope(self._sync_body())
+            with self.server.sync_lock:
+                service = PortalService(PortalReadStore(envelope.snapshot))
+                self.server.store.apply_sync_envelope(envelope)
+                self.server.service = service
+        except OnlineSyncError as error:
+            self.server.store.audit(
+                utc_now(), "worker_sync", identity.username, proxy.source_address, "rejected", "invalid_envelope"
+            )
+            raise RequestRejected(HTTPStatus.BAD_REQUEST, "sync_rejected") from error
+        self.server.store.audit(
+            utc_now(),
+            "worker_sync",
+            identity.username,
+            proxy.source_address,
+            "success",
+            f"{envelope.worker_id}:{envelope.sequence}",
+        )
+        body, content_type = _json(
+            {"status": "applied", "worker_id": envelope.worker_id, "sequence": envelope.sequence}
+        )
+        return Response(200, body, content_type)
+
     def _proxy_identity(self) -> ProxyIdentity:
         if self.client_address[0] != "127.0.0.1":
             raise RequestRejected(HTTPStatus.FORBIDDEN, "untrusted_proxy")
@@ -423,20 +464,35 @@ class OnlinePortalRequestHandler(BaseHTTPRequestHandler):
         if self.command not in methods:
             raise RequestRejected(HTTPStatus.METHOD_NOT_ALLOWED, "method_not_allowed")
 
-    def _content_length(self) -> int:
+    def _content_length(self, maximum: int = MAX_BODY_BYTES) -> int:
         raw = self.headers.get("Content-Length")
         if raw is None:
             return 0
         if not raw.isascii() or not raw.isdigit():
             raise RequestRejected(HTTPStatus.BAD_REQUEST, "invalid_content_length")
         length = int(raw)
-        if length > MAX_BODY_BYTES:
+        if length > maximum:
             raise RequestRejected(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "body_too_large")
         return length
 
     def _require_no_body(self) -> None:
         if self._content_length() != 0:
             raise RequestRejected(HTTPStatus.BAD_REQUEST, "body_not_allowed")
+
+    def _sync_body(self) -> bytes:
+        length = self._content_length(MAX_SYNC_BODY_BYTES)
+        content_type = self.headers.get("Content-Type", "")
+        media_type, separator, parameters = content_type.partition(";")
+        if media_type.strip().lower() != "application/json":
+            raise RequestRejected(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "unsupported_content_type")
+        if separator and parameters.strip().lower() not in {"charset=utf-8", 'charset="utf-8"'}:
+            raise RequestRejected(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "unsupported_content_type")
+        if length == 0:
+            raise RequestRejected(HTTPStatus.BAD_REQUEST, "sync_body_required")
+        body = self.rfile.read(length)
+        if len(body) != length:
+            raise RequestRejected(HTTPStatus.BAD_REQUEST, "incomplete_sync_body")
+        return body
 
     def _form_data(self, expected_fields: set[str]) -> dict[str, str]:
         length = self._content_length()
