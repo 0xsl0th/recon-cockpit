@@ -21,10 +21,14 @@ from recon_cockpit.portal.online_server import (
     create_online_server,
     validate_public_host,
 )
+from recon_cockpit.portal.online_actions import encode_action_intent
 from recon_cockpit.portal.online_store import OnlineStore, OnlineStoreError
 from recon_cockpit.portal.online_sync import SYNC_PROTOCOL, canonical_snapshot_json
 from recon_cockpit.portal.online_sync_client import OnlineSyncClient
 from recon_cockpit.portal.store import load_fixture_document
+from recon_cockpit.portal.service import PortalService
+from recon_cockpit.portal.store import PortalReadStore
+from recon_cockpit.secure_agent.configurable_scope import encode as encode_scope
 
 
 PASSWORD = "a sufficiently long test password"
@@ -494,6 +498,56 @@ def test_authenticated_sync_applies_snapshot_and_rejects_invalid_requests(tmp_pa
         assert response.status == 200
         assert json.loads(response_body)["detail"] == "synchronized synthetic snapshot"
         assert any(event["event_type"] == "worker_sync" for event in store.audit_events())
+
+
+def test_authenticated_action_validation_binds_stored_scope_without_executing(tmp_path):
+    store = make_store(tmp_path)
+    with running_server(store) as server:
+        document = load_fixture_document()
+        document["engagements"][0]["status"] = "active"
+        document["engagements"][0]["authorized_scope"] = encode_scope({
+            "schema_version": "1",
+            "scope_id": "synthetic-http-lab",
+            "http": {"target": "10.255.255.10", "port": 18080, "path": "/health"},
+            "ssh": {"target": "10.255.255.11", "port": 22222},
+        }).decode("ascii")
+        server.service = PortalService(PortalReadStore(document))
+        body = encode_action_intent(
+            request_id="5b0c206d-45a4-4f62-9db3-98c97f1a42eb",
+            engagement_id="eng-web-demo",
+            action="http_headers",
+        )
+        response, _ = request(
+            server, "POST", "/api/v1/actions/validate",
+            headers={"Content-Type": "application/json"}, body=body,
+        )
+        assert response.status == 401
+
+        session_cookie = login(server)
+        csrf_token = session_csrf(server, session_cookie)
+        headers = {
+            "Cookie": session_cookie,
+            "Origin": f"https://{PUBLIC_HOST}",
+            "Content-Type": "application/json",
+            "X-CSRF-Token": csrf_token,
+        }
+        response, _ = request(
+            server, "POST", "/api/v1/actions/validate",
+            headers={**headers, "X-CSRF-Token": "invalid"}, body=body,
+        )
+        assert response.status == 403
+        response, _ = request(server, "POST", "/api/v1/actions/validate", headers=headers, body=b"{}")
+        assert response.status == 400
+
+        response, response_body = request(
+            server, "POST", "/api/v1/actions/validate", headers=headers, body=body,
+        )
+        assert response.status == 200
+        payload = json.loads(response_body)
+        assert payload["status"] == "validated"
+        assert payload["action"] == "http_headers"
+        assert set(payload) == {"status", "request_id", "engagement_id", "action", "intent_sha256"}
+        assert any(event["event_type"] == "online_action_validate" for event in store.audit_events())
 
 
 def test_worker_client_authenticates_and_pushes_to_real_portal(tmp_path):

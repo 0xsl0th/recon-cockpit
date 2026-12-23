@@ -17,6 +17,8 @@ from typing import Any, Callable
 from urllib.parse import parse_qsl
 
 from .auth import Authenticator, AuthenticationError, LoginThrottledError, SessionIdentity, utc_now
+from .online_action_scope import bind_action_scope
+from .online_actions import MAX_ACTION_BODY_BYTES, OnlineActionError, decode_action_intent
 from .online_store import OnlineStore, OnlineStoreError
 from .online_sync import MAX_SYNC_BODY_BYTES, OnlineSyncError, decode_sync_envelope
 from .online_views import (
@@ -210,6 +212,9 @@ class OnlinePortalRequestHandler(BaseHTTPRequestHandler):
         if path == "/api/v1/sync":
             self._require_methods("POST")
             return self._sync(proxy)
+        if path == "/api/v1/actions/validate":
+            self._require_methods("POST")
+            return self._validate_action(proxy)
         if path == "/":
             self._require_methods("GET", "HEAD")
             self._require_no_body()
@@ -445,6 +450,40 @@ class OnlinePortalRequestHandler(BaseHTTPRequestHandler):
         )
         return Response(200, body, content_type)
 
+    def _validate_action(self, proxy: ProxyIdentity) -> Response:
+        identity = self._session()
+        if identity is None:
+            raise RequestRejected(HTTPStatus.UNAUTHORIZED, "authentication_required")
+        self._require_origin()
+        expected = self.server.authenticator.session_csrf(identity)
+        if not self.server.authenticator.csrf_matches(expected, self.headers.get("X-CSRF-Token", "")):
+            raise RequestRejected(HTTPStatus.FORBIDDEN, "csrf_rejected")
+        try:
+            intent = decode_action_intent(self._action_body())
+            try:
+                engagement = self.server.service.get_engagement(intent.engagement_id)
+                bind_action_scope(intent=intent, engagement=engagement)
+            except NotFoundError as error:
+                raise OnlineActionError("action engagement is unavailable") from error
+        except OnlineActionError as error:
+            self.server.store.audit(
+                utc_now(), "online_action_validate", identity.username, proxy.source_address,
+                "rejected", "invalid_action",
+            )
+            raise RequestRejected(HTTPStatus.BAD_REQUEST, "action_rejected") from error
+        self.server.store.audit(
+            utc_now(), "online_action_validate", identity.username, proxy.source_address,
+            "success", f"{intent.request_id}:{intent.intent_sha256}:{intent.action}",
+        )
+        body, content_type = _json({
+            "status": "validated",
+            "request_id": intent.request_id,
+            "engagement_id": intent.engagement_id,
+            "action": intent.action,
+            "intent_sha256": intent.intent_sha256,
+        })
+        return Response(200, body, content_type)
+
     def _proxy_identity(self) -> ProxyIdentity:
         if self.client_address[0] != "127.0.0.1":
             raise RequestRejected(HTTPStatus.FORBIDDEN, "untrusted_proxy")
@@ -505,7 +544,13 @@ class OnlinePortalRequestHandler(BaseHTTPRequestHandler):
             raise RequestRejected(HTTPStatus.BAD_REQUEST, "body_not_allowed")
 
     def _sync_body(self) -> bytes:
-        length = self._content_length(MAX_SYNC_BODY_BYTES)
+        return self._json_body(MAX_SYNC_BODY_BYTES, "sync")
+
+    def _action_body(self) -> bytes:
+        return self._json_body(MAX_ACTION_BODY_BYTES, "action")
+
+    def _json_body(self, maximum: int, kind: str) -> bytes:
+        length = self._content_length(maximum)
         content_type = self.headers.get("Content-Type", "")
         media_type, separator, parameters = content_type.partition(";")
         if media_type.strip().lower() != "application/json":
@@ -513,10 +558,10 @@ class OnlinePortalRequestHandler(BaseHTTPRequestHandler):
         if separator and parameters.strip().lower() not in {"charset=utf-8", 'charset="utf-8"'}:
             raise RequestRejected(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "unsupported_content_type")
         if length == 0:
-            raise RequestRejected(HTTPStatus.BAD_REQUEST, "sync_body_required")
+            raise RequestRejected(HTTPStatus.BAD_REQUEST, f"{kind}_body_required")
         body = self.rfile.read(length)
         if len(body) != length:
-            raise RequestRejected(HTTPStatus.BAD_REQUEST, "incomplete_sync_body")
+            raise RequestRejected(HTTPStatus.BAD_REQUEST, f"incomplete_{kind}_body")
         return body
 
     def _form_data(self, expected_fields: set[str]) -> dict[str, str]:
