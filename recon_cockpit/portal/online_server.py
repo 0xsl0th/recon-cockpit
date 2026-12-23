@@ -17,6 +17,7 @@ from typing import Any, Callable
 from urllib.parse import parse_qsl
 
 from .auth import Authenticator, AuthenticationError, LoginThrottledError, SessionIdentity, utc_now
+from .online_action_approval import OnlineActionApprovalStore
 from .online_action_scope import bind_action_scope
 from .online_actions import MAX_ACTION_BODY_BYTES, OnlineActionError, decode_action_intent
 from .online_store import OnlineStore, OnlineStoreError
@@ -125,6 +126,7 @@ class OnlinePortalHTTPServer(ThreadingHTTPServer):
         self.service = PortalService(PortalReadStore(store.snapshot_document()))
         self.sync_lock = threading.Lock()
         self.authenticator = Authenticator(store)
+        self.action_approvals = OnlineActionApprovalStore()
         self.public_host = validate_public_host(public_host)
         self.clock = clock
         self.stylesheet = resources.files("recon_cockpit.portal").joinpath("portal.css").read_bytes()
@@ -215,6 +217,9 @@ class OnlinePortalRequestHandler(BaseHTTPRequestHandler):
         if path == "/api/v1/actions/validate":
             self._require_methods("POST")
             return self._validate_action(proxy)
+        if path == "/api/v1/actions/approve":
+            self._require_methods("POST")
+            return self._approve_action(proxy)
         if path == "/":
             self._require_methods("GET", "HEAD")
             self._require_no_body()
@@ -480,6 +485,40 @@ class OnlinePortalRequestHandler(BaseHTTPRequestHandler):
             "request_id": intent.request_id,
             "engagement_id": intent.engagement_id,
             "action": intent.action,
+            "intent_sha256": intent.intent_sha256,
+        })
+        return Response(200, body, content_type)
+
+    def _approve_action(self, proxy: ProxyIdentity) -> Response:
+        identity = self._session()
+        if identity is None:
+            raise RequestRejected(HTTPStatus.UNAUTHORIZED, "authentication_required")
+        self._require_origin()
+        expected = self.server.authenticator.session_csrf(identity)
+        if not self.server.authenticator.csrf_matches(expected, self.headers.get("X-CSRF-Token", "")):
+            raise RequestRejected(HTTPStatus.FORBIDDEN, "csrf_rejected")
+        try:
+            intent = decode_action_intent(self._action_body())
+            try:
+                engagement = self.server.service.get_engagement(intent.engagement_id)
+                bound = bind_action_scope(intent=intent, engagement=engagement)
+            except NotFoundError as error:
+                raise OnlineActionError("action engagement is unavailable") from error
+        except OnlineActionError as error:
+            self.server.store.audit(
+                utc_now(), "online_action_approve", identity.username, proxy.source_address,
+                "rejected", "invalid_action",
+            )
+            raise RequestRejected(HTTPStatus.BAD_REQUEST, "action_rejected") from error
+        approval = self.server.action_approvals.issue(bound)
+        self.server.store.audit(
+            utc_now(), "online_action_approve", identity.username, proxy.source_address,
+            "success", f"{intent.request_id}:{intent.intent_sha256}:{approval.reference}",
+        )
+        body, content_type = _json({
+            "status": "approved",
+            "approval_reference": approval.reference,
+            "request_id": intent.request_id,
             "intent_sha256": intent.intent_sha256,
         })
         return Response(200, body, content_type)

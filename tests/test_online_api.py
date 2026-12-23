@@ -21,7 +21,8 @@ from recon_cockpit.portal.online_server import (
     create_online_server,
     validate_public_host,
 )
-from recon_cockpit.portal.online_actions import encode_action_intent
+from recon_cockpit.portal.online_action_scope import bind_action_scope
+from recon_cockpit.portal.online_actions import decode_action_intent, encode_action_intent
 from recon_cockpit.portal.online_store import OnlineStore, OnlineStoreError
 from recon_cockpit.portal.online_sync import SYNC_PROTOCOL, canonical_snapshot_json
 from recon_cockpit.portal.online_sync_client import OnlineSyncClient
@@ -548,6 +549,35 @@ def test_authenticated_action_validation_binds_stored_scope_without_executing(tm
         assert payload["action"] == "http_headers"
         assert set(payload) == {"status", "request_id", "engagement_id", "action", "intent_sha256"}
         assert any(event["event_type"] == "online_action_validate" for event in store.audit_events())
+
+        response, _ = request(
+            server, "POST", "/api/v1/actions/approve",
+            headers={"Content-Type": "application/json"}, body=body,
+        )
+        assert response.status == 401
+        response, _ = request(
+            server, "POST", "/api/v1/actions/approve",
+            headers={**headers, "X-CSRF-Token": "invalid"}, body=body,
+        )
+        assert response.status == 403
+        response, _ = request(server, "POST", "/api/v1/actions/approve", headers=headers, body=b"{}")
+        assert response.status == 400
+
+        response, response_body = request(
+            server, "POST", "/api/v1/actions/approve", headers=headers, body=body,
+        )
+        assert response.status == 200
+        payload = json.loads(response_body)
+        assert set(payload) == {"status", "approval_reference", "request_id", "intent_sha256"}
+        assert payload["status"] == "approved"
+        assert payload["request_id"] == "5b0c206d-45a4-4f62-9db3-98c97f1a42eb"
+        bound = bind_action_scope(
+            intent=decode_action_intent(body),
+            engagement=server.service.get_engagement("eng-web-demo"),
+        )
+        assert server.action_approvals.consume(payload["approval_reference"], bound) is None
+        assert server.action_approvals.consume(payload["approval_reference"], bound) == "approval_unknown_or_replayed"
+        assert any(event["event_type"] == "online_action_approve" for event in store.audit_events())
 
 
 def test_worker_client_authenticates_and_pushes_to_real_portal(tmp_path):
