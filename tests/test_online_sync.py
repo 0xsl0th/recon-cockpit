@@ -13,6 +13,7 @@ from recon_cockpit.portal.online_sync import (
     decode_sync_envelope,
 )
 from recon_cockpit.portal.online_store import OnlineStore
+from recon_cockpit.portal.store import load_fixture_document
 
 
 def encode(**changes):
@@ -27,6 +28,18 @@ def encode(**changes):
     }
     payload.update(changes)
     return json.dumps(payload, separators=(",", ":")).encode()
+
+
+def portal_snapshot(detail="current"):
+    snapshot = load_fixture_document()
+    snapshot["worker_health"] = {
+        "id": "kali-lab",
+        "status": "ready",
+        "observed_at": "2026-12-23T01:02:03Z",
+        "detail": detail,
+        "synthetic": True,
+    }
+    return snapshot
 
 
 def test_decodes_canonical_digest_checked_envelope():
@@ -46,30 +59,42 @@ def test_detects_snapshot_tampering():
 
 
 def test_store_applies_only_newer_snapshots_and_persists_sequence(tmp_path):
-    store = OnlineStore(tmp_path / "online.sqlite3", {"revision": 0}, created_at="2026-01-01T00:00:00Z")
-    first = decode_sync_envelope(encode(snapshot={"revision": 7}))
+    store = OnlineStore(tmp_path / "online.sqlite3", portal_snapshot("initial"), created_at="2026-01-01T00:00:00Z")
+    first = decode_sync_envelope(encode(snapshot=portal_snapshot("seven")))
 
     store.apply_sync_envelope(first)
 
-    assert store.snapshot_document() == {"revision": 7}
+    assert store.snapshot_document()["worker_health"]["detail"] == "seven"
     with pytest.raises(OnlineSyncError, match="sequence is not newer"):
-        store.apply_sync_envelope(decode_sync_envelope(encode(snapshot={"revision": "replay"})))
+        store.apply_sync_envelope(decode_sync_envelope(encode(snapshot=portal_snapshot("replay"))))
     with pytest.raises(OnlineSyncError, match="sequence is not newer"):
-        store.apply_sync_envelope(decode_sync_envelope(encode(sequence=6, snapshot={"revision": 6})))
-    assert store.snapshot_document() == {"revision": 7}
+        store.apply_sync_envelope(decode_sync_envelope(encode(sequence=6, snapshot=portal_snapshot("six"))))
+    assert store.snapshot_document()["worker_health"]["detail"] == "seven"
 
-    reopened = OnlineStore(store.path, {"revision": "ignored"}, created_at="2026-01-02T00:00:00Z")
+    reopened = OnlineStore(store.path, portal_snapshot("ignored"), created_at="2026-01-02T00:00:00Z")
     with pytest.raises(OnlineSyncError, match="sequence is not newer"):
         reopened.apply_sync_envelope(first)
 
 
 def test_store_binds_snapshot_ingestion_to_one_worker(tmp_path):
-    store = OnlineStore(tmp_path / "online.sqlite3", {}, created_at="2026-01-01T00:00:00Z")
-    store.apply_sync_envelope(decode_sync_envelope(encode()))
+    store = OnlineStore(tmp_path / "online.sqlite3", portal_snapshot("initial"), created_at="2026-01-01T00:00:00Z")
+    store.apply_sync_envelope(decode_sync_envelope(encode(snapshot=portal_snapshot())))
 
     with pytest.raises(OnlineSyncError, match="bound worker"):
-        store.apply_sync_envelope(decode_sync_envelope(encode(worker_id="other-worker", sequence=8)))
+        store.apply_sync_envelope(
+            decode_sync_envelope(
+                encode(worker_id="other-worker", sequence=8, snapshot=portal_snapshot("other"))
+            )
+        )
     assert store.snapshot_document()["worker_health"]["id"] == "kali-lab"
+
+
+def test_store_rejects_invalid_snapshot_schema_without_side_effects(tmp_path):
+    store = OnlineStore(tmp_path / "online.sqlite3", portal_snapshot("initial"), created_at="2026-01-01T00:00:00Z")
+
+    with pytest.raises(OnlineSyncError, match="snapshot schema"):
+        store.apply_sync_envelope(decode_sync_envelope(encode(snapshot={"schema_version": 2})))
+    assert store.snapshot_document()["worker_health"]["detail"] == "initial"
 
 
 @pytest.mark.parametrize("sequence", [0, -1, True, 1.5, 2**63])

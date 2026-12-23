@@ -18,6 +18,7 @@ import stat
 from typing import Any, Iterator
 
 from recon_cockpit.portal.online_sync import OnlineSyncError, SyncEnvelope
+from recon_cockpit.portal.store import FixtureError, PortalReadStore
 
 
 SCHEMA = """
@@ -176,6 +177,10 @@ class OnlineStore:
         return document
 
     def apply_sync_envelope(self, envelope: SyncEnvelope) -> None:
+        try:
+            PortalReadStore(envelope.snapshot)
+        except FixtureError as error:
+            raise OnlineSyncError("worker snapshot schema is invalid") from error
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             row = connection.execute(
