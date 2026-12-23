@@ -50,8 +50,21 @@ def test_read_models_are_immutable():
         ("get_engagement", "eng-missing"),
         ("get_finding", "finding-missing"),
         ("get_report", "report-missing"),
+        ("get_job", "job-missing"),
     ],
 )
 def test_missing_read_models_raise_not_found(method, identifier):
     with pytest.raises(NotFoundError):
         getattr(PortalService(), method)(identifier)
+
+
+def test_jobs_expose_bounded_metadata_without_execution_details():
+    service = PortalService()
+
+    job = service.get_job("job-recon-demo")
+
+    assert service.list_jobs() == (job,)
+    assert job.engagement_id == "eng-inventory-demo"
+    assert job.action == "synthetic-recon-summary"
+    assert not hasattr(job, "command")
+    assert not hasattr(job, "output")

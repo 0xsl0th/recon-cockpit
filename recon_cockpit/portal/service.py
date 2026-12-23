@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .models import Asset, Engagement, Finding, Report, WorkerHealth
+from .models import Asset, Engagement, Finding, Job, Report, WorkerHealth
 from .store import PortalReadStore
 
 
@@ -49,6 +49,15 @@ class PortalService:
 
     def list_reports(self) -> tuple[Report, ...]:
         return self._store.reports()
+
+    def list_jobs(self) -> tuple[Job, ...]:
+        return self._store.jobs()
+
+    def get_job(self, job_id: str) -> Job:
+        job = self._store.job(job_id)
+        if job is None:
+            raise NotFoundError("job not found")
+        return job
 
     def get_worker_health(self) -> WorkerHealth:
         return self._store.worker_health()

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from html import escape
 
-from .models import Asset, Engagement, Finding, Report, WorkerHealth
+from .models import Asset, Engagement, Finding, Job, Report, WorkerHealth
 
 
 def _url(kind: str, identifier: str) -> str:
@@ -17,7 +17,7 @@ def _page(title: str, body: str, *, username: str | None = None, csrf_token: str
     else:
         navigation = f"""<nav>
   <a href="/engagements">Engagements</a><a href="/assets">Assets</a>
-  <a href="/findings">Findings</a><a href="/reports">Reports</a>
+  <a href="/findings">Findings</a><a href="/reports">Reports</a><a href="/jobs">Jobs</a>
   <a href="/worker-health">Worker health</a>
   <span class="operator">{escape(username)}</span>
   <form method="post" action="/logout"><input type="hidden" name="csrf_token" value="{escape(csrf_token or '', quote=True)}">
@@ -158,6 +158,28 @@ def render_report(report: Report, username: str, csrf_token: str) -> str:
 <dt>Format</dt><dd>{escape(report.format)}</dd><dt>Summary</dt><dd>{escape(report.summary)}</dd></dl>
 <pre>{escape(report.content)}</pre>"""
     return _page(report.title, body, username=username, csrf_token=csrf_token)
+
+
+def render_jobs(jobs: tuple[Job, ...], username: str, csrf_token: str) -> str:
+    rows = "".join(
+        f'<tr><td><a href="{_url("jobs", item.id)}"><code>{escape(item.id)}</code></a></td>'
+        f'<td><a href="{_url("engagements", item.engagement_id)}">{escape(item.engagement_id)}</a></td>'
+        f"<td>{escape(item.action)}</td><td>{escape(item.status)}</td>"
+        f"<td>{escape(item.created_at)}</td><td>{escape(item.updated_at)}</td></tr>"
+        for item in jobs
+    ) or '<tr><td colspan="6">No jobs.</td></tr>'
+    body = f"""<h1>Jobs</h1><p class="notice">Read-only job metadata. Commands and output are not exposed.</p>
+<table><thead><tr><th>ID</th><th>Engagement</th><th>Action</th><th>Status</th><th>Created</th><th>Updated</th></tr></thead>
+<tbody>{rows}</tbody></table>"""
+    return _page("Jobs", body, username=username, csrf_token=csrf_token)
+
+
+def render_job(job: Job, username: str, csrf_token: str) -> str:
+    body = f"""<p><a href="{_url("engagements", job.engagement_id)}">← Engagement</a></p>
+<h1><code>{escape(job.id)}</code></h1><dl><dt>Action</dt><dd>{escape(job.action)}</dd><dt>Status</dt><dd>{escape(job.status)}</dd>
+<dt>Created</dt><dd>{escape(job.created_at)}</dd><dt>Updated</dt><dd>{escape(job.updated_at)}</dd>
+<dt>Detail</dt><dd>{escape(job.detail)}</dd></dl><p>Commands and output are not exposed.</p>"""
+    return _page(f"Job {job.id}", body, username=username, csrf_token=csrf_token)
 
 
 def render_worker_health(worker: WorkerHealth, username: str, csrf_token: str) -> str:

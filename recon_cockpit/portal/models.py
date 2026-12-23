@@ -51,6 +51,17 @@ class Report:
 
 
 @dataclass(frozen=True, slots=True)
+class Job:
+    id: str
+    engagement_id: str
+    action: str
+    status: str
+    created_at: str
+    updated_at: str
+    detail: str
+
+
+@dataclass(frozen=True, slots=True)
 class Engagement:
     id: str
     name: str
@@ -61,6 +72,7 @@ class Engagement:
     assets: tuple[Asset, ...]
     findings: tuple[Finding, ...]
     reports: tuple[Report, ...]
+    jobs: tuple[Job, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

@@ -110,7 +110,17 @@
           "evidence": []
         }
       ],
-      "reports": []
+      "reports": [],
+      "jobs": [
+        {
+          "id": "job-recon-demo",
+          "action": "synthetic-recon-summary",
+          "status": "completed",
+          "created_at": "2026-01-12T09:00:00Z",
+          "updated_at": "2026-01-12T09:10:00Z",
+          "detail": "Bundled synthetic job metadata; no command or execution record is exposed."
+        }
+      ]
     }
   ]
 }
