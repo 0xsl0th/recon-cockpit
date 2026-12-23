@@ -1,6 +1,7 @@
 """Focused CLI tests for online portal bootstrap and serving."""
 
 import os
+import time
 
 import pytest
 
@@ -98,8 +99,10 @@ def test_serve_uses_loopback_and_closes_cleanly(tmp_path, monkeypatch, capsys):
     fake = FakeServer()
     arguments = {}
 
-    def create(port, store, public_host):
-        arguments.update(port=port, store=store, public_host=public_host)
+    def create(port, store, public_host, *, action_executors=None):
+        arguments.update(
+            port=port, store=store, public_host=public_host, action_executors=action_executors
+        )
         return fake
 
     monkeypatch.setattr(online, "create_online_server", create)
@@ -108,11 +111,75 @@ def test_serve_uses_loopback_and_closes_cleanly(tmp_path, monkeypatch, capsys):
     ) == 0
     assert arguments["port"] == 8443
     assert arguments["public_host"] == "portal.example.test"
+    assert arguments["action_executors"] is None
     assert fake.closed
     output = capsys.readouterr().out
     assert "http://127.0.0.1:8443" in output
     assert "https://portal.example.test/" in output
     assert "no execution" in output.lower() or "remote execution" in output.lower()
+
+
+def test_serve_native_actions_require_explicit_opt_in_and_configuration(tmp_path, monkeypatch, capsys):
+    path = database_path(tmp_path)
+    monkeypatch.setattr("builtins.input", lambda prompt: "operator")
+    monkeypatch.setattr(online.getpass, "getpass", lambda prompt: PASSWORD)
+    assert online.main(["bootstrap", "--database", str(path)]) == 0
+
+    class FakeServer:
+        server_address = ("127.0.0.1", 8443)
+
+        def serve_forever(self):
+            raise KeyboardInterrupt
+
+        def server_close(self):
+            pass
+
+    factory_arguments = {}
+    registry_arguments = {}
+    server_arguments = {}
+    registry = object()
+
+    def session_factory(**kwargs):
+        factory_arguments.update(kwargs)
+        return "synthetic-session-factory"
+
+    def create_registry(factory, *, timeout_seconds):
+        registry_arguments.update(factory=factory, timeout_seconds=timeout_seconds)
+        return registry
+
+    def create_server(port, store, public_host, *, action_executors=None):
+        server_arguments.update(action_executors=action_executors)
+        return FakeServer()
+
+    monkeypatch.setattr(online, "NativeActionSessionFactory", session_factory)
+    monkeypatch.setattr(online, "create_isolated_native_executors", create_registry)
+    monkeypatch.setattr(online, "create_online_server", create_server)
+    base = ["serve", "--database", str(path), "--public-host", "portal.example.test"]
+    assert online.main([*base, "--enable-native-actions"]) == 2
+    assert "native actions require" in capsys.readouterr().err
+    assert not factory_arguments
+
+    native = [
+        "--native-store", str(tmp_path / "native-store"),
+        "--native-audit", str(tmp_path / "native-audit.jsonl"),
+        "--native-review-mode", "terminal",
+    ]
+    assert online.main([*base, *native]) == 0
+    assert server_arguments["action_executors"] is None
+    assert not factory_arguments
+
+    assert online.main([*base, *native, "--enable-native-actions"]) == 0
+    assert server_arguments["action_executors"] is registry
+    assert registry_arguments == {
+        "factory": "synthetic-session-factory", "timeout_seconds": 10.0
+    }
+    assert factory_arguments["review_mode"] == "terminal"
+    before = time.monotonic()
+    control = factory_arguments["control_factory"](object())
+    after = time.monotonic()
+    assert control.clock is time.monotonic
+    assert before + 10 <= control.deadline <= after + 10
+    assert "fresh online approval" in capsys.readouterr().out
 
 
 def test_parser_uses_environment_database_and_requires_public_host(tmp_path, monkeypatch):
