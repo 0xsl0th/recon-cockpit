@@ -12,7 +12,9 @@ from recon_cockpit.portal.online_action_runtime import (
     NativeActionSessionFactory,
     NativeActionRuntime,
     OnlineActionRuntimeError,
+    create_isolated_native_executors,
 )
+from recon_cockpit.portal.online_actions import SUPPORTED_ACTIONS
 
 from test_online_action_dispatch import scoped_action
 
@@ -180,6 +182,27 @@ def test_lazy_executor_constructs_a_fresh_runtime_per_approved_action():
     assert len(sessions) == 2
     assert all(session.closed for session in sessions)
     assert json.loads(first)["dispatch_id"] == json.loads(second)["dispatch_id"]
+
+
+def synthetic_native_runtime(bound):
+    runtime.validate_session_opened = lambda value: value
+    runtime.validate_prepared_context = lambda value, opened: value
+    runtime.validate_live_result = lambda value: value
+    runtime.envelope_digest = lambda value: "a" * 64
+    return NativeActionRuntime(FakeSession(bound), control=object())
+
+
+def test_isolated_native_executor_registry_runs_synthetic_action_in_child():
+    bound = scoped_action()
+    executors = create_isolated_native_executors(
+        synthetic_native_runtime, timeout_seconds=5
+    )
+
+    assert set(executors) == set(SUPPORTED_ACTIONS)
+    output = executors[bound.intent.action](bound)
+
+    assert json.loads(output)["outcome"] == "useful"
+    assert json.loads(output)["session_id"] == SESSION_ID
 
 
 def test_lazy_executor_sanitizes_factory_and_runtime_type_failures():

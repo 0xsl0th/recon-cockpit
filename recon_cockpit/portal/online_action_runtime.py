@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import time
+from functools import partial
+from types import MappingProxyType
 
 from ..secure_agent.configurable_scope import scope_digest, validate_scope
 from ..secure_agent.execution import ExecutionControl
@@ -16,6 +18,8 @@ from ..secure_agent.engagement_live_contract import (
 )
 from ..secure_agent.models import parse_action, parse_policy
 from .online_action_scope import ScopedReconAction
+from .online_action_isolation import IsolatedActionExecutor
+from .online_actions import SUPPORTED_ACTIONS
 
 
 class OnlineActionRuntimeError(RuntimeError):
@@ -122,6 +126,22 @@ class LazyNativeActionExecutor:
         except Exception:
             raise OnlineActionRuntimeError("native action setup failed") from None
         return runtime.execute(bound)
+
+
+def create_isolated_native_executors(session_factory, *, timeout_seconds: float = 10.0):
+    """Build the closed typed registry with every native call spawn-isolated."""
+    isolated = IsolatedActionExecutor(
+        {
+            action: LazyNativeActionExecutor(session_factory)
+            for action in SUPPORTED_ACTIONS
+        },
+        timeout_seconds=timeout_seconds,
+    )
+    return MappingProxyType(
+        {action: partial(isolated.execute, action) for action in SUPPORTED_ACTIONS}
+    )
+
+
 class NativeActionSessionFactory:
     """Start a native session from explicit pre-provisioned engagement state."""
 
