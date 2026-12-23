@@ -1,12 +1,15 @@
 """Synthetic checks for the one-shot native online-action adapter."""
 
 import json
+import time
 
 import pytest
 
+from recon_cockpit.secure_agent.execution import ExecutionControl
 from recon_cockpit.portal import online_action_runtime as runtime
 from recon_cockpit.portal.online_action_runtime import (
     LazyNativeActionExecutor,
+    NativeActionSessionFactory,
     NativeActionRuntime,
     OnlineActionRuntimeError,
 )
@@ -201,3 +204,50 @@ def test_lazy_executor_rejects_unscoped_input_before_construction():
         executor(object())
 
     assert calls == []
+def test_native_session_factory_uses_explicit_store_review_and_fresh_control(tmp_path):
+    bound = scoped_action()
+    control = ExecutionControl(time.monotonic() + 30)
+    starts = []
+    control_calls = []
+    session = FakeSession(bound)
+
+    def make_control(scoped):
+        control_calls.append(scoped)
+        return control
+
+    def start(store_directory, audit_path, *, review_mode, control):
+        starts.append((store_directory, audit_path, review_mode, control))
+        return session
+
+    factory = NativeActionSessionFactory(
+        store_directory=tmp_path / "native-store",
+        audit_path=tmp_path / "native-audit.jsonl",
+        review_mode="terminal",
+        control_factory=make_control,
+        session_starter=start,
+    )
+
+    adapter = factory(bound)
+
+    assert type(adapter) is NativeActionRuntime
+    assert control_calls == [bound]
+    assert starts == [
+        (tmp_path / "native-store", tmp_path / "native-audit.jsonl", "terminal", control)
+    ]
+
+
+def test_native_session_factory_rejects_invalid_control_before_start():
+    bound = scoped_action()
+    starts = []
+    factory = NativeActionSessionFactory(
+        store_directory="native-store",
+        audit_path="native-audit.jsonl",
+        review_mode="terminal",
+        control_factory=lambda scoped: object(),
+        session_starter=lambda *args, **kwargs: starts.append((args, kwargs)),
+    )
+
+    with pytest.raises(OnlineActionRuntimeError, match="control is invalid"):
+        factory(bound)
+
+    assert starts == []

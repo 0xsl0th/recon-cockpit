@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import time
 
 from ..secure_agent.configurable_scope import scope_digest, validate_scope
+from ..secure_agent.execution import ExecutionControl
 from ..secure_agent.engagement_live_contract import (
     SLOTS,
     envelope_digest,
@@ -120,3 +122,43 @@ class LazyNativeActionExecutor:
         except Exception:
             raise OnlineActionRuntimeError("native action setup failed") from None
         return runtime.execute(bound)
+class NativeActionSessionFactory:
+    """Start a native session from explicit pre-provisioned engagement state."""
+
+    def __init__(
+        self,
+        *,
+        store_directory,
+        audit_path,
+        review_mode,
+        control_factory,
+        session_starter=None,
+    ):
+        if review_mode not in {"terminal", "graphical_v1"} or not callable(control_factory):
+            raise ValueError("native action session configuration is invalid")
+        if session_starter is not None and not callable(session_starter):
+            raise ValueError("native action session configuration is invalid")
+        self._store_directory = store_directory
+        self._audit_path = audit_path
+        self._review_mode = review_mode
+        self._control_factory = control_factory
+        self._session_starter = session_starter
+
+    def __call__(self, bound: ScopedReconAction) -> NativeActionRuntime:
+        if type(bound) is not ScopedReconAction:
+            raise OnlineActionRuntimeError("native action request is invalid")
+        control = self._control_factory(bound)
+        if type(control) is not ExecutionControl or control.clock is not time.monotonic:
+            raise OnlineActionRuntimeError("native action control is invalid")
+        starter = self._session_starter
+        if starter is None:
+            from ..secure_agent.engagement_live_session import EngagementSession
+
+            starter = EngagementSession.start
+        session = starter(
+            self._store_directory,
+            self._audit_path,
+            review_mode=self._review_mode,
+            control=control,
+        )
+        return NativeActionRuntime(session, control=control)
