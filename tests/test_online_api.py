@@ -1,6 +1,7 @@
 """Focused HTTP boundary tests for the private online portal."""
 
 from contextlib import contextmanager
+import hashlib
 from http.client import HTTPConnection, HTTPResponse
 import json
 import os
@@ -21,6 +22,7 @@ from recon_cockpit.portal.online_server import (
     validate_public_host,
 )
 from recon_cockpit.portal.online_store import OnlineStore, OnlineStoreError
+from recon_cockpit.portal.online_sync import SYNC_PROTOCOL, canonical_snapshot_json
 from recon_cockpit.portal.store import load_fixture_document
 
 
@@ -118,6 +120,26 @@ def session_csrf(server, session_cookie):
     response, body = request(server, "GET", "/engagements", headers={"Cookie": session_cookie})
     assert response.status == 200
     return re.search(rb'name="csrf_token" value="([a-f0-9]+)"', body).group(1).decode()
+
+
+def sync_body():
+    snapshot = load_fixture_document()
+    snapshot["worker_health"] = {
+        "id": "kali-lab",
+        "status": "ready",
+        "observed_at": "2026-12-23T01:02:03Z",
+        "detail": "synchronized synthetic snapshot",
+        "synthetic": True,
+    }
+    payload = {
+        "protocol": SYNC_PROTOCOL,
+        "worker_id": "kali-lab",
+        "sequence": 7,
+        "observed_at": "2026-12-23T01:02:03.123456Z",
+        "snapshot": snapshot,
+        "snapshot_sha256": hashlib.sha256(canonical_snapshot_json(snapshot).encode()).hexdigest(),
+    }
+    return json.dumps(payload, separators=(",", ":")).encode()
 
 
 def assert_security_headers(response: HTTPResponse):
@@ -404,6 +426,49 @@ def test_logout_rejects_cross_origin_and_csrf_from_another_session(tmp_path):
         response, _ = request(server, "GET", "/engagements", headers={"Cookie": first})
         assert response.status == 200
         assert any(event["event_type"] == "logout_csrf" for event in store.audit_events())
+
+
+def test_authenticated_sync_applies_snapshot_and_rejects_invalid_requests(tmp_path):
+    store = make_store(tmp_path)
+    with running_server(store) as server:
+        body = sync_body()
+        response, _ = request(
+            server,
+            "POST",
+            "/api/v1/sync",
+            headers={"Content-Type": "application/json"},
+            body=body,
+        )
+        assert response.status == 401
+
+        session_cookie = login(server)
+        csrf_token = session_csrf(server, session_cookie)
+        headers = {
+            "Cookie": session_cookie,
+            "Origin": f"https://{PUBLIC_HOST}",
+            "Content-Type": "application/json",
+            "X-CSRF-Token": csrf_token,
+        }
+        response, _ = request(
+            server,
+            "POST",
+            "/api/v1/sync",
+            headers={**headers, "X-CSRF-Token": "invalid"},
+            body=body,
+        )
+        assert response.status == 403
+        response, _ = request(server, "POST", "/api/v1/sync", headers=headers, body=b"{}")
+        assert response.status == 400
+
+        response, response_body = request(server, "POST", "/api/v1/sync", headers=headers, body=body)
+        assert response.status == 200
+        assert json.loads(response_body) == {"sequence": 7, "status": "applied", "worker_id": "kali-lab"}
+        response, response_body = request(
+            server, "GET", "/api/v1/worker-health", headers={"Cookie": session_cookie}
+        )
+        assert response.status == 200
+        assert json.loads(response_body)["detail"] == "synchronized synthetic snapshot"
+        assert any(event["event_type"] == "worker_sync" for event in store.audit_events())
 
 
 def test_body_limits_methods_head_and_unknown_routes(tmp_path):
