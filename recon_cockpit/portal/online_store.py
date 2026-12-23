@@ -17,6 +17,8 @@ import sqlite3
 import stat
 from typing import Any, Iterator
 
+from recon_cockpit.portal.online_sync import OnlineSyncError, SyncEnvelope
+
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS metadata (
@@ -67,6 +69,14 @@ CREATE TABLE IF NOT EXISTS portal_snapshot (
     document_json TEXT NOT NULL,
     document_sha256 TEXT NOT NULL,
     updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS worker_sync (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    worker_id TEXT NOT NULL UNIQUE,
+    sequence INTEGER NOT NULL CHECK (sequence > 0),
+    observed_at TEXT NOT NULL,
+    snapshot_json TEXT NOT NULL,
+    snapshot_sha256 TEXT NOT NULL
 );
 """
 
@@ -164,6 +174,41 @@ class OnlineStore:
         if not isinstance(document, dict):
             raise OnlineStoreError("portal read snapshot is invalid")
         return document
+
+    def apply_sync_envelope(self, envelope: SyncEnvelope) -> None:
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT worker_id, sequence FROM worker_sync WHERE id = 1"
+            ).fetchone()
+            if row is not None:
+                if not isinstance(row["worker_id"], str) or not hmac.compare_digest(
+                    row["worker_id"], envelope.worker_id
+                ):
+                    raise OnlineSyncError("worker identity does not match the bound worker")
+                if type(row["sequence"]) is not int:
+                    raise OnlineStoreError("worker sync state is invalid")
+                if envelope.sequence <= row["sequence"]:
+                    raise OnlineSyncError("worker sync sequence is not newer")
+            connection.execute(
+                "INSERT INTO worker_sync(id, worker_id, sequence, observed_at, snapshot_json, snapshot_sha256) "
+                "VALUES (1, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET "
+                "sequence = excluded.sequence, observed_at = excluded.observed_at, "
+                "snapshot_json = excluded.snapshot_json, snapshot_sha256 = excluded.snapshot_sha256",
+                (
+                    envelope.worker_id,
+                    envelope.sequence,
+                    envelope.observed_at,
+                    envelope.snapshot_json,
+                    envelope.snapshot_sha256,
+                ),
+            )
+            updated = connection.execute(
+                "UPDATE portal_snapshot SET document_json = ?, document_sha256 = ?, updated_at = ? WHERE id = 1",
+                (envelope.snapshot_json, envelope.snapshot_sha256, envelope.observed_at),
+            )
+            if updated.rowcount != 1:
+                raise OnlineStoreError("portal read snapshot is missing")
 
     def metadata(self, key: str) -> bytes:
         with self._connect() as connection:
