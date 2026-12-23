@@ -42,6 +42,28 @@ def canonical_snapshot_json(snapshot: dict[str, Any]) -> str:
         raise OnlineSyncError("worker snapshot is not canonical JSON data") from error
 
 
+def encode_sync_envelope(
+    *, worker_id: str, sequence: int, observed_at: str, snapshot: dict[str, Any]
+) -> bytes:
+    """Encode and validate one worker snapshot before any network side effect."""
+    snapshot_json = canonical_snapshot_json(snapshot)
+    body = json.dumps(
+        {
+            "protocol": SYNC_PROTOCOL,
+            "worker_id": worker_id,
+            "sequence": sequence,
+            "observed_at": observed_at,
+            "snapshot": snapshot,
+            "snapshot_sha256": hashlib.sha256(snapshot_json.encode("utf-8")).hexdigest(),
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    ).encode("utf-8")
+    decode_sync_envelope(body)
+    return body
+
+
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     result: dict[str, Any] = {}
     for key, value in pairs:
