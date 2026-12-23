@@ -1,0 +1,102 @@
+"""One-shot adapter from scoped online actions to the native session lifecycle."""
+
+from __future__ import annotations
+
+import json
+
+from ..secure_agent.configurable_scope import scope_digest, validate_scope
+from ..secure_agent.engagement_live_contract import (
+    SLOTS,
+    envelope_digest,
+    validate_live_result,
+    validate_prepared_context,
+    validate_session_opened,
+)
+from ..secure_agent.models import parse_action, parse_policy
+from .online_action_scope import ScopedReconAction
+
+
+class OnlineActionRuntimeError(RuntimeError):
+    """Report a sanitized native-runtime failure."""
+
+
+class NativeActionRuntime:
+    """Execute exactly one scoped action and close its native session."""
+
+    def __init__(self, session, *, control):
+        self._session = session
+        self._control = control
+        self._closed = False
+
+    def _execute(self, bound: ScopedReconAction) -> bytes:
+        opened = validate_session_opened(self._session.open_session())
+        if (
+            scope_digest(validate_scope(opened["scope"])) != bound.scope_sha256
+            or parse_policy(opened["policy"]) != bound.policy
+        ):
+            raise OnlineActionRuntimeError("native action scope mismatch")
+        session_id = opened["binding"]["session_id"]
+        prepared = validate_prepared_context(
+            self._session.prepare(session_id, bound.intent.action), opened
+        )
+        if (
+            parse_action(prepared["action"]) != bound.runtime_action
+            or parse_policy(prepared["policy"]) != bound.policy
+        ):
+            raise OnlineActionRuntimeError("native action binding mismatch")
+        reference = self._session.review(prepared, control=self._control)
+        if reference is None:
+            self._session.cancel(session_id)
+            raise OnlineActionRuntimeError("native action approval declined")
+        result = validate_live_result(
+            self._session.execute(prepared, reference, control=self._control)
+        )
+        envelope = prepared["envelope"]
+        if (
+            result["slot"] != bound.intent.action
+            or result["session_id"] != session_id
+            or result["dispatch_id"] != envelope["dispatch_id"]
+            or result["envelope_sha256"] != envelope_digest(envelope)
+        ):
+            raise OnlineActionRuntimeError("native action result mismatch")
+        if result["outcome"] != "useful":
+            raise OnlineActionRuntimeError("native action did not succeed")
+        output = json.dumps(
+            {
+                "schema_version": "1",
+                "session_id": session_id,
+                "dispatch_id": envelope["dispatch_id"],
+                "slot": result["slot"],
+                "outcome": result["outcome"],
+                "observation": result["observation"],
+                "client_result_sha256": result["client_result_sha256"],
+                "cleanup_sha256": result["cleanup_sha256"],
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("ascii")
+        if len(output) > SLOTS[bound.intent.action][4]:
+            raise OnlineActionRuntimeError("native action output exceeded bound")
+        return output
+
+    def execute(self, bound: ScopedReconAction) -> bytes:
+        if self._closed or type(bound) is not ScopedReconAction:
+            raise OnlineActionRuntimeError("native action runtime is unavailable")
+        try:
+            output = self._execute(bound)
+        except Exception as error:
+            try:
+                self._session.close()
+            except Exception:
+                pass
+            self._closed = True
+            if isinstance(error, OnlineActionRuntimeError):
+                raise
+            raise OnlineActionRuntimeError("native action execution failed") from None
+        try:
+            self._session.close()
+        except Exception:
+            raise OnlineActionRuntimeError("native action cleanup failed") from None
+        finally:
+            self._closed = True
+        return output
