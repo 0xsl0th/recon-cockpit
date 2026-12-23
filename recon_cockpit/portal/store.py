@@ -11,7 +11,7 @@ import json
 import re
 from typing import Any
 
-from .models import Asset, Engagement, EvidenceMetadata, Finding, Report, WorkerHealth
+from .models import Asset, Engagement, EvidenceMetadata, Finding, Job, Report, WorkerHealth
 
 
 ID_PATTERN = re.compile(r"[a-z][a-z0-9-]{2,63}\Z")
@@ -134,6 +134,21 @@ def _engagement(value: dict[str, Any]) -> Engagement:
         if not set(report.finding_ids) <= finding_ids:
             raise FixtureError(f"unknown finding reference in {report.id}")
 
+    jobs = tuple(
+        Job(
+            id=_id(item),
+            engagement_id=engagement_id,
+            action=_text(item, "action"),
+            status=_text(item, "status"),
+            created_at=_text(item, "created_at"),
+            updated_at=_text(item, "updated_at"),
+            detail=_text(item, "detail"),
+        )
+        for item in _objects(value.get("jobs", []))
+    )
+    if len({job.id for job in jobs}) != len(jobs):
+        raise FixtureError(f"duplicate job in {engagement_id}")
+
     return Engagement(
         id=engagement_id,
         name=_text(value, "name"),
@@ -144,6 +159,7 @@ def _engagement(value: dict[str, Any]) -> Engagement:
         assets=assets,
         findings=findings,
         reports=reports,
+        jobs=jobs,
     )
 
 
@@ -162,12 +178,15 @@ class PortalReadStore:
         self._assets = {asset.id: asset for item in engagements for asset in item.assets}
         self._findings = {finding.id: finding for item in engagements for finding in item.findings}
         self._reports = {report.id: report for item in engagements for report in item.reports}
+        self._jobs = {job.id: job for item in engagements for job in item.jobs}
         if sum(len(item.assets) for item in engagements) != len(self._assets):
             raise FixtureError("duplicate asset identifier")
         if sum(len(item.findings) for item in engagements) != len(self._findings):
             raise FixtureError("duplicate finding identifier")
         if sum(len(item.reports) for item in engagements) != len(self._reports):
             raise FixtureError("duplicate report identifier")
+        if sum(len(item.jobs) for item in engagements) != len(self._jobs):
+            raise FixtureError("duplicate job identifier")
         worker = document.get("worker_health")
         if worker is None:
             self._worker_health = WorkerHealth(
@@ -212,6 +231,12 @@ class PortalReadStore:
 
     def reports(self) -> tuple[Report, ...]:
         return tuple(self._reports.values())
+
+    def job(self, job_id: str) -> Job | None:
+        return self._jobs.get(job_id)
+
+    def jobs(self) -> tuple[Job, ...]:
+        return tuple(self._jobs.values())
 
     def worker_health(self) -> WorkerHealth:
         return self._worker_health

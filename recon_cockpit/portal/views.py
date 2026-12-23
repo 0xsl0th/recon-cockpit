@@ -5,7 +5,7 @@ from __future__ import annotations
 from html import escape
 from typing import Any
 
-from .models import Asset, Engagement, EvidenceMetadata, Finding, Report, WorkerHealth
+from .models import Asset, Engagement, EvidenceMetadata, Finding, Job, Report, WorkerHealth
 
 
 def asset_json(asset: Asset) -> dict[str, Any]:
@@ -26,6 +26,18 @@ def worker_health_json(worker: WorkerHealth) -> dict[str, Any]:
         "observed_at": worker.observed_at,
         "detail": worker.detail,
         "synthetic": worker.synthetic,
+    }
+
+
+def job_json(job: Job) -> dict[str, Any]:
+    return {
+        "id": job.id,
+        "engagement_id": job.engagement_id,
+        "action": job.action,
+        "status": job.status,
+        "created_at": job.created_at,
+        "updated_at": job.updated_at,
+        "detail": job.detail,
     }
 
 

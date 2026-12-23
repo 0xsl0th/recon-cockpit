@@ -27,6 +27,8 @@ from .online_views import (
     render_error,
     render_finding,
     render_findings,
+    render_job,
+    render_jobs,
     render_login,
     render_report,
     render_reports,
@@ -39,6 +41,7 @@ from .views import (
     engagement_detail_json,
     engagement_summary_json,
     finding_json,
+    job_json,
     report_json,
     report_metadata_json,
     worker_health_json,
@@ -233,16 +236,24 @@ class OnlinePortalRequestHandler(BaseHTTPRequestHandler):
             "/assets": ("assets", None, False),
             "/findings": ("findings", None, False),
             "/reports": ("reports", None, False),
+            "/jobs": ("jobs", None, False),
             "/worker-health": ("worker-health", None, False),
             "/api/v1/engagements": ("engagements", None, True),
             "/api/v1/assets": ("assets", None, True),
             "/api/v1/findings": ("findings", None, True),
             "/api/v1/reports": ("reports", None, True),
+            "/api/v1/jobs": ("jobs", None, True),
             "/api/v1/worker-health": ("worker-health", None, True),
         }
         if path in routes:
             return routes[path]
-        for prefix, kind in (("engagements", "engagement"), ("assets", "asset"), ("findings", "finding"), ("reports", "report")):
+        for prefix, kind in (
+            ("engagements", "engagement"),
+            ("assets", "asset"),
+            ("findings", "finding"),
+            ("reports", "report"),
+            ("jobs", "job"),
+        ):
             match = re.fullmatch(rf"/(?:api/v1/)?{prefix}/({IDENTIFIER})", path)
             if match:
                 return kind, match.group(1), path.startswith("/api/v1/")
@@ -281,6 +292,13 @@ class OnlinePortalRequestHandler(BaseHTTPRequestHandler):
             else:
                 body, content_type = _html(render_reports(items, username, csrf))
             return Response(200, body, content_type), "reports.list"
+        if kind == "jobs":
+            items = service.list_jobs()
+            if api:
+                body, content_type = _json([job_json(item) for item in items])
+            else:
+                body, content_type = _html(render_jobs(items, username, csrf))
+            return Response(200, body, content_type), "jobs.list"
         if kind == "worker-health":
             item = service.get_worker_health()
             if api:
@@ -316,6 +334,13 @@ class OnlinePortalRequestHandler(BaseHTTPRequestHandler):
             else:
                 body, content_type = _html(render_report(item, username, csrf))
             return Response(200, body, content_type), "report.read"
+        if kind == "job":
+            item = service.get_job(identifier or "")
+            if api:
+                body, content_type = _json(job_json(item))
+            else:
+                body, content_type = _html(render_job(item, username, csrf))
+            return Response(200, body, content_type), "job.read"
         raise RequestRejected(HTTPStatus.NOT_FOUND, "not_found")
 
     def _login_page(self, proxy: ProxyIdentity) -> Response:

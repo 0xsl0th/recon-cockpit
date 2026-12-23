@@ -244,6 +244,8 @@ def test_invalid_credentials_and_login_throttling(tmp_path):
         ("/findings/finding-headers-demo", "finding-headers-demo"),
         ("/reports", "report-web-demo"),
         ("/reports/report-web-demo", "report-web-demo"),
+        ("/jobs", "job-recon-demo"),
+        ("/jobs/job-recon-demo", "job-recon-demo"),
         ("/worker-health", "worker-synthetic"),
     ],
 )
@@ -278,6 +280,8 @@ def test_every_html_read_route_requires_authentication_and_escapes_fixture(tmp_p
         ("/api/v1/findings/finding-headers-demo", "id", "finding-headers-demo"),
         ("/api/v1/reports", "id", "report-web-demo"),
         ("/api/v1/reports/report-web-demo", "id", "report-web-demo"),
+        ("/api/v1/jobs", "id", "job-recon-demo"),
+        ("/api/v1/jobs/job-recon-demo", "id", "job-recon-demo"),
         ("/api/v1/worker-health", "id", "worker-synthetic"),
     ],
 )
@@ -298,6 +302,26 @@ def test_every_json_read_route_is_fixed_and_read_only(tmp_path, path, key, expec
         response, _ = request(server, "POST", path, headers={"Cookie": session}, body="")
         assert response.status == 405
         assert response.getheader("Allow") == "GET, HEAD"
+
+
+def test_job_views_escape_metadata_and_omit_execution_details(tmp_path):
+    document = load_fixture_document()
+    document["engagements"][1]["jobs"][0]["detail"] = 'Synthetic <script>alert("job")</script>'
+    os.chmod(tmp_path, 0o700)
+    store = OnlineStore(tmp_path / "online.sqlite3", document, created_at="2026-01-01T00:00:00Z")
+    Authenticator(store).bootstrap("operator", PASSWORD)
+    with running_server(store) as server:
+        session = login(server)
+        response, body = request(server, "GET", "/jobs/job-recon-demo", headers={"Cookie": session})
+        assert response.status == 200
+        assert b"Synthetic &lt;script&gt;" in body
+        assert b"<script>alert" not in body
+
+        response, body = request(server, "GET", "/api/v1/jobs/job-recon-demo", headers={"Cookie": session})
+        assert response.status == 200
+        assert set(json.loads(body)) == {
+            "id", "engagement_id", "action", "status", "created_at", "updated_at", "detail"
+        }
 
 
 def test_evidence_metadata_and_worker_health_are_sanitized(tmp_path):
