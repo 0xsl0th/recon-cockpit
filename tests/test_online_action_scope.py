@@ -149,6 +149,25 @@ def test_approval_expires_at_the_policy_deadline():
     assert store.consume(grant.reference, approved) == "approval_unknown_or_replayed"
 
 
+def test_revocation_burns_a_live_approval_without_executing_it():
+    store = OnlineActionApprovalStore(clock=lambda: 10.0)
+    approved = scoped_action()
+    grant = store.issue(approved)
+
+    assert store.revoke(grant.reference) is True
+    assert store.revoke(grant.reference) is False
+    assert store.consume(grant.reference, approved) == "approval_revoked"
+    assert store.consume(grant.reference, approved) == "approval_unknown_or_replayed"
+
+
+def test_revocation_rejects_malformed_and_unknown_references():
+    store = OnlineActionApprovalStore(clock=lambda: 10.0)
+
+    assert store.revoke(None) is False
+    assert store.revoke("bad") is False
+    assert store.revoke("0" * 48) is False
+
+
 def test_changed_request_burns_the_grant_even_when_action_and_scope_match():
     store = OnlineActionApprovalStore(clock=lambda: 10.0)
     approved = scoped_action()
