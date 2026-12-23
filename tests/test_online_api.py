@@ -1,6 +1,7 @@
 """Focused HTTP boundary tests for the private online portal."""
 
 from contextlib import contextmanager
+import base64
 import hashlib
 from http.client import HTTPConnection, HTTPResponse
 import json
@@ -22,7 +23,7 @@ from recon_cockpit.portal.online_server import (
     validate_public_host,
 )
 from recon_cockpit.portal.online_action_scope import bind_action_scope
-from recon_cockpit.portal.online_actions import decode_action_intent, encode_action_intent
+from recon_cockpit.portal.online_actions import SUPPORTED_ACTIONS, decode_action_intent, encode_action_intent
 from recon_cockpit.portal.online_store import OnlineStore, OnlineStoreError
 from recon_cockpit.portal.online_sync import SYNC_PROTOCOL, canonical_snapshot_json
 from recon_cockpit.portal.online_sync_client import OnlineSyncClient
@@ -54,8 +55,10 @@ def make_store(tmp_path):
 
 
 @contextmanager
-def running_server(store, clock=lambda: 1_000):
-    server = create_online_server(0, store, PUBLIC_HOST, clock=clock)
+def running_server(store, clock=lambda: 1_000, action_executors=None):
+    server = create_online_server(
+        0, store, PUBLIC_HOST, clock=clock, action_executors=action_executors
+    )
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
@@ -578,6 +581,92 @@ def test_authenticated_action_validation_binds_stored_scope_without_executing(tm
         assert server.action_approvals.consume(payload["approval_reference"], bound) is None
         assert server.action_approvals.consume(payload["approval_reference"], bound) == "approval_unknown_or_replayed"
         assert any(event["event_type"] == "online_action_approve" for event in store.audit_events())
+
+
+def test_authenticated_action_execution_requires_fresh_approval_and_never_replays(tmp_path):
+    calls = []
+
+    def synthetic_executor(bound):
+        calls.append(bound.intent.intent_sha256)
+        return b"synthetic-headers"
+
+    store = make_store(tmp_path)
+    executors = {action: synthetic_executor for action in SUPPORTED_ACTIONS}
+    with running_server(store, action_executors=executors) as server:
+        document = load_fixture_document()
+        document["engagements"][0]["status"] = "active"
+        document["engagements"][0]["authorized_scope"] = encode_scope({
+            "schema_version": "1",
+            "scope_id": "synthetic-http-lab",
+            "http": {"target": "10.255.255.10", "port": 18080, "path": "/health"},
+            "ssh": {"target": "10.255.255.11", "port": 22222},
+        }).decode("ascii")
+        server.service = PortalService(PortalReadStore(document))
+        body = encode_action_intent(
+            request_id="5b0c206d-45a4-4f62-9db3-98c97f1a42eb",
+            engagement_id="eng-web-demo",
+            action="http_headers",
+        )
+        response, _ = request(
+            server, "POST", "/api/v1/actions/execute",
+            headers={"Content-Type": "application/json"}, body=body,
+        )
+        assert response.status == 401
+
+        session_cookie = login(server)
+        headers = {
+            "Cookie": session_cookie,
+            "Origin": f"https://{PUBLIC_HOST}",
+            "Content-Type": "application/json",
+            "X-CSRF-Token": session_csrf(server, session_cookie),
+        }
+        response, _ = request(
+            server, "POST", "/api/v1/actions/execute",
+            headers={**headers, "X-CSRF-Token": "invalid"}, body=body,
+        )
+        assert response.status == 403
+        response, _ = request(server, "POST", "/api/v1/actions/execute", headers=headers, body=b"{}")
+        assert response.status == 400
+
+        response, response_body = request(
+            server, "POST", "/api/v1/actions/execute", headers=headers, body=body
+        )
+        assert response.status == 200
+        assert json.loads(response_body)["status"] == "approval_missing"
+        assert calls == []
+
+        response, response_body = request(
+            server, "POST", "/api/v1/actions/approve", headers=headers, body=body
+        )
+        approval_reference = json.loads(response_body)["approval_reference"]
+        execution_headers = {**headers, "X-Action-Approval": approval_reference}
+        response, response_body = request(
+            server, "POST", "/api/v1/actions/execute", headers=execution_headers, body=body
+        )
+        assert response.status == 200
+        payload = json.loads(response_body)
+        assert set(payload) == {
+            "status", "request_id", "intent_sha256", "action", "output_sha256",
+            "output_bytes", "output_base64",
+        }
+        assert payload["status"] == "succeeded"
+        assert base64.b64decode(payload["output_base64"], validate=True) == b"synthetic-headers"
+        assert payload["output_bytes"] == len(b"synthetic-headers")
+        assert payload["output_sha256"] == hashlib.sha256(b"synthetic-headers").hexdigest()
+        assert len(calls) == 1
+
+        response, response_body = request(
+            server, "POST", "/api/v1/actions/execute", headers=execution_headers, body=body
+        )
+        replay = json.loads(response_body)
+        assert replay["status"] == "approval_unknown_or_replayed"
+        assert replay["output_base64"] == ""
+        assert len(calls) == 1
+        statuses = [
+            event["outcome"] for event in store.audit_events()
+            if event["event_type"] == "online_action.http_headers"
+        ]
+        assert statuses == ["approval_missing", "succeeded", "approval_unknown_or_replayed"]
 
 
 def test_worker_client_authenticates_and_pushes_to_real_portal(tmp_path):
