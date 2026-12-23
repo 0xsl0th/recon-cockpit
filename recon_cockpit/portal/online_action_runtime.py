@@ -122,8 +122,6 @@ class LazyNativeActionExecutor:
         except Exception:
             raise OnlineActionRuntimeError("native action setup failed") from None
         return runtime.execute(bound)
-
-
 class NativeActionSessionFactory:
     """Start a native session from explicit pre-provisioned engagement state."""
 

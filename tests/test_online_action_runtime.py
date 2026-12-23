@@ -204,8 +204,6 @@ def test_lazy_executor_rejects_unscoped_input_before_construction():
         executor(object())
 
     assert calls == []
-
-
 def test_native_session_factory_uses_explicit_store_review_and_fresh_control(tmp_path):
     bound = scoped_action()
     control = ExecutionControl(time.monotonic() + 30)
