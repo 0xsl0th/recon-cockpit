@@ -1,0 +1,140 @@
+"""Focused checks for typed, approval-gated online action dispatch."""
+
+import hashlib
+
+import pytest
+
+from recon_cockpit.portal.models import Engagement
+from recon_cockpit.portal.online_action_approval import OnlineActionApprovalStore
+from recon_cockpit.portal.online_action_dispatch import OnlineActionDispatcher
+from recon_cockpit.portal.online_action_scope import bind_action_scope
+from recon_cockpit.portal.online_actions import (
+    decode_action_intent,
+    encode_action_intent,
+)
+from recon_cockpit.secure_agent.configurable_scope import encode
+
+
+REQUEST_ID = "5b0c206d-45a4-4f62-9db3-98c97f1a42eb"
+
+
+def scoped_action(action="http_headers"):
+    scope = {
+        "schema_version": "1",
+        "scope_id": "synthetic-lab",
+        "http": {"target": "10.255.255.10", "port": 18080, "path": "/health"},
+        "ssh": {"target": "10.255.255.11", "port": 22222},
+    }
+    intent = decode_action_intent(
+        encode_action_intent(
+            request_id=REQUEST_ID, engagement_id="eng-web-demo", action=action
+        )
+    )
+    engagement = Engagement(
+        id="eng-web-demo",
+        name="Synthetic lab",
+        status="active",
+        authorized_scope=encode(scope).decode("ascii"),
+        started_at="2026-01-10T10:00:00Z",
+        updated_at="2026-01-10T10:05:00Z",
+        assets=(),
+        findings=(),
+        reports=(),
+    )
+    return bind_action_scope(intent=intent, engagement=engagement)
+
+
+def dispatcher(approvals, headers, identify=lambda bound: b"identify"):
+    return OnlineActionDispatcher(
+        approvals, {"http_headers": headers, "http_identify": identify}
+    )
+
+
+def test_consumes_one_shot_approval_and_returns_bounded_auditable_output():
+    approvals = OnlineActionApprovalStore()
+    bound = scoped_action()
+    grant = approvals.issue(bound)
+    calls = []
+
+    def execute(scoped):
+        calls.append(scoped)
+        return b"synthetic headers"
+
+    service = dispatcher(approvals, execute)
+    result = service.dispatch(bound, grant.reference)
+    replay = service.dispatch(bound, grant.reference)
+
+    assert calls == [bound]
+    assert result.status == "succeeded"
+    assert result.output == b"synthetic headers"
+    assert result.output_sha256 == hashlib.sha256(result.output).hexdigest()
+    assert (result.request_id, result.intent_sha256) == (
+        bound.intent.request_id,
+        bound.intent.intent_sha256,
+    )
+    assert replay.status == "approval_unknown_or_replayed"
+
+
+def test_clips_oversize_output_and_never_returns_executor_secrets_on_failure():
+    approvals = OnlineActionApprovalStore()
+    bound = scoped_action()
+    grant = approvals.issue(bound)
+    result = dispatcher(approvals, lambda scoped: b"x" * 2049).dispatch(
+        bound, grant.reference
+    )
+
+    assert result.status == "output_limit"
+    assert result.output == b"x" * 2048
+
+    bound = scoped_action()
+    grant = approvals.issue(bound)
+
+    def fail(scoped):
+        raise RuntimeError("sensitive executor detail")
+
+    failed = dispatcher(approvals, fail).dispatch(bound, grant.reference)
+    assert failed.status == "execution_failed"
+    assert failed.output == b""
+
+
+@pytest.mark.parametrize("reference", [None, "unknown"])
+def test_missing_or_unknown_approval_never_calls_an_executor(reference):
+    approvals = OnlineActionApprovalStore()
+    bound = scoped_action()
+    calls = []
+    result = dispatcher(approvals, lambda scoped: calls.append(scoped)).dispatch(
+        bound, reference
+    )
+
+    assert result.status.startswith("approval_")
+    assert result.output == b""
+    assert calls == []
+
+
+def test_revoked_approval_and_invalid_executor_result_fail_closed():
+    approvals = OnlineActionApprovalStore()
+    bound = scoped_action()
+    grant = approvals.issue(bound)
+    assert approvals.revoke(grant.reference)
+    calls = []
+    revoked = dispatcher(approvals, lambda scoped: calls.append(scoped)).dispatch(
+        bound, grant.reference
+    )
+    assert revoked.status == "approval_revoked"
+    assert calls == []
+
+    bound = scoped_action()
+    grant = approvals.issue(bound)
+    invalid = dispatcher(approvals, lambda scoped: "not bytes").dispatch(
+        bound, grant.reference
+    )
+    assert invalid.status == "executor_result_invalid"
+    assert invalid.output == b""
+
+
+def test_requires_exactly_the_closed_typed_executor_registry():
+    approvals = OnlineActionApprovalStore()
+    with pytest.raises(ValueError, match="registry"):
+        OnlineActionDispatcher(approvals, {"http_headers": lambda bound: b""})
+    with pytest.raises(ValueError, match="registry"):
+        dispatcher(approvals, lambda bound: b"", identify="not callable")
