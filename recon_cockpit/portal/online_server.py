@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 from dataclasses import dataclass
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -13,11 +14,14 @@ import re
 import secrets
 import threading
 import time
-from typing import Any, Callable
+from types import MappingProxyType
+from typing import Any, Callable, Mapping
 from urllib.parse import parse_qsl
 
 from .auth import Authenticator, AuthenticationError, LoginThrottledError, SessionIdentity, utc_now
 from .online_action_approval import OnlineActionApprovalStore
+from .online_action_audit import OnlineActionAuditSink
+from .online_action_dispatch import ActionExecutor, OnlineActionDispatcher
 from .online_action_scope import bind_action_scope
 from .online_actions import MAX_ACTION_BODY_BYTES, OnlineActionError, decode_action_intent
 from .online_store import OnlineStore, OnlineStoreError
@@ -119,6 +123,7 @@ class OnlinePortalHTTPServer(ThreadingHTTPServer):
         public_host: str,
         *,
         clock: Callable[[], float] = time.time,
+        action_executors: Mapping[str, ActionExecutor] | None = None,
     ) -> None:
         if not store.operator_exists():
             raise OnlineStoreError("bootstrap the single operator before starting the portal")
@@ -127,6 +132,9 @@ class OnlinePortalHTTPServer(ThreadingHTTPServer):
         self.sync_lock = threading.Lock()
         self.authenticator = Authenticator(store)
         self.action_approvals = OnlineActionApprovalStore()
+        self.action_executors = None if action_executors is None else MappingProxyType(dict(action_executors))
+        if self.action_executors is not None:
+            OnlineActionDispatcher(self.action_approvals, self.action_executors)
         self.public_host = validate_public_host(public_host)
         self.clock = clock
         self.stylesheet = resources.files("recon_cockpit.portal").joinpath("portal.css").read_bytes()
@@ -220,6 +228,9 @@ class OnlinePortalRequestHandler(BaseHTTPRequestHandler):
         if path == "/api/v1/actions/approve":
             self._require_methods("POST")
             return self._approve_action(proxy)
+        if path == "/api/v1/actions/execute":
+            self._require_methods("POST")
+            return self._execute_action(proxy)
         if path == "/":
             self._require_methods("GET", "HEAD")
             self._require_no_body()
@@ -523,6 +534,48 @@ class OnlinePortalRequestHandler(BaseHTTPRequestHandler):
         })
         return Response(200, body, content_type)
 
+    def _execute_action(self, proxy: ProxyIdentity) -> Response:
+        identity = self._session()
+        if identity is None:
+            raise RequestRejected(HTTPStatus.UNAUTHORIZED, "authentication_required")
+        self._require_origin()
+        expected = self.server.authenticator.session_csrf(identity)
+        if not self.server.authenticator.csrf_matches(expected, self.headers.get("X-CSRF-Token", "")):
+            raise RequestRejected(HTTPStatus.FORBIDDEN, "csrf_rejected")
+        if self.server.action_executors is None:
+            raise RequestRejected(HTTPStatus.SERVICE_UNAVAILABLE, "action_unavailable")
+        try:
+            intent = decode_action_intent(self._action_body())
+            try:
+                engagement = self.server.service.get_engagement(intent.engagement_id)
+                bound = bind_action_scope(intent=intent, engagement=engagement)
+            except NotFoundError as error:
+                raise OnlineActionError("action engagement is unavailable") from error
+        except OnlineActionError as error:
+            self.server.store.audit(
+                utc_now(), "online_action_execute", identity.username, proxy.source_address,
+                "rejected", "invalid_action",
+            )
+            raise RequestRejected(HTTPStatus.BAD_REQUEST, "action_rejected") from error
+        dispatcher = OnlineActionDispatcher(
+            self.server.action_approvals,
+            self.server.action_executors,
+            audit=OnlineActionAuditSink(
+                self.server.store, actor=identity.username, source_address=proxy.source_address
+            ),
+        )
+        result = dispatcher.dispatch(bound, self.headers.get("X-Action-Approval"))
+        body, content_type = _json({
+            "status": result.status,
+            "request_id": result.request_id,
+            "intent_sha256": result.intent_sha256,
+            "action": result.action,
+            "output_sha256": result.output_sha256,
+            "output_bytes": len(result.output),
+            "output_base64": base64.b64encode(result.output).decode("ascii"),
+        })
+        return Response(200, body, content_type)
+
     def _proxy_identity(self) -> ProxyIdentity:
         if self.client_address[0] != "127.0.0.1":
             raise RequestRejected(HTTPStatus.FORBIDDEN, "untrusted_proxy")
@@ -541,7 +594,7 @@ class OnlinePortalRequestHandler(BaseHTTPRequestHandler):
             raise RequestRejected(HTTPStatus.FORBIDDEN, "invalid_forwarded_address") from error
         if address.is_loopback or address.is_unspecified or address.is_multicast:
             raise RequestRejected(HTTPStatus.FORBIDDEN, "invalid_forwarded_address")
-        for name in ("Cookie", "Content-Length", "Content-Type", "Transfer-Encoding", "Origin", "X-CSRF-Token"):
+        for name in ("Cookie", "Content-Length", "Content-Type", "Transfer-Encoding", "Origin", "X-CSRF-Token", "X-Action-Approval"):
             values = self.headers.get_all(name, [])
             if len(values) > 1:
                 raise RequestRejected(HTTPStatus.BAD_REQUEST, "duplicate_security_header")
@@ -728,10 +781,13 @@ def create_online_server(
     public_host: str,
     *,
     clock: Callable[[], float] = time.time,
+    action_executors: Mapping[str, ActionExecutor] | None = None,
 ) -> OnlinePortalHTTPServer:
     if not 0 <= port <= 65535:
         raise ValueError("port must be between 0 and 65535")
-    return OnlinePortalHTTPServer(port, store, public_host, clock=clock)
+    return OnlinePortalHTTPServer(
+        port, store, public_host, clock=clock, action_executors=action_executors
+    )
 
 
 __all__ = [

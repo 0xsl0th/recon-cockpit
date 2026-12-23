@@ -100,3 +100,23 @@ class NativeActionRuntime:
         finally:
             self._closed = True
         return output
+
+
+class LazyNativeActionExecutor:
+    """Construct a fresh native runtime only for an approved scoped action."""
+
+    def __init__(self, runtime_factory):
+        if not callable(runtime_factory):
+            raise ValueError("native runtime factory is invalid")
+        self._runtime_factory = runtime_factory
+
+    def __call__(self, bound: ScopedReconAction) -> bytes:
+        if type(bound) is not ScopedReconAction:
+            raise OnlineActionRuntimeError("native action request is invalid")
+        try:
+            runtime = self._runtime_factory(bound)
+            if type(runtime) is not NativeActionRuntime:
+                raise TypeError("invalid native runtime")
+        except Exception:
+            raise OnlineActionRuntimeError("native action setup failed") from None
+        return runtime.execute(bound)
