@@ -23,6 +23,7 @@ from recon_cockpit.portal.online_server import (
 )
 from recon_cockpit.portal.online_store import OnlineStore, OnlineStoreError
 from recon_cockpit.portal.online_sync import SYNC_PROTOCOL, canonical_snapshot_json
+from recon_cockpit.portal.online_sync_client import OnlineSyncClient
 from recon_cockpit.portal.store import load_fixture_document
 
 
@@ -468,6 +469,36 @@ def test_authenticated_sync_applies_snapshot_and_rejects_invalid_requests(tmp_pa
         )
         assert response.status == 200
         assert json.loads(response_body)["detail"] == "synchronized synthetic snapshot"
+        assert any(event["event_type"] == "worker_sync" for event in store.audit_events())
+
+
+def test_worker_client_authenticates_and_pushes_to_real_portal(tmp_path):
+    store = make_store(tmp_path)
+    with running_server(store) as server:
+
+        class LocalConnection(HTTPConnection):
+            def __init__(self, host, port, *, timeout, context):
+                super().__init__("127.0.0.1", server.server_port, timeout=timeout)
+
+            def request(self, method, path, *, body, headers):
+                super().request(method, path, body=body, headers={**BASE_HEADERS, **headers})
+
+        client = OnlineSyncClient.authenticate(
+            f"https://{PUBLIC_HOST}",
+            username="operator",
+            password=PASSWORD,
+            connection_factory=LocalConnection,
+        )
+        payload = json.loads(sync_body())
+        receipt = client.push(
+            worker_id=payload["worker_id"],
+            sequence=payload["sequence"],
+            observed_at=payload["observed_at"],
+            snapshot=payload["snapshot"],
+        )
+
+        assert receipt == {"sequence": 7, "status": "applied", "worker_id": "kali-lab"}
+        assert store.snapshot_document()["worker_health"]["detail"] == "synchronized synthetic snapshot"
         assert any(event["event_type"] == "worker_sync" for event in store.audit_events())
 
 
