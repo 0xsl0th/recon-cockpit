@@ -19,6 +19,10 @@ class IsolatedActionExecutionError(RuntimeError):
     """Report a sanitized isolated-executor failure."""
 
 
+class IsolatedActionExecutionCancelled(IsolatedActionExecutionError):
+    """Report sanitized operator-requested cancellation."""
+
+
 def _child_entry(executor, bound, maximum, connection) -> None:
     try:
         try:
@@ -56,9 +60,17 @@ class IsolatedActionExecutor:
         self._executors = MappingProxyType(dict(executors))
         self._timeout = float(timeout_seconds)
 
-    def execute(self, action: str, bound: ScopedReconAction) -> bytes:
+    def execute(
+        self, action: str, bound: ScopedReconAction, *, cancel_event=None
+    ) -> bytes:
         if action not in SUPPORTED_ACTIONS or type(bound) is not ScopedReconAction:
             raise ValueError("isolated action is invalid")
+        if cancel_event is not None and not callable(
+            getattr(cancel_event, "is_set", None)
+        ):
+            raise ValueError("isolated execution cancellation is invalid")
+        if cancel_event is not None and cancel_event.is_set():
+            raise IsolatedActionExecutionCancelled("isolated execution cancelled")
         context = multiprocessing.get_context("spawn")
         receiver, sender = context.Pipe(duplex=False)
         process = context.Process(
@@ -75,18 +87,33 @@ class IsolatedActionExecutor:
         deadline = time.monotonic() + self._timeout
         error = "isolated execution failed"
         payload = None
+        cancelled = False
         try:
-            ready = wait([receiver, process.sentinel], timeout=self._timeout)
-            if not ready:
-                error = "isolated execution timed out"
-            elif receiver in ready:
-                try:
-                    payload = receiver.recv_bytes(SLOTS[action][4] + 2)
-                except (EOFError, OSError):
-                    pass
-            process.join(max(0, deadline - time.monotonic()))
+            while True:
+                if cancel_event is not None and cancel_event.is_set():
+                    cancelled = True
+                    error = "isolated execution cancelled"
+                    break
+                remaining = max(0, deadline - time.monotonic())
+                if remaining == 0:
+                    error = "isolated execution timed out"
+                    break
+                wait_timeout = min(remaining, 0.05) if cancel_event is not None else remaining
+                ready = wait([receiver, process.sentinel], timeout=wait_timeout)
+                if ready:
+                    if receiver in ready:
+                        try:
+                            payload = receiver.recv_bytes(SLOTS[action][4] + 2)
+                        except (EOFError, OSError):
+                            pass
+                    break
+                if cancel_event is None:
+                    error = "isolated execution timed out"
+                    break
+            process.join(0 if cancelled else max(0, deadline - time.monotonic()))
             if process.is_alive():
-                error = "isolated execution timed out"
+                if not cancelled:
+                    error = "isolated execution timed out"
                 payload = None
             elif process.exitcode != 0:
                 payload = None
@@ -99,6 +126,8 @@ class IsolatedActionExecutor:
                 process.join(1)
             receiver.close()
         if payload is None or len(payload) < 1:
+            if cancelled:
+                raise IsolatedActionExecutionCancelled(error)
             raise IsolatedActionExecutionError(error)
         if payload[:1] != b"\x01":
             raise IsolatedActionExecutionError("isolated execution failed")
