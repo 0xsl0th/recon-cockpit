@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ..secure_agent import configurable_contract
 from ..secure_agent.configurable_scope import load_scope, scope_digest
+from ..secure_agent.engagement_live_contract import SLOTS
+from ..secure_agent.models import Action, Policy, parse_action
 from .models import Engagement
 from .online_actions import OnlineActionError, ReconActionIntent
 
@@ -17,12 +20,16 @@ class ScopedReconAction:
     target: str
     port: int
     path: str
+    runtime_action: Action
+    policy: Policy
 
 
 def bind_action_scope(
     *, intent: ReconActionIntent, engagement: Engagement | None
 ) -> ScopedReconAction:
     if type(intent) is not ReconActionIntent:
+        raise OnlineActionError("action intent is invalid")
+    if intent.action not in SLOTS:
         raise OnlineActionError("action intent is invalid")
     if type(engagement) is not Engagement or engagement.id != intent.engagement_id:
         raise OnlineActionError("action engagement is unavailable")
@@ -34,6 +41,9 @@ def bind_action_scope(
     except (TypeError, ValueError) as error:
         raise OnlineActionError("action engagement scope is invalid") from error
     endpoint = scope["http"]
+    step = SLOTS[intent.action][0]
+    runtime_action = parse_action(configurable_contract.action(scope, step))
+    policy = configurable_contract.policy_for_scope(scope)
     return ScopedReconAction(
         intent=intent,
         scope_id=scope["scope_id"],
@@ -41,4 +51,6 @@ def bind_action_scope(
         target=endpoint["target"],
         port=endpoint["port"],
         path=endpoint["path"],
+        runtime_action=runtime_action,
+        policy=policy,
     )
