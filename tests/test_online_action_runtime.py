@@ -6,6 +6,7 @@ import pytest
 
 from recon_cockpit.portal import online_action_runtime as runtime
 from recon_cockpit.portal.online_action_runtime import (
+    LazyNativeActionExecutor,
     NativeActionRuntime,
     OnlineActionRuntimeError,
 )
@@ -153,3 +154,50 @@ def test_result_binding_and_one_shot_reuse_fail_closed():
         adapter.execute(bound)
 
     assert session.calls.count("close") == 1
+
+
+def test_lazy_executor_constructs_a_fresh_runtime_per_approved_action():
+    bound = scoped_action()
+    sessions = []
+    factory_calls = []
+
+    def create_runtime(scoped):
+        factory_calls.append(scoped)
+        session = FakeSession(scoped)
+        sessions.append(session)
+        return NativeActionRuntime(session, control=object())
+
+    executor = LazyNativeActionExecutor(create_runtime)
+    assert factory_calls == []
+
+    first = executor(bound)
+    second = executor(bound)
+
+    assert factory_calls == [bound, bound]
+    assert len(sessions) == 2
+    assert all(session.closed for session in sessions)
+    assert json.loads(first)["dispatch_id"] == json.loads(second)["dispatch_id"]
+
+
+def test_lazy_executor_sanitizes_factory_and_runtime_type_failures():
+    bound = scoped_action()
+
+    def failed_factory(scoped):
+        raise ValueError("sensitive native setup detail")
+
+    with pytest.raises(OnlineActionRuntimeError, match="setup failed") as error:
+        LazyNativeActionExecutor(failed_factory)(bound)
+    assert "sensitive" not in str(error.value)
+
+    with pytest.raises(OnlineActionRuntimeError, match="setup failed"):
+        LazyNativeActionExecutor(lambda scoped: object())(bound)
+
+
+def test_lazy_executor_rejects_unscoped_input_before_construction():
+    calls = []
+    executor = LazyNativeActionExecutor(lambda bound: calls.append(bound))
+
+    with pytest.raises(OnlineActionRuntimeError, match="request is invalid"):
+        executor(object())
+
+    assert calls == []
