@@ -5,6 +5,7 @@ import sqlite3
 
 import pytest
 
+from recon_cockpit.portal.auth import Authenticator
 from recon_cockpit.portal.online_store import OnlineStore, OnlineStoreError, SCHEMA_VERSION
 from recon_cockpit.portal.store import load_fixture_document
 
@@ -30,7 +31,7 @@ def test_new_and_reopened_databases_record_the_current_schema(tmp_path):
     assert reopened.metadata("csrf_secret") == secret
     with sqlite3.connect(path) as connection:
         versions = connection.execute("SELECT version FROM schema_migrations").fetchall()
-    assert versions == [(SCHEMA_VERSION,)]
+    assert versions == [(version,) for version in range(1, SCHEMA_VERSION + 1)]
 
 
 def test_unversioned_legacy_database_upgrades_without_losing_state(tmp_path):
@@ -67,3 +68,22 @@ def test_future_schema_is_rejected_without_modifying_the_database(tmp_path):
             "SELECT value FROM metadata WHERE key = 'csrf_secret'"
         ).fetchone()[0]
     assert preserved == secret.hex()
+
+
+def test_version_one_database_gains_worker_credentials_without_losing_sessions(tmp_path):
+    os.chmod(tmp_path, 0o700)
+    path = tmp_path / "version-one.sqlite3"
+    store = open_store(path)
+    Authenticator(store).bootstrap("operator", "a sufficiently long test password", now=100)
+    store.create_session("session-hash", "operator", 100, 200)
+    with sqlite3.connect(path) as connection:
+        connection.execute("DROP TABLE worker_credentials")
+        connection.execute("DELETE FROM schema_migrations WHERE version = 2")
+        connection.execute("PRAGMA user_version = 1")
+
+    reopened = open_store(path)
+
+    assert database_version(path) == SCHEMA_VERSION
+    assert reopened.valid_session("session-hash", 101, idle_seconds=60) == "operator"
+    reopened.enroll_worker("kali-lab", "worker-token-hash", 102)
+    assert reopened.authenticate_worker("worker-token-hash", 103) == "kali-lab"

@@ -84,7 +84,16 @@ CREATE TABLE IF NOT EXISTS worker_sync (
     snapshot_sha256 TEXT NOT NULL
 );
 """
-MIGRATIONS = ((1, SCHEMA),)
+WORKER_SCHEMA = """
+CREATE TABLE IF NOT EXISTS worker_credentials (
+    worker_id TEXT PRIMARY KEY,
+    token_hash TEXT NOT NULL UNIQUE,
+    enrolled_at INTEGER NOT NULL,
+    last_seen_at INTEGER,
+    revoked_at INTEGER
+);
+"""
+MIGRATIONS = ((1, SCHEMA), (2, WORKER_SCHEMA))
 SCHEMA_VERSION = len(MIGRATIONS)
 
 
@@ -326,6 +335,42 @@ class OnlineStore:
                 "UPDATE sessions SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL",
                 (now, token_hash),
             )
+
+    def enroll_worker(self, worker_id: str, token_hash: str, now: int) -> None:
+        with self._connect() as connection:
+            connection.execute(
+                "INSERT INTO worker_credentials(worker_id, token_hash, enrolled_at) VALUES (?, ?, ?) "
+                "ON CONFLICT(worker_id) DO UPDATE SET token_hash = excluded.token_hash, "
+                "enrolled_at = excluded.enrolled_at, last_seen_at = NULL, revoked_at = NULL",
+                (worker_id, token_hash, now),
+            )
+
+    def authenticate_worker(self, token_hash: str, now: int) -> str | None:
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT worker_id, last_seen_at, revoked_at FROM worker_credentials WHERE token_hash = ?",
+                (token_hash,),
+            ).fetchone()
+            if row is None or row["revoked_at"] is not None:
+                connection.commit()
+                return None
+            if row["last_seen_at"] is None or row["last_seen_at"] + 60 <= now:
+                connection.execute(
+                    "UPDATE worker_credentials SET last_seen_at = ? WHERE token_hash = ?",
+                    (now, token_hash),
+                )
+            connection.commit()
+            return str(row["worker_id"])
+
+    def revoke_worker(self, worker_id: str, now: int) -> bool:
+        with self._connect() as connection:
+            cursor = connection.execute(
+                "UPDATE worker_credentials SET revoked_at = COALESCE(revoked_at, ?) "
+                "WHERE worker_id = ?",
+                (now, worker_id),
+            )
+        return cursor.rowcount == 1
 
     def login_blocked_for(self, key: str, now: int) -> int:
         with self._connect() as connection:

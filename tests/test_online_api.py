@@ -151,6 +151,23 @@ def sync_body():
     return json.dumps(payload, separators=(",", ":")).encode()
 
 
+def enroll_worker(server, session_cookie, csrf_token, worker_id="kali-lab"):
+    response, response_body = request(
+        server,
+        "POST",
+        "/api/v1/workers/enroll",
+        headers={
+            "Cookie": session_cookie,
+            "Origin": f"https://{PUBLIC_HOST}",
+            "Content-Type": "application/json",
+            "X-CSRF-Token": csrf_token,
+        },
+        body=json.dumps({"worker_id": worker_id}).encode(),
+    )
+    assert response.status == 200
+    return json.loads(response_body)["worker_token"]
+
+
 def assert_security_headers(response: HTTPResponse):
     assert response.getheader("Cache-Control") == "no-store"
     assert response.getheader("X-Content-Type-Options") == "nosniff"
@@ -502,6 +519,97 @@ def test_authenticated_sync_applies_snapshot_and_rejects_invalid_requests(tmp_pa
         assert response.status == 200
         assert json.loads(response_body)["detail"] == "synchronized synthetic snapshot"
         assert any(event["event_type"] == "worker_sync" for event in store.audit_events())
+
+
+def test_enrolled_worker_syncs_with_bearer_credential_and_no_operator_session(tmp_path):
+    store = make_store(tmp_path)
+    with running_server(store) as server:
+        response, _ = request(
+            server,
+            "POST",
+            "/api/v1/workers/enroll",
+            headers={"Content-Type": "application/json"},
+            body=b'{"worker_id":"kali-lab"}',
+        )
+        assert response.status == 401
+
+        session_cookie = login(server)
+        csrf_token = session_csrf(server, session_cookie)
+        worker_token = enroll_worker(server, session_cookie, csrf_token)
+        assert worker_token.startswith("rcw1_")
+        assert worker_token.encode() not in store.path.read_bytes()
+
+        response, response_body = request(
+            server,
+            "POST",
+            "/api/v1/sync",
+            headers={
+                "Authorization": f"Bearer {worker_token}",
+                "Content-Type": "application/json",
+            },
+            body=sync_body(),
+        )
+        assert response.status == 200
+        assert json.loads(response_body)["status"] == "applied"
+        assert any(
+            event["event_type"] == "worker_sync" and event["actor"] == "worker:kali-lab"
+            for event in store.audit_events()
+        )
+
+
+def test_worker_identity_rotation_and_revocation_are_enforced(tmp_path):
+    store = make_store(tmp_path)
+    with running_server(store) as server:
+        session_cookie = login(server)
+        csrf_token = session_csrf(server, session_cookie)
+        original_token = enroll_worker(server, session_cookie, csrf_token)
+        other_token = enroll_worker(server, session_cookie, csrf_token, "other-worker")
+
+        response, _ = request(
+            server,
+            "POST",
+            "/api/v1/sync",
+            headers={"Authorization": f"Bearer {other_token}", "Content-Type": "application/json"},
+            body=sync_body(),
+        )
+        assert response.status == 403
+
+        rotated_token = enroll_worker(server, session_cookie, csrf_token)
+        assert rotated_token != original_token
+        next_body = json.loads(sync_body())
+        next_body["sequence"] = 8
+        encoded_next_body = json.dumps(next_body, separators=(",", ":")).encode()
+        response, _ = request(
+            server,
+            "POST",
+            "/api/v1/sync",
+            headers={"Authorization": f"Bearer {original_token}", "Content-Type": "application/json"},
+            body=encoded_next_body,
+        )
+        assert response.status == 401
+
+        for expected_status in (200, 200):
+            response, _ = request(
+                server,
+                "POST",
+                "/api/v1/workers/revoke",
+                headers={
+                    "Cookie": session_cookie,
+                    "Origin": f"https://{PUBLIC_HOST}",
+                    "Content-Type": "application/json",
+                    "X-CSRF-Token": csrf_token,
+                },
+                body=b'{"worker_id":"kali-lab"}',
+            )
+            assert response.status == expected_status
+        response, _ = request(
+            server,
+            "POST",
+            "/api/v1/sync",
+            headers={"Authorization": f"Bearer {rotated_token}", "Content-Type": "application/json"},
+            body=encoded_next_body,
+        )
+        assert response.status == 401
 
 
 def test_authenticated_action_validation_binds_stored_scope_without_executing(tmp_path):
