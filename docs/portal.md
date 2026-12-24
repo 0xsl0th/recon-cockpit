@@ -68,11 +68,18 @@ CSRF token; login uses a separate pre-authentication CSRF flow.
 
 ## Worker synchronization
 
-Synchronization is worker-initiated and read-only. Use
-`OnlineSyncClient.authenticate()` with the root HTTPS portal URL, then call
-`push()` for each fresh worker snapshot. The client performs the login and
-session CSRF flows, validates TLS with the system trust store, bounds response
-sizes, and requires a receipt matching the submitted worker and sequence.
+Synchronization is worker-initiated and read-only. An operator can enroll a
+worker with `POST /api/v1/workers/enroll`; the response returns its bearer
+credential once. Re-enrollment rotates the credential and
+`POST /api/v1/workers/revoke` revokes it. Both management routes require the
+operator session, exact HTTPS Origin, and session CSRF token. A bearer-
+authenticated sync must submit the same worker ID as the enrolled credential.
+
+The existing `OnlineSyncClient.authenticate()` flow remains available for an
+operator-supervised worker. Call `push()` for each fresh worker snapshot. The
+client performs the login and session CSRF flows, validates TLS with the
+system trust store, bounds response sizes, and requires a receipt matching
+the submitted worker and sequence.
 
 The authenticated `POST /api/v1/sync` endpoint also requires the exact HTTPS
 Origin and session CSRF token. A push replaces the online read snapshot; it
@@ -93,7 +100,11 @@ SQLite persists the operator password hash, sessions, CSRF secret, rate-limit
 buckets, audit records, and the synthetic read snapshot. Passwords use scrypt;
 request and login throttles, generic credential failures, security headers,
 strict proxy validation, and audit logging are enabled in the application.
-Evidence responses contain metadata, not evidence content.
+Evidence metadata responses exclude content. Authenticated operators can
+download digest-verified evidence and stored report content through
+`GET /api/v1/evidence/{id}/export` and `GET /api/v1/reports/{id}/export`.
+Both routes support `HEAD`, use safe ID-based attachment names, and record
+export audit events.
 
 ## Supervised native actions
 
@@ -124,11 +135,60 @@ audit records contain sanitized metadata rather than credentials or arbitrary
 evidence content. These endpoints do not accept shell commands or arbitrary
 tool arguments.
 
+## Backup and restore
+
+Back up the stopped service so the SQLite file and any WAL cannot diverge.
+Run the database commands as the unprivileged service user, adjusting the
+configured database path when necessary:
+
+```bash
+sudo systemctl stop recon-online-portal
+sudo -u recon-cockpit install -d -m 0700 /var/lib/recon-cockpit/backups
+sudo -u recon-cockpit install -m 0600 /dev/null /var/lib/recon-cockpit/backups/online-portal.sqlite3
+sudo -u recon-cockpit sqlite3 /var/lib/recon-cockpit/online-portal.sqlite3 \
+  ".backup '/var/lib/recon-cockpit/backups/online-portal.sqlite3'"
+sudo -u recon-cockpit sqlite3 /var/lib/recon-cockpit/backups/online-portal.sqlite3 \
+  'PRAGMA integrity_check;'
+sudo systemctl start recon-online-portal
+```
+
+The integrity check must print `ok`. Copy the backup to access-controlled
+off-host storage and retain it encrypted: it contains password hashes, live
+sessions, worker credential hashes, approvals, and audit history.
+
+To restore, stop the service, preserve the current database under a new name,
+and install the verified backup at the configured path with mode `0600` and
+service-user ownership:
+
+```bash
+sudo systemctl stop recon-online-portal
+sudo -u recon-cockpit mv /var/lib/recon-cockpit/online-portal.sqlite3 \
+  "/var/lib/recon-cockpit/online-portal.before-restore.$(date -u +%Y%m%dT%H%M%SZ).sqlite3"
+sudo -u recon-cockpit install -m 0600 \
+  /var/lib/recon-cockpit/backups/online-portal.sqlite3 \
+  /var/lib/recon-cockpit/online-portal.sqlite3
+sudo -u recon-cockpit sqlite3 /var/lib/recon-cockpit/online-portal.sqlite3 \
+  'PRAGMA integrity_check;'
+sudo systemctl start recon-online-portal
+```
+
+The final integrity check must print `ok` before startup. Startup migrations
+are additive and recorded; future-schema backups are refused rather than
+modified.
+
+Restoring also restores the backup's operator password and unexpired sessions.
+Use the restored password to log in, and run `change-password` while stopped
+if those sessions or credentials must be invalidated. Worker bearer tokens
+return to their backup-time state and can be rotated or revoked after login.
+Startup recovery marks approved, dispatching, or running jobs `interrupted`;
+it never replays execution or restores stale one-shot approvals. Review each
+interrupted job and repeat validation and fresh approval before retrying it.
+
 ## Limits and checks
 
 This release has no private-case importer, multi-user accounts, password reset
 or recovery flow, autonomous target contact, live-model integration,
-evidence-content downloads, legacy credential synchronization, or general
+legacy credential synchronization, or general
 post-access workflow. The online read store remains separate from legacy case
 stores. Authority, approval, execution, and audit state are composed only when
 native actions are explicitly enabled. The unauthenticated legacy loopback
