@@ -1,6 +1,8 @@
 """Clean loopback staging validation with a real TLS reverse proxy."""
 
+import base64
 from contextlib import contextmanager
+import hashlib
 from http.client import HTTPSConnection, HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -13,7 +15,19 @@ from urllib.parse import urlencode
 
 from recon_cockpit.portal.online_server import LOGIN_COOKIE, SESSION_COOKIE
 
-from test_online_api import PASSWORD, PUBLIC_HOST, SOURCE, make_store, running_server, sync_body
+from recon_cockpit.portal.online_actions import SUPPORTED_ACTIONS, encode_action_intent
+from recon_cockpit.portal.service import PortalService
+from recon_cockpit.portal.store import PortalReadStore, load_fixture_document
+from recon_cockpit.secure_agent.configurable_scope import encode as encode_scope
+from test_online_api import (
+    PASSWORD,
+    PUBLIC_HOST,
+    SOURCE,
+    make_store,
+    running_server,
+    running_worker,
+    sync_body,
+)
 
 
 CERTIFICATE = """-----BEGIN CERTIFICATE-----
@@ -261,3 +275,96 @@ def test_clean_https_staging_enrolls_worker_and_synchronizes(tmp_path):
             event["event_type"] == "worker_sync" and event["actor"] == "worker:kali-lab"
             for event in store.audit_events()
         )
+
+
+def test_clean_https_staging_approves_executes_and_rejects_replay(tmp_path):
+    calls = []
+
+    def synthetic_executor(bound, *, cancel_event=None):
+        calls.append(bound.intent.intent_sha256)
+        return b"synthetic-headers"
+
+    store = make_store(tmp_path)
+    executors = {action: synthetic_executor for action in SUPPORTED_ACTIONS}
+    authorized_scope = encode_scope({
+        "schema_version": "1",
+        "scope_id": "synthetic-http-staging-lab",
+        "http": {"target": "10.255.255.10", "port": 18080, "path": "/health"},
+        "ssh": {"target": "10.255.255.11", "port": 22222},
+    }).decode("ascii")
+    with running_worker(authorized_scope, executors) as client, running_server(
+        store, action_executors=client.executors()
+    ) as backend, running_tls_proxy(tmp_path, backend.server_port) as port:
+        document = load_fixture_document()
+        document["engagements"][0]["status"] = "active"
+        document["engagements"][0]["authorized_scope"] = authorized_scope
+        backend.service = PortalService(PortalReadStore(document))
+        body = encode_action_intent(
+            request_id="ce89f571-e67a-4e0f-9707-9129f0a98d6e",
+            engagement_id="eng-web-demo",
+            action="http_headers",
+        )
+        session_cookie = login(port)
+        headers = {
+            "Cookie": session_cookie,
+            "Origin": f"https://{PUBLIC_HOST}",
+            "Content-Type": "application/json",
+            "X-CSRF-Token": session_csrf(port, session_cookie),
+        }
+
+        response, response_body = request(
+            port, "POST", "/api/v1/actions/execute", headers=headers, body=body
+        )
+        assert response.status == 200
+        assert json.loads(response_body)["status"] == "approval_missing"
+        assert calls == []
+
+        response, response_body = request(
+            port, "POST", "/api/v1/actions/approve", headers=headers, body=body
+        )
+        assert response.status == 200
+        approval = json.loads(response_body)
+        assert approval["status"] == "approved"
+        execution_headers = {
+            **headers,
+            "X-Action-Approval": approval["approval_reference"],
+        }
+        response, response_body = request(
+            port, "POST", "/api/v1/actions/execute", headers=execution_headers, body=body
+        )
+        assert response.status == 200
+        payload = json.loads(response_body)
+        assert payload["status"] == "succeeded"
+        assert base64.b64decode(payload["output_base64"], validate=True) == b"synthetic-headers"
+        assert payload["output_bytes"] == len(b"synthetic-headers")
+        assert payload["output_sha256"] == hashlib.sha256(b"synthetic-headers").hexdigest()
+        assert calls == [payload["intent_sha256"]]
+
+        job = store.action_job(payload["request_id"])
+        assert job["status"] == "succeeded"
+        assert job["progress"] == 100
+        assert job["output_sha256"] == payload["output_sha256"]
+        assert job["output_bytes"] == payload["output_bytes"]
+        events = store.action_job_events(payload["request_id"])
+        assert [event["status"] for event in events] == [
+            "approved", "dispatching", "running", "succeeded",
+        ]
+
+        response, response_body = request(
+            port, "POST", "/api/v1/actions/execute", headers=execution_headers, body=body
+        )
+        assert response.status == 200
+        replay = json.loads(response_body)
+        assert replay["status"] == "approval_unknown_or_replayed"
+        assert replay["output_base64"] == ""
+        assert calls == [payload["intent_sha256"]]
+        assert store.action_job(payload["request_id"]) == job
+        assert store.action_job_events(payload["request_id"]) == events
+        outcomes = [
+            event["outcome"]
+            for event in store.audit_events()
+            if event["event_type"] == "online_action.http_headers"
+        ]
+        assert outcomes == [
+            "approval_missing", "succeeded", "approval_unknown_or_replayed",
+        ]
