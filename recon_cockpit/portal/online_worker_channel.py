@@ -10,6 +10,7 @@ from http.client import HTTPSConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import ssl
+import threading
 from typing import Any, Callable, Mapping
 
 from .models import Engagement
@@ -31,6 +32,8 @@ WORKER_RESULT_PROTOCOL = "recon-cockpit.worker-result.v1"
 MAX_WORKER_ACTION_BYTES = 16 * 1024
 MAX_WORKER_RESPONSE_BYTES = 16 * 1024
 EXECUTE_PATH = "/api/v1/worker/execute"
+CANCEL_PATH = "/api/v1/worker/cancel"
+MAX_WORKER_REVOCATIONS = 1024
 
 
 class OnlineWorkerChannelError(RuntimeError):
@@ -208,10 +211,7 @@ class OnlineWorkerClient:
     def executors(self) -> dict[str, ActionExecutor]:
         return {action: self.execute for action in SUPPORTED_ACTIONS}
 
-    def execute(self, bound: ScopedReconAction, *, cancel_event=None) -> bytes:
-        body = encode_worker_action(bound, self._worker_id)
-        if cancel_event is not None and cancel_event.is_set():
-            raise OnlineWorkerChannelError("worker execution was cancelled")
+    def _send(self, path: str, bound: ScopedReconAction) -> tuple[int, bytes]:
         connection = self._connection_factory(
             self._host,
             self._port,
@@ -221,8 +221,8 @@ class OnlineWorkerClient:
         try:
             connection.request(
                 "POST",
-                EXECUTE_PATH,
-                body=body,
+                path,
+                body=encode_worker_action(bound, self._worker_id),
                 headers={
                     "Authorization": f"Bearer {self._worker_token}",
                     "Content-Type": "application/json",
@@ -231,12 +231,40 @@ class OnlineWorkerClient:
                 },
             )
             response = connection.getresponse()
-            response_body = response.read(MAX_WORKER_RESPONSE_BYTES + 1)
-            if response.status != 200:
+            return response.status, response.read(MAX_WORKER_RESPONSE_BYTES + 1)
+        finally:
+            connection.close()
+
+    def _revoke_when_cancelled(self, bound, cancel_event, finished) -> None:
+        while not finished.wait(0.02):
+            if cancel_event.is_set():
+                try:
+                    self._send(CANCEL_PATH, bound)
+                except Exception:
+                    pass
+                return
+
+    def execute(self, bound: ScopedReconAction, *, cancel_event=None) -> bytes:
+        if cancel_event is not None and cancel_event.is_set():
+            raise OnlineWorkerChannelError("worker execution was cancelled")
+        finished = threading.Event()
+        monitor = None
+        if cancel_event is not None:
+            monitor = threading.Thread(
+                target=self._revoke_when_cancelled,
+                args=(bound, cancel_event, finished),
+                daemon=True,
+            )
+            monitor.start()
+        try:
+            status, response_body = self._send(EXECUTE_PATH, bound)
+            if status != 200:
                 raise OnlineWorkerChannelError("worker execution was rejected")
             output = _decode_result(response_body, bound)
         finally:
-            connection.close()
+            finished.set()
+            if monitor is not None:
+                monitor.join(timeout=self._timeout + 0.1)
         if cancel_event is not None and cancel_event.is_set():
             raise OnlineWorkerChannelError("worker execution was cancelled")
         return output
@@ -276,6 +304,9 @@ class OnlineWorkerHTTPServer(ThreadingHTTPServer):
         ):
             raise OnlineWorkerChannelError("worker executor registry is invalid")
         self.action_executors = dict(action_executors)
+        self._worker_lock = threading.Lock()
+        self._in_flight = {}
+        self._revocations = {}
         super().__init__((host, port), _WorkerRequestHandler)
 
     def authorized(self, authorization: str | None) -> bool:
@@ -287,6 +318,36 @@ class OnlineWorkerHTTPServer(ThreadingHTTPServer):
         except OnlineWorkerChannelError:
             return False
         return hmac.compare_digest(digest, self.worker_token_hash)
+
+    def start_action(self, bound: ScopedReconAction) -> threading.Event:
+        request_id = bound.intent.request_id
+        with self._worker_lock:
+            if request_id in self._in_flight:
+                raise OnlineWorkerChannelError("worker action is already running")
+            cancel_event = threading.Event()
+            if self._revocations.get(request_id) == bound.intent.intent_sha256:
+                cancel_event.set()
+            self._in_flight[request_id] = (bound.intent.intent_sha256, cancel_event)
+            return cancel_event
+
+    def finish_action(self, bound: ScopedReconAction) -> None:
+        with self._worker_lock:
+            self._in_flight.pop(bound.intent.request_id, None)
+
+    def revoke_action(self, bound: ScopedReconAction) -> None:
+        request_id = bound.intent.request_id
+        with self._worker_lock:
+            running = self._in_flight.get(request_id)
+            if running is not None and running[0] != bound.intent.intent_sha256:
+                raise OnlineWorkerChannelError("worker revocation identity mismatch")
+            self._revocations[request_id] = bound.intent.intent_sha256
+            for candidate in tuple(self._revocations):
+                if len(self._revocations) <= MAX_WORKER_REVOCATIONS:
+                    break
+                if candidate not in self._in_flight:
+                    self._revocations.pop(candidate, None)
+            if running is not None:
+                running[1].set()
 
 
 class _WorkerRequestHandler(BaseHTTPRequestHandler):
@@ -306,7 +367,7 @@ class _WorkerRequestHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self) -> None:
-        if self.path != EXECUTE_PATH:
+        if self.path not in {EXECUTE_PATH, CANCEL_PATH}:
             self._respond(404, b'{"error":"not_found"}')
             return
         if not self.server.authorized(self.headers.get("Authorization")):
@@ -326,7 +387,21 @@ class _WorkerRequestHandler(BaseHTTPRequestHandler):
                 bound.authorized_scope, expected_scope
             ):
                 raise OnlineWorkerChannelError("worker action scope is not enrolled")
-            output = self.server.action_executors[bound.intent.action](bound)
+            if self.path == CANCEL_PATH:
+                self.server.revoke_action(bound)
+                self._respond(202, b'{"status":"revoked"}')
+                return
+            cancel_event = self.server.start_action(bound)
+            try:
+                if cancel_event.is_set():
+                    raise OnlineWorkerChannelError("worker action was revoked")
+                output = self.server.action_executors[bound.intent.action](
+                    bound, cancel_event=cancel_event
+                )
+                if cancel_event.is_set():
+                    raise OnlineWorkerChannelError("worker action was revoked")
+            finally:
+                self.server.finish_action(bound)
             if type(output) is not bytes:
                 raise ValueError("executor output")
         except Exception:
