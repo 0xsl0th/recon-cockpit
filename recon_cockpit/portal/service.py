@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .models import Asset, Engagement, Finding, Job, Report, WorkerHealth
+from .models import Asset, Engagement, EvidenceMetadata, Finding, Job, Report, WorkerHealth
 from .store import PortalReadStore
 
 
@@ -40,6 +40,12 @@ class PortalService:
 
     def list_findings(self) -> tuple[Finding, ...]:
         return self._store.findings()
+
+    def get_evidence(self, evidence_id: str) -> EvidenceMetadata:
+        evidence = self._store.evidence(evidence_id)
+        if evidence is None:
+            raise NotFoundError("evidence not found")
+        return evidence
 
     def get_report(self, report_id: str) -> Report:
         report = self._store.report(report_id)

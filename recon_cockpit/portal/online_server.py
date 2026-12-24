@@ -301,6 +301,9 @@ class OnlinePortalRequestHandler(BaseHTTPRequestHandler):
         report_export = re.fullmatch(rf"/api/v1/reports/({IDENTIFIER})/export", path)
         if report_export:
             return "report-export", report_export.group(1), True
+        evidence_export = re.fullmatch(rf"/api/v1/evidence/({IDENTIFIER})/export", path)
+        if evidence_export:
+            return "evidence-export", evidence_export.group(1), True
         action_match = re.fullmatch(rf"/api/v1/action-jobs/({ACTION_REQUEST_ID})(/events)?", path)
         if action_match:
             kind = "action-job-events" if action_match.group(2) else "action-job"
@@ -403,6 +406,10 @@ class OnlinePortalRequestHandler(BaseHTTPRequestHandler):
             )
             headers = (("Content-Disposition", f'attachment; filename="{item.id}.{extension}"'),)
             return Response(200, item.content.encode("utf-8"), content_type, headers), "report.export"
+        if kind == "evidence-export":
+            item = service.get_evidence(identifier or "")
+            headers = (("Content-Disposition", f'attachment; filename="{item.id}"'),)
+            return Response(200, item.content, item.media_type, headers), "evidence.export"
         if kind == "report":
             item = service.get_report(identifier or "")
             if api:

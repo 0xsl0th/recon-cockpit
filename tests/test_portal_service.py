@@ -1,6 +1,7 @@
 """Focused checks for the synthetic, immutable portal read side."""
 
 from dataclasses import FrozenInstanceError
+from hashlib import sha256
 
 import pytest
 
@@ -24,15 +25,19 @@ def test_fixture_engagements_have_consistent_relationships():
         assert set(finding.asset_ids) <= {asset.id for asset in engagement.assets}
 
 
-def test_finding_exposes_evidence_metadata_without_evidence_content():
+def test_finding_exposes_evidence_metadata_and_export_content():
     finding = PortalService().get_finding("finding-headers-demo")
 
     assert finding.title == "Demonstration missing security headers"
     assert len(finding.evidence) == 1
     evidence = finding.evidence[0]
-    assert evidence.sha256 == "a" * 64
+    assert evidence.content == (
+        b"HTTP/1.1 200 OK\n"
+        b"Server: synthetic\n"
+        b"X-Frame-Options: missing\n"
+    )
+    assert evidence.sha256 == sha256(evidence.content).hexdigest()
     assert evidence.name == "synthetic-response-headers.txt"
-    assert not hasattr(evidence, "content")
 
 
 def test_read_models_are_immutable():
