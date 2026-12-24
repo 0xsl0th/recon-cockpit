@@ -179,7 +179,7 @@ def test_preserves_source_and_native_closures():
     # dependency updates are pinned separately so the accepted code remains fixed.
     refreshed = {
         ".github/workflows/portable-tests.yml": "369225163acdb8dedec09ba27211a9ff03821ddd8004fc5943b24fe208b0bf9f",
-        "README.md": "67f8ecabfab120d4dbe94fe0859f43d21947daf2eee2ee97cf1ba5e30d42b6a1",
+        "README.md": "742b5d497c9337244766da9c8354d98262f55d15fdccf182b976e5394e60c6dc",
         "docs/competition-proposal.md": "08965e6f5e562646b6d476ac2f1f969871c1bcc2e216478be96ba0f9dd697af1",
         "docs/competition-proposal-appendix.md": "bd438b04b1610cfae3005443bedb6a8646d2f86e294a8aa112df225efea61116",
         "docs/submission-email.txt": "8fa8a93464e2339f92259f12fd30d305d07f7454bb2beb3a1a929b9c41dcd9d8",
