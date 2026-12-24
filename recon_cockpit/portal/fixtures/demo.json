@@ -44,10 +44,11 @@
               "id": "evidence-headers-demo",
               "name": "synthetic-response-headers.txt",
               "media_type": "text/plain",
-              "size_bytes": 184,
-              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "size_bytes": 59,
+              "sha256": "29f0088dcdb273dce864b160fb91868bbefe33908565224d89f38ac3f4dc612b",
               "captured_at": "2026-01-10T10:20:00Z",
-              "description": "Metadata for a bundled synthetic response; content is not served."
+              "description": "Bundled synthetic response headers available for authenticated export.",
+              "content_base64": "SFRUUC8xLjEgMjAwIE9LClNlcnZlcjogc3ludGhldGljClgtRnJhbWUtT3B0aW9uczogbWlzc2luZwo="
             }
           ]
         },
@@ -63,10 +64,11 @@
               "id": "evidence-tls-demo",
               "name": "synthetic-tls-summary.json",
               "media_type": "application/json",
-              "size_bytes": 312,
-              "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "size_bytes": 70,
+              "sha256": "210ce4dc1f8b1a38b4cda6b6a854dd8c1f4a653f8f5b50542fbd0e2f975b2a42",
               "captured_at": "2026-01-10T10:25:00Z",
-              "description": "Metadata for a synthetic TLS summary; no native evidence is claimed."
+              "description": "Bundled synthetic TLS summary available for authenticated export.",
+              "content_base64": "eyJzeW50aGV0aWMiOnRydWUsInRsc192ZXJzaW9uIjoiVExTIDEuMyIsImZpbmRpbmciOiJpbnZlbnRvcnktb25seSJ9Cg=="
             }
           ]
         }

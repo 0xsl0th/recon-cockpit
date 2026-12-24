@@ -6,6 +6,8 @@ execution stores. A future importer must explicitly produce portal read models.
 
 from __future__ import annotations
 
+import base64
+import hashlib
 from importlib import resources
 import json
 import re
@@ -69,6 +71,14 @@ def _evidence(value: dict[str, Any]) -> EvidenceMetadata:
     digest = _text(value, "sha256")
     if not SHA256_PATTERN.fullmatch(digest):
         raise FixtureError("invalid evidence digest")
+    try:
+        content = base64.b64decode(_text(value, "content_base64"), validate=True)
+    except ValueError as error:
+        raise FixtureError("invalid evidence content encoding") from error
+    if len(content) != size:
+        raise FixtureError("evidence content size mismatch")
+    if hashlib.sha256(content).hexdigest() != digest:
+        raise FixtureError("evidence content digest mismatch")
     return EvidenceMetadata(
         id=_id(value),
         name=_text(value, "name"),
@@ -77,6 +87,7 @@ def _evidence(value: dict[str, Any]) -> EvidenceMetadata:
         sha256=digest,
         captured_at=_text(value, "captured_at"),
         description=_text(value, "description"),
+        content=content,
     )
 
 
@@ -177,12 +188,20 @@ class PortalReadStore:
             raise FixtureError("duplicate engagement identifier")
         self._assets = {asset.id: asset for item in engagements for asset in item.assets}
         self._findings = {finding.id: finding for item in engagements for finding in item.findings}
+        self._evidence = {
+            evidence.id: evidence
+            for item in engagements
+            for finding in item.findings
+            for evidence in finding.evidence
+        }
         self._reports = {report.id: report for item in engagements for report in item.reports}
         self._jobs = {job.id: job for item in engagements for job in item.jobs}
         if sum(len(item.assets) for item in engagements) != len(self._assets):
             raise FixtureError("duplicate asset identifier")
         if sum(len(item.findings) for item in engagements) != len(self._findings):
             raise FixtureError("duplicate finding identifier")
+        if sum(len(finding.evidence) for item in engagements for finding in item.findings) != len(self._evidence):
+            raise FixtureError("duplicate evidence identifier")
         if sum(len(item.reports) for item in engagements) != len(self._reports):
             raise FixtureError("duplicate report identifier")
         if sum(len(item.jobs) for item in engagements) != len(self._jobs):
@@ -225,6 +244,9 @@ class PortalReadStore:
 
     def findings(self) -> tuple[Finding, ...]:
         return tuple(self._findings.values())
+
+    def evidence(self, evidence_id: str) -> EvidenceMetadata | None:
+        return self._evidence.get(evidence_id)
 
     def report(self, report_id: str) -> Report | None:
         return self._reports.get(report_id)
