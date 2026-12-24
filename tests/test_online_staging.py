@@ -368,3 +368,115 @@ def test_clean_https_staging_approves_executes_and_rejects_replay(tmp_path):
         assert outcomes == [
             "approval_missing", "succeeded", "approval_unknown_or_replayed",
         ]
+
+
+def test_clean_https_staging_cancels_execution_and_revokes_pending_approval(tmp_path):
+    started = threading.Event()
+    cancellation_observed = threading.Event()
+
+    def synthetic_executor(bound, *, cancel_event=None):
+        started.set()
+        if not cancel_event.wait(2):
+            raise RuntimeError("synthetic worker cancellation was not delivered")
+        cancellation_observed.set()
+        return b"late-output-must-not-escape"
+
+    store = make_store(tmp_path)
+    executors = {action: synthetic_executor for action in SUPPORTED_ACTIONS}
+    authorized_scope = encode_scope({
+        "schema_version": "1",
+        "scope_id": "synthetic-http-staging-cancel-lab",
+        "http": {"target": "10.255.255.10", "port": 18080, "path": "/health"},
+        "ssh": {"target": "10.255.255.11", "port": 22222},
+    }).decode("ascii")
+    with running_worker(authorized_scope, executors) as client, running_server(
+        store, action_executors=client.executors()
+    ) as backend, running_tls_proxy(tmp_path, backend.server_port) as port:
+        document = load_fixture_document()
+        document["engagements"][0]["status"] = "active"
+        document["engagements"][0]["authorized_scope"] = authorized_scope
+        backend.service = PortalService(PortalReadStore(document))
+        session_cookie = login(port)
+        headers = {
+            "Cookie": session_cookie,
+            "Origin": f"https://{PUBLIC_HOST}",
+            "Content-Type": "application/json",
+            "X-CSRF-Token": session_csrf(port, session_cookie),
+        }
+        body = encode_action_intent(
+            request_id="4746b205-1e2c-4989-b9be-af5997f0e0ad",
+            engagement_id="eng-web-demo",
+            action="http_headers",
+        )
+        response, response_body = request(
+            port, "POST", "/api/v1/actions/approve", headers=headers, body=body
+        )
+        approval = json.loads(response_body)
+        execution_results = []
+
+        def execute():
+            execution_results.append(request(
+                port,
+                "POST",
+                "/api/v1/actions/execute",
+                headers={**headers, "X-Action-Approval": approval["approval_reference"]},
+                body=body,
+            ))
+
+        execution_thread = threading.Thread(target=execute)
+        execution_thread.start()
+        try:
+            assert started.wait(2)
+            response, response_body = request(
+                port, "POST", "/api/v1/actions/cancel", headers=headers, body=body
+            )
+        finally:
+            execution_thread.join(timeout=5)
+        assert not execution_thread.is_alive()
+        cancellation = json.loads(response_body)
+        assert response.status == 200
+        assert cancellation["status"] == "cancelled"
+        assert cancellation["execution_cancelled"] is True
+        assert cancellation["approval_revoked"] is False
+        _, execution_body = execution_results[0]
+        execution = json.loads(execution_body)
+        assert execution["status"] == "cancelled"
+        assert execution["output_base64"] == ""
+        assert cancellation_observed.is_set()
+        job = store.action_job(execution["request_id"])
+        assert job["status"] == "cancelled"
+        assert job["progress"] == 100
+        assert job["output_sha256"] is None
+        assert [event["status"] for event in store.action_job_events(job["request_id"])] == [
+            "approved", "dispatching", "running", "cancelled",
+        ]
+
+        pending_body = encode_action_intent(
+            request_id="7ba86f28-1546-4a6b-91bd-39ee50e1401c",
+            engagement_id="eng-web-demo",
+            action="http_headers",
+        )
+        response, response_body = request(
+            port, "POST", "/api/v1/actions/approve", headers=headers, body=pending_body
+        )
+        pending_approval = json.loads(response_body)
+        pending_headers = {
+            **headers,
+            "X-Action-Approval": pending_approval["approval_reference"],
+        }
+        response, response_body = request(
+            port, "POST", "/api/v1/actions/cancel", headers=pending_headers, body=pending_body
+        )
+        revocation = json.loads(response_body)
+        assert revocation["status"] == "cancelled"
+        assert revocation["execution_cancelled"] is False
+        assert revocation["approval_revoked"] is True
+        response, response_body = request(
+            port, "POST", "/api/v1/actions/execute", headers=pending_headers, body=pending_body
+        )
+        assert json.loads(response_body)["status"] == "approval_revoked"
+        pending_job = store.action_job(pending_approval["request_id"])
+        assert pending_job["status"] == "cancelled"
+        assert [event["status"] for event in store.action_job_events(pending_job["request_id"])] == [
+            "approved", "cancelled",
+        ]
