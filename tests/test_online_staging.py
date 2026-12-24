@@ -277,7 +277,7 @@ def test_clean_https_staging_enrolls_worker_and_synchronizes(tmp_path):
         )
 
 
-def test_clean_https_staging_approves_executes_and_rejects_replay(tmp_path):
+def test_clean_https_staging_executes_rejects_replay_and_exports(tmp_path):
     calls = []
 
     def synthetic_executor(bound, *, cancel_event=None):
@@ -368,6 +368,44 @@ def test_clean_https_staging_approves_executes_and_rejects_replay(tmp_path):
         assert outcomes == [
             "approval_missing", "succeeded", "approval_unknown_or_replayed",
         ]
+
+        report = document["engagements"][0]["reports"][0]
+        response, report_body = request(
+            port,
+            "GET",
+            "/api/v1/reports/report-web-demo/export",
+            headers={"Cookie": session_cookie},
+        )
+        assert response.status == 200
+        assert report_body == report["content"].encode()
+        assert response.getheader("Content-Type") == "text/markdown; charset=utf-8"
+        assert response.getheader("Content-Disposition") == (
+            'attachment; filename="report-web-demo.md"'
+        )
+        assert response.getheader("Strict-Transport-Security")
+
+        evidence = document["engagements"][0]["findings"][0]["evidence"][0]
+        response, evidence_body = request(
+            port,
+            "GET",
+            "/api/v1/evidence/evidence-headers-demo/export",
+            headers={"Cookie": session_cookie},
+        )
+        assert response.status == 200
+        assert evidence_body == base64.b64decode(evidence["content_base64"], validate=True)
+        assert hashlib.sha256(evidence_body).hexdigest() == evidence["sha256"]
+        assert response.getheader("Content-Disposition") == (
+            'attachment; filename="evidence-headers-demo"'
+        )
+        assert response.getheader("Strict-Transport-Security")
+
+        export_audits = [
+            event["detail"]
+            for event in store.audit_events()
+            if event["event_type"] == "portal_read"
+            and event["detail"] in {"report.export", "evidence.export"}
+        ]
+        assert export_audits == ["report.export", "evidence.export"]
 
 
 def test_clean_https_staging_cancels_execution_and_revokes_pending_approval(tmp_path):
