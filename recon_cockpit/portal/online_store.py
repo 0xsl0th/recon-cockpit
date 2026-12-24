@@ -22,6 +22,10 @@ from recon_cockpit.portal.store import FixtureError, PortalReadStore
 
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    version INTEGER PRIMARY KEY CHECK (version > 0),
+    applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 CREATE TABLE IF NOT EXISTS metadata (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -80,6 +84,8 @@ CREATE TABLE IF NOT EXISTS worker_sync (
     snapshot_sha256 TEXT NOT NULL
 );
 """
+MIGRATIONS = ((1, SCHEMA),)
+SCHEMA_VERSION = len(MIGRATIONS)
 
 
 class OnlineStoreError(RuntimeError):
@@ -102,7 +108,7 @@ class OnlineStore:
         serialized = json.dumps(snapshot, sort_keys=True, separators=(",", ":"))
 
         with self._connect() as connection:
-            connection.executescript(SCHEMA)
+            self._migrate(connection)
             connection.execute(
                 "INSERT OR IGNORE INTO metadata(key, value) VALUES ('csrf_secret', ?)",
                 (secrets.token_bytes(32).hex(),),
@@ -111,6 +117,24 @@ class OnlineStore:
                 "INSERT OR IGNORE INTO portal_snapshot(id, document_json, document_sha256, updated_at) "
                 "VALUES (1, ?, ?, ?)",
                 (serialized, hashlib.sha256(serialized.encode()).hexdigest(), created_at),
+            )
+
+    @staticmethod
+    def _migrate(connection: sqlite3.Connection) -> None:
+        current_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+        if current_version > SCHEMA_VERSION:
+            raise OnlineStoreError(
+                f"online database schema {current_version} is newer than supported schema {SCHEMA_VERSION}"
+            )
+        for version, script in MIGRATIONS:
+            if version <= current_version:
+                continue
+            connection.executescript(
+                "BEGIN IMMEDIATE;\n"
+                f"{script}\n"
+                f"INSERT INTO schema_migrations(version) VALUES ({version});\n"
+                f"PRAGMA user_version = {version};\n"
+                "COMMIT;"
             )
 
     def _verify_directory(self) -> None:
