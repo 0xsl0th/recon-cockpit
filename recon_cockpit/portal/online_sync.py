@@ -77,6 +77,12 @@ def _reject_constant(value: str) -> None:
     raise ValueError(f"non-finite JSON number: {value}")
 
 
+def validate_worker_id(value: Any) -> str:
+    if not isinstance(value, str) or _WORKER_ID.fullmatch(value) is None:
+        raise OnlineSyncError("worker id is invalid")
+    return value
+
+
 def _observed_utc(value: Any) -> str:
     if not isinstance(value, str) or _OBSERVED_AT.fullmatch(value) is None:
         raise OnlineSyncError("worker observed_at must be an RFC3339 UTC timestamp")
@@ -101,9 +107,7 @@ def decode_sync_envelope(body: bytes) -> SyncEnvelope:
         raise OnlineSyncError("worker sync envelope fields are invalid")
     if payload["protocol"] != SYNC_PROTOCOL:
         raise OnlineSyncError("worker sync protocol is unsupported")
-    worker_id = payload["worker_id"]
-    if not isinstance(worker_id, str) or _WORKER_ID.fullmatch(worker_id) is None:
-        raise OnlineSyncError("worker id is invalid")
+    worker_id = validate_worker_id(payload["worker_id"])
     sequence = payload["sequence"]
     if type(sequence) is not int or not 1 <= sequence <= MAX_SYNC_SEQUENCE:
         raise OnlineSyncError("worker sequence is invalid")

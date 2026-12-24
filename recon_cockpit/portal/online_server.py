@@ -26,6 +26,7 @@ from .online_action_scope import bind_action_scope
 from .online_actions import MAX_ACTION_BODY_BYTES, OnlineActionError, decode_action_intent
 from .online_store import OnlineStore, OnlineStoreError
 from .online_sync import MAX_SYNC_BODY_BYTES, OnlineSyncError, decode_sync_envelope
+from .online_worker import MAX_WORKER_BODY_BYTES, decode_worker_request
 from .online_views import (
     render_asset,
     render_assets,
@@ -224,6 +225,12 @@ class OnlinePortalRequestHandler(BaseHTTPRequestHandler):
         if path == "/api/v1/sync":
             self._require_methods("POST")
             return self._sync(proxy)
+        if path == "/api/v1/workers/enroll":
+            self._require_methods("POST")
+            return self._enroll_worker(proxy)
+        if path == "/api/v1/workers/revoke":
+            self._require_methods("POST")
+            return self._revoke_worker(proxy)
         if path == "/api/v1/actions/validate":
             self._require_methods("POST")
             return self._validate_action(proxy)
@@ -436,32 +443,104 @@ class OnlinePortalRequestHandler(BaseHTTPRequestHandler):
         self.server.store.audit(utc_now(), "authentication", identity.username, proxy.source_address, "success", "session_revoked")
         return self._redirect("/login", headers=(("Set-Cookie", _cookie(SESSION_COOKIE, "", max_age=0)),))
 
-    def _sync(self, proxy: ProxyIdentity) -> Response:
+    def _enroll_worker(self, proxy: ProxyIdentity) -> Response:
+        return self._manage_worker_credential(proxy, revoke=False)
+
+    def _revoke_worker(self, proxy: ProxyIdentity) -> Response:
+        return self._manage_worker_credential(proxy, revoke=True)
+
+    def _manage_worker_credential(self, proxy: ProxyIdentity, *, revoke: bool) -> Response:
         identity = self._session()
         if identity is None:
             raise RequestRejected(HTTPStatus.UNAUTHORIZED, "authentication_required")
         self._require_origin()
         expected = self.server.authenticator.session_csrf(identity)
         if not self.server.authenticator.csrf_matches(expected, self.headers.get("X-CSRF-Token", "")):
-            self.server.store.audit(
-                utc_now(), "sync_csrf", identity.username, proxy.source_address, "rejected", "csrf_mismatch"
-            )
             raise RequestRejected(HTTPStatus.FORBIDDEN, "csrf_rejected")
+        event_type = "worker_revoke" if revoke else "worker_enroll"
+        try:
+            worker_id = decode_worker_request(self._json_body(MAX_WORKER_BODY_BYTES, "worker"))
+        except OnlineSyncError as error:
+            self.server.store.audit(
+                utc_now(), event_type, identity.username, proxy.source_address, "rejected", "invalid_request"
+            )
+            raise RequestRejected(HTTPStatus.BAD_REQUEST, "worker_request_rejected") from error
+        now = self.server.now()
+        if revoke:
+            if not self.server.store.revoke_worker(worker_id, now):
+                self.server.store.audit(
+                    utc_now(), event_type, identity.username, proxy.source_address, "rejected", "worker_not_found"
+                )
+                raise RequestRejected(HTTPStatus.NOT_FOUND, "worker_not_found")
+            body, content_type = _json({"status": "revoked", "worker_id": worker_id})
+        else:
+            worker_token = f"rcw1_{secrets.token_urlsafe(32)}"
+            token_hash = hashlib.sha256(worker_token.encode("ascii")).hexdigest()
+            self.server.store.enroll_worker(worker_id, token_hash, now)
+            body, content_type = _json({
+                "status": "enrolled",
+                "worker_id": worker_id,
+                "token_type": "Bearer",
+                "worker_token": worker_token,
+            })
+        self.server.store.audit(
+            utc_now(), event_type, identity.username, proxy.source_address, "success", worker_id
+        )
+        return Response(200, body, content_type)
+
+    def _worker_identity(self) -> str | None:
+        scheme, separator, credential = self.headers.get("Authorization", "").partition(" ")
+        if (
+            scheme.lower() != "bearer"
+            or not separator
+            or not credential
+            or credential != credential.strip()
+            or len(credential) > 256
+            or not credential.isascii()
+        ):
+            return None
+        token_hash = hashlib.sha256(credential.encode("ascii")).hexdigest()
+        return self.server.store.authenticate_worker(token_hash, self.server.now())
+
+    def _sync(self, proxy: ProxyIdentity) -> Response:
+        identity = None
+        worker_id = None
+        if self.headers.get("Authorization") is not None:
+            worker_id = self._worker_identity()
+            if worker_id is None:
+                raise RequestRejected(HTTPStatus.UNAUTHORIZED, "worker_authentication_required")
+        else:
+            identity = self._session()
+            if identity is None:
+                raise RequestRejected(HTTPStatus.UNAUTHORIZED, "authentication_required")
+            self._require_origin()
+            expected = self.server.authenticator.session_csrf(identity)
+            if not self.server.authenticator.csrf_matches(expected, self.headers.get("X-CSRF-Token", "")):
+                self.server.store.audit(
+                    utc_now(), "sync_csrf", identity.username, proxy.source_address, "rejected", "csrf_mismatch"
+                )
+                raise RequestRejected(HTTPStatus.FORBIDDEN, "csrf_rejected")
+        actor = f"worker:{worker_id}" if worker_id is not None else identity.username
         try:
             envelope = decode_sync_envelope(self._sync_body())
+            if worker_id is not None and envelope.worker_id != worker_id:
+                self.server.store.audit(
+                    utc_now(), "worker_sync", actor, proxy.source_address, "rejected", "worker_identity_mismatch"
+                )
+                raise RequestRejected(HTTPStatus.FORBIDDEN, "worker_identity_mismatch")
             with self.server.sync_lock:
                 service = PortalService(PortalReadStore(envelope.snapshot))
                 self.server.store.apply_sync_envelope(envelope)
                 self.server.service = service
         except OnlineSyncError as error:
             self.server.store.audit(
-                utc_now(), "worker_sync", identity.username, proxy.source_address, "rejected", "invalid_envelope"
+                utc_now(), "worker_sync", actor, proxy.source_address, "rejected", "invalid_envelope"
             )
             raise RequestRejected(HTTPStatus.BAD_REQUEST, "sync_rejected") from error
         self.server.store.audit(
             utc_now(),
             "worker_sync",
-            identity.username,
+            actor,
             proxy.source_address,
             "success",
             f"{envelope.worker_id}:{envelope.sequence}",
