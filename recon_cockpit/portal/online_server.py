@@ -66,6 +66,11 @@ SESSION_COOKIE = "__Host-recon_session"
 COOKIE_NAME = re.compile(r"[A-Za-z0-9!#$%&'*+\-.^_`|~]+\Z")
 PUBLIC_HOST = re.compile(r"[a-z0-9.-]+(?::[0-9]{1,5})?\Z")
 FORM_CONTENT_TYPE = "application/x-www-form-urlencoded"
+REPORT_EXPORT_FORMATS = {
+    "json": ("application/json; charset=utf-8", "json"),
+    "markdown": ("text/markdown; charset=utf-8", "md"),
+    "text": ("text/plain; charset=utf-8", "txt"),
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -293,6 +298,9 @@ class OnlinePortalRequestHandler(BaseHTTPRequestHandler):
         }
         if path in routes:
             return routes[path]
+        report_export = re.fullmatch(rf"/api/v1/reports/({IDENTIFIER})/export", path)
+        if report_export:
+            return "report-export", report_export.group(1), True
         action_match = re.fullmatch(rf"/api/v1/action-jobs/({ACTION_REQUEST_ID})(/events)?", path)
         if action_match:
             kind = "action-job-events" if action_match.group(2) else "action-job"
@@ -388,6 +396,13 @@ class OnlinePortalRequestHandler(BaseHTTPRequestHandler):
             else:
                 body, content_type = _html(render_finding(item, username, csrf))
             return Response(200, body, content_type), "finding.read"
+        if kind == "report-export":
+            item = service.get_report(identifier or "")
+            content_type, extension = REPORT_EXPORT_FORMATS.get(
+                item.format, ("application/octet-stream", "bin")
+            )
+            headers = (("Content-Disposition", f'attachment; filename="{item.id}.{extension}"'),)
+            return Response(200, item.content.encode("utf-8"), content_type, headers), "report.export"
         if kind == "report":
             item = service.get_report(identifier or "")
             if api:

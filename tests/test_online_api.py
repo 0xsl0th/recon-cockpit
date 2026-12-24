@@ -361,6 +361,42 @@ def test_every_json_read_route_is_fixed_and_read_only(tmp_path, path, key, expec
         assert response.getheader("Allow") == "GET, HEAD"
 
 
+def test_report_export_is_authenticated_bounded_and_read_only(tmp_path):
+    store = make_store(tmp_path)
+    expected = load_fixture_document()["engagements"][0]["reports"][0]["content"].encode()
+    path = "/api/v1/reports/report-web-demo/export"
+    with running_server(store) as server:
+        response, body = request(server, "GET", path)
+        assert response.status == 401
+        assert json.loads(body) == {"error": "authentication_required"}
+
+        session = login(server)
+        response, body = request(server, "GET", path, headers={"Cookie": session})
+        assert response.status == 200
+        assert body == expected
+        assert response.getheader("Content-Type") == "text/markdown; charset=utf-8"
+        assert response.getheader("Content-Disposition") == 'attachment; filename="report-web-demo.md"'
+        assert_security_headers(response)
+
+        response, body = request(server, "HEAD", path, headers={"Cookie": session})
+        assert response.status == 200
+        assert body == b""
+        assert response.getheader("Content-Length") == str(len(expected))
+        response, _ = request(server, "POST", path, headers={"Cookie": session}, body="")
+        assert response.status == 405
+        assert response.getheader("Allow") == "GET, HEAD"
+        response, _ = request(
+            server, "GET", "/api/v1/reports/report-missing/export", headers={"Cookie": session}
+        )
+        assert response.status == 404
+
+    assert any(
+        event["event_type"] == "portal_read"
+        and event["detail"] == "report.export"
+        for event in store.audit_events()
+    )
+
+
 def test_job_views_escape_metadata_and_omit_execution_details(tmp_path):
     document = load_fixture_document()
     document["engagements"][1]["jobs"][0]["detail"] = 'Synthetic <script>alert("job")</script>'
