@@ -2203,8 +2203,8 @@ def test_exact_accepted_source_and_change_allowlist():
         "tests/test_online_migrations.py": "ddbd1473159c137511c2a463745e9a303da832bd2740c3d8cd7e6b1fe0db9c8c",
         "tests/test_online_sync.py": "399be01893f042e7f5a11e4661c8248bf6fd73b1b2676b72621d5ddd3869de6d",
         "tests/test_online_sync_client.py": "6361acf9f8a49090f193cc98b5f1ca0ba04277ba4261bf05d47d1710fe58f694",
-        "tests/test_portal_api.py": "40ecdd56a228cf663ce45ab570e9d1b5b78c4f58116e3de12456cda5381d7639",
-        "tests/test_portal_service.py": "84bbd20a9dae7716c2d9ee657ab796d6a09368bbeda909bcae66740f624ed53a",
+        "tests/test_portal_api.py": "724ec054bcb720c70d5869f1bfe157ed4ed2be749460a2c09a8189eb333fb043",
+        "tests/test_portal_service.py": "f65823d458f2a5d99fe8a89c7b1c603e931e3762c6389c1015bbb219f44cdfaa",
         "tests/test_portal_views.py": "4aef8604fd2f140481a01d85490cf7a93c3af70061751a26361c5a4b021aafa3",
     }
     for name, digest in (*desktop_files.items(), *disposition_files.items(), *finding_report_files.items(), *portal_files.items()):
