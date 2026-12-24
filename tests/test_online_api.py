@@ -381,6 +381,197 @@ def test_job_views_escape_metadata_and_omit_execution_details(tmp_path):
         }
 
 
+def test_action_job_api_is_authenticated_metadata_only_and_read_only(tmp_path):
+    store = make_store(tmp_path)
+    request_id = "00000000-0000-4000-8000-000000000001"
+    intent_hash = "a" * 64
+    store.create_action_job(
+        request_id=request_id,
+        intent_sha256=intent_hash,
+        engagement_id="eng-web-demo",
+        action="http_headers",
+        occurred_at="2026-01-01T00:00:01Z",
+    )
+    store.transition_action_job(
+        request_id=request_id,
+        intent_sha256=intent_hash,
+        status="running",
+        progress=50,
+        detail="synthetic execution running",
+        occurred_at="2026-01-01T00:00:02Z",
+        worker_id="kali-lab",
+    )
+    store.transition_action_job(
+        request_id=request_id,
+        intent_sha256=intent_hash,
+        status="succeeded",
+        progress=100,
+        detail="synthetic execution complete",
+        occurred_at="2026-01-01T00:00:03Z",
+        output_sha256="b" * 64,
+        output_bytes=128,
+    )
+    paths = (
+        "/api/v1/action-jobs",
+        f"/api/v1/action-jobs/{request_id}",
+        f"/api/v1/action-jobs/{request_id}/events",
+    )
+    with running_server(store) as server:
+        for path in paths:
+            response, body = request(server, "GET", path)
+            assert response.status == 401
+            assert json.loads(body) == {"error": "authentication_required"}
+        session = login(server)
+        response, body = request(server, "GET", paths[0], headers={"Cookie": session})
+        assert response.status == 200
+        assert len(json.loads(body)) == 1
+        response, body = request(server, "GET", paths[1], headers={"Cookie": session})
+        job = json.loads(body)
+        assert response.status == 200
+        assert set(job) == {
+            "request_id", "intent_sha256", "engagement_id", "action", "worker_id", "status",
+            "progress", "detail", "created_at", "updated_at", "output_sha256", "output_bytes",
+        }
+        assert job["progress"] == 100
+        assert job["output_sha256"] == "b" * 64
+        assert job["output_bytes"] == 128
+        assert "output" not in job
+        response, body = request(server, "GET", paths[2], headers={"Cookie": session})
+        events = json.loads(body)
+        assert response.status == 200
+        assert [event["status"] for event in events] == ["approved", "running", "succeeded"]
+        assert [event["sequence"] for event in events] == [1, 2, 3]
+        assert all(set(event) == {
+            "request_id", "sequence", "status", "progress", "detail", "occurred_at"
+        } for event in events)
+        for path in paths:
+            response, _ = request(server, "POST", path, headers={"Cookie": session}, body="")
+            assert response.status == 405
+            assert response.getheader("Allow") == "GET, HEAD"
+        for path in (
+            "/api/v1/action-jobs/00000000-0000-4000-8000-000000000002",
+            "/api/v1/action-jobs/00000000-0000-4000-8000-000000000002/events",
+            "/api/v1/action-jobs/not-a-request-id",
+        ):
+            response, _ = request(server, "GET", path, headers={"Cookie": session})
+            assert response.status == 404
+
+
+def test_startup_interrupts_active_jobs_without_replaying_or_restoring_approvals(tmp_path):
+    calls = []
+
+    def synthetic_executor(bound, *, cancel_event=None):
+        calls.append(bound.intent.request_id)
+        return b"must-not-execute"
+
+    store = make_store(tmp_path)
+    terminal_id = "00000000-0000-4000-8000-000000000002"
+    store.create_action_job(
+        request_id=terminal_id,
+        intent_sha256="b" * 64,
+        engagement_id="eng-web-demo",
+        action="http_headers",
+        occurred_at="2026-01-01T00:00:01Z",
+    )
+    store.transition_action_job(
+        request_id=terminal_id,
+        intent_sha256="b" * 64,
+        status="running",
+        progress=50,
+        detail="synthetic execution running",
+        occurred_at="2026-01-01T00:00:02Z",
+    )
+    store.transition_action_job(
+        request_id=terminal_id,
+        intent_sha256="b" * 64,
+        status="succeeded",
+        progress=100,
+        detail="synthetic execution complete",
+        occurred_at="2026-01-01T00:00:03Z",
+    )
+    terminal_job = store.action_job(terminal_id)
+    terminal_events = store.action_job_events(terminal_id)
+    request_id = "00000000-0000-4000-8000-000000000001"
+    body = encode_action_intent(
+        request_id=request_id,
+        engagement_id="eng-web-demo",
+        action="http_headers",
+    )
+    document = load_fixture_document()
+    document["engagements"][0]["status"] = "active"
+    document["engagements"][0]["authorized_scope"] = encode_scope({
+        "schema_version": "1",
+        "scope_id": "synthetic-http-lab",
+        "http": {"target": "10.255.255.10", "port": 18080, "path": "/health"},
+        "ssh": {"target": "10.255.255.11", "port": 22222},
+    }).decode("ascii")
+    executors = {action: synthetic_executor for action in SUPPORTED_ACTIONS}
+    with running_server(store, action_executors=executors) as server:
+        server.service = PortalService(PortalReadStore(document))
+        session = login(server)
+        headers = {
+            "Cookie": session,
+            "Origin": f"https://{PUBLIC_HOST}",
+            "Content-Type": "application/json",
+            "X-CSRF-Token": session_csrf(server, session),
+        }
+        response, response_body = request(
+            server, "POST", "/api/v1/actions/approve", headers=headers, body=body
+        )
+        assert response.status == 200
+        approval = json.loads(response_body)["approval_reference"]
+    assert calls == []
+
+    with running_server(store, action_executors=executors) as server:
+        interrupted = store.action_job(request_id)
+        assert interrupted["status"] == "interrupted"
+        assert interrupted["progress"] == 0
+        assert [event["status"] for event in store.action_job_events(request_id)] == [
+            "approved", "interrupted",
+        ]
+        assert store.action_job(terminal_id) == terminal_job
+        assert store.action_job_events(terminal_id) == terminal_events
+        recovery_audits = [
+            event for event in store.audit_events() if event["event_type"] == "action_job_recovery"
+        ]
+        assert len(recovery_audits) == 1
+        assert recovery_audits[0]["detail"] == "interrupted_jobs=1;approvals_not_restored"
+        server.service = PortalService(PortalReadStore(document))
+        session = login(server)
+        headers = {
+            "Cookie": session,
+            "Origin": f"https://{PUBLIC_HOST}",
+            "Content-Type": "application/json",
+            "X-CSRF-Token": session_csrf(server, session),
+            "X-Action-Approval": approval,
+        }
+        response, response_body = request(
+            server, "POST", "/api/v1/actions/execute", headers=headers, body=body
+        )
+        assert response.status == 200
+        assert json.loads(response_body)["status"] == "approval_unknown_or_replayed"
+        assert calls == []
+        assert store.action_job(request_id) == interrupted
+        assert store.action_job(terminal_id) == terminal_job
+
+
+def test_action_job_list_is_bounded(tmp_path):
+    store = make_store(tmp_path)
+    for index in range(101):
+        store.create_action_job(
+            request_id=f"00000000-0000-4000-8000-{index:012x}",
+            intent_sha256=f"{index:064x}",
+            engagement_id="eng-web-demo",
+            action="http_headers",
+            occurred_at="2026-01-01T00:00:01Z",
+        )
+    with running_server(store) as server:
+        session = login(server)
+        response, body = request(server, "GET", "/api/v1/action-jobs", headers={"Cookie": session})
+        assert response.status == 200
+        assert len(json.loads(body)) == 100
+
+
 def test_evidence_metadata_and_worker_health_are_sanitized(tmp_path):
     store = make_store(tmp_path)
     with running_server(store) as server:
@@ -714,6 +905,12 @@ def test_authenticated_action_validation_binds_stored_scope_without_executing(tm
         assert set(payload) == {"status", "approval_reference", "request_id", "intent_sha256"}
         assert payload["status"] == "approved"
         assert payload["request_id"] == "5b0c206d-45a4-4f62-9db3-98c97f1a42eb"
+        job = store.action_job(payload["request_id"])
+        assert job["status"] == "approved"
+        assert job["intent_sha256"] == payload["intent_sha256"]
+        assert job["progress"] == 0
+        assert job["output_sha256"] is None
+        assert [event["status"] for event in store.action_job_events(job["request_id"])] == ["approved"]
         bound = bind_action_scope(
             intent=decode_action_intent(body),
             engagement=server.service.get_engagement("eng-web-demo"),
@@ -797,6 +994,15 @@ def test_authenticated_action_execution_requires_fresh_approval_and_never_replay
         assert payload["output_bytes"] == len(b"synthetic-headers")
         assert payload["output_sha256"] == hashlib.sha256(b"synthetic-headers").hexdigest()
         assert len(calls) == 1
+        job = store.action_job(payload["request_id"])
+        assert job["status"] == "succeeded"
+        assert job["progress"] == 100
+        assert job["output_sha256"] == payload["output_sha256"]
+        assert job["output_bytes"] == payload["output_bytes"]
+        events = store.action_job_events(payload["request_id"])
+        assert [event["status"] for event in events] == [
+            "approved", "dispatching", "running", "succeeded",
+        ]
 
         response, response_body = request(
             server, "POST", "/api/v1/actions/execute", headers=execution_headers, body=body
@@ -805,6 +1011,8 @@ def test_authenticated_action_execution_requires_fresh_approval_and_never_replay
         assert replay["status"] == "approval_unknown_or_replayed"
         assert replay["output_base64"] == ""
         assert len(calls) == 1
+        assert store.action_job(payload["request_id"]) == job
+        assert store.action_job_events(payload["request_id"]) == events
         statuses = [
             event["outcome"] for event in store.audit_events()
             if event["event_type"] == "online_action.http_headers"
@@ -868,6 +1076,16 @@ def test_authenticated_action_cancellation_reaches_executor_and_revokes_pending_
         )
         approval_reference = json.loads(response_body)["approval_reference"]
         execution_headers = {**headers, "X-Action-Approval": approval_reference}
+        response, response_body = request(
+            server, "POST", "/api/v1/actions/execute", headers=headers, body=body
+        )
+        assert json.loads(response_body)["status"] == "approval_missing"
+        approved_job = store.action_job("4746b205-1e2c-4989-b9be-af5997f0e0ad")
+        assert approved_job["status"] == "approved"
+        assert approved_job["progress"] == 0
+        assert [event["status"] for event in store.action_job_events(approved_job["request_id"])] == [
+            "approved",
+        ]
         execution_results = []
 
         def execute():
@@ -901,30 +1119,69 @@ def test_authenticated_action_cancellation_reaches_executor_and_revokes_pending_
         assert execution["output_base64"] == ""
         assert len(observed_events) == 1
         assert observed_events[0].is_set()
-
+        cancelled_job = store.action_job("4746b205-1e2c-4989-b9be-af5997f0e0ad")
+        assert cancelled_job["status"] == "cancelled"
+        assert cancelled_job["progress"] == 100
+        assert cancelled_job["output_sha256"] is None
+        assert cancelled_job["output_bytes"] is None
+        cancelled_events = store.action_job_events(cancelled_job["request_id"])
+        assert [event["status"] for event in cancelled_events] == [
+            "approved", "dispatching", "running", "cancelled",
+        ]
         response, response_body = request(
-            server, "POST", "/api/v1/actions/approve", headers=headers, body=body
+            server, "POST", "/api/v1/actions/cancel", headers=headers, body=body
+        )
+        assert json.loads(response_body)["status"] == "cancellation_unknown"
+        assert store.action_job(cancelled_job["request_id"]) == cancelled_job
+        assert store.action_job_events(cancelled_job["request_id"]) == cancelled_events
+
+        pending_body = encode_action_intent(
+            request_id="7ba86f28-1546-4a6b-91bd-39ee50e1401c",
+            engagement_id="eng-web-demo",
+            action="http_headers",
+        )
+        response, response_body = request(
+            server, "POST", "/api/v1/actions/approve", headers=headers, body=pending_body
         )
         pending_reference = json.loads(response_body)["approval_reference"]
         response, response_body = request(
             server, "POST", "/api/v1/actions/cancel",
-            headers={**headers, "X-Action-Approval": pending_reference}, body=body,
+            headers={**headers, "X-Action-Approval": pending_reference}, body=pending_body,
         )
         cancellation = json.loads(response_body)
         assert cancellation["status"] == "cancelled"
         assert cancellation["execution_cancelled"] is False
         assert cancellation["approval_revoked"] is True
+        pending_job = store.action_job("7ba86f28-1546-4a6b-91bd-39ee50e1401c")
+        assert pending_job["status"] == "cancelled"
+        assert pending_job["progress"] == 100
+        assert pending_job["output_sha256"] is None
+        assert pending_job["output_bytes"] is None
+        pending_events = store.action_job_events(pending_job["request_id"])
+        assert [event["status"] for event in pending_events] == ["approved", "cancelled"]
         response, response_body = request(
             server, "POST", "/api/v1/actions/execute",
-            headers={**headers, "X-Action-Approval": pending_reference}, body=body,
+            headers={**headers, "X-Action-Approval": pending_reference}, body=pending_body,
         )
         assert json.loads(response_body)["status"] == "approval_revoked"
+        assert store.action_job(pending_job["request_id"]) == pending_job
+        assert store.action_job_events(pending_job["request_id"]) == pending_events
+        response, response_body = request(
+            server, "POST", "/api/v1/actions/cancel",
+            headers={**headers, "X-Action-Approval": pending_reference}, body=pending_body,
+        )
+        assert json.loads(response_body)["status"] == "cancellation_unknown"
+        assert store.action_job(pending_job["request_id"]) == pending_job
+        assert store.action_job_events(pending_job["request_id"]) == pending_events
         assert len(observed_events) == 1
         outcomes = [
             event["outcome"] for event in store.audit_events()
             if event["event_type"] in {"online_action.http_headers", "online_action_cancel"}
         ]
-        assert outcomes[-4:] == ["cancelled", "cancelled", "cancelled", "approval_revoked"]
+        assert outcomes[-6:] == [
+            "cancelled", "cancelled", "cancellation_unknown",
+            "cancelled", "approval_revoked", "cancellation_unknown",
+        ]
 
 
 def test_worker_client_authenticates_and_pushes_to_real_portal(tmp_path):

@@ -57,6 +57,7 @@ from .views import (
 
 
 IDENTIFIER = r"[a-z][a-z0-9-]{2,63}"
+ACTION_REQUEST_ID = r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
 MAX_BODY_BYTES = 16 * 1024
 RATE_LIMIT = 120
 RATE_WINDOW_SECONDS = 60
@@ -129,6 +130,17 @@ class OnlinePortalHTTPServer(ThreadingHTTPServer):
         if not store.operator_exists():
             raise OnlineStoreError("bootstrap the single operator before starting the portal")
         self.store = store
+        recovered_at = utc_now()
+        recovered_jobs = store.recover_action_jobs(occurred_at=recovered_at)
+        if recovered_jobs:
+            store.audit(
+                recovered_at,
+                "action_job_recovery",
+                "system",
+                "127.0.0.1",
+                "success",
+                f"interrupted_jobs={len(recovered_jobs)};approvals_not_restored",
+            )
         self.service = PortalService(PortalReadStore(store.snapshot_document()))
         self.sync_lock = threading.Lock()
         self.authenticator = Authenticator(store)
@@ -276,10 +288,15 @@ class OnlinePortalRequestHandler(BaseHTTPRequestHandler):
             "/api/v1/findings": ("findings", None, True),
             "/api/v1/reports": ("reports", None, True),
             "/api/v1/jobs": ("jobs", None, True),
+            "/api/v1/action-jobs": ("action-jobs", None, True),
             "/api/v1/worker-health": ("worker-health", None, True),
         }
         if path in routes:
             return routes[path]
+        action_match = re.fullmatch(rf"/api/v1/action-jobs/({ACTION_REQUEST_ID})(/events)?", path)
+        if action_match:
+            kind = "action-job-events" if action_match.group(2) else "action-job"
+            return kind, action_match.group(1), True
         for prefix, kind in (
             ("engagements", "engagement"),
             ("assets", "asset"),
@@ -332,6 +349,17 @@ class OnlinePortalRequestHandler(BaseHTTPRequestHandler):
             else:
                 body, content_type = _html(render_jobs(items, username, csrf))
             return Response(200, body, content_type), "jobs.list"
+        if kind == "action-jobs":
+            body, content_type = _json(self.server.store.action_jobs(limit=100))
+            return Response(200, body, content_type), "action_jobs.list"
+        if kind in {"action-job", "action-job-events"}:
+            item = self.server.store.action_job(identifier or "")
+            if item is None:
+                raise NotFoundError("action job not found")
+            payload = item if kind == "action-job" else self.server.store.action_job_events(identifier or "")
+            body, content_type = _json(payload)
+            audit_detail = "action_job.read" if kind == "action-job" else "action_job_events.read"
+            return Response(200, body, content_type), audit_detail
         if kind == "worker-health":
             item = service.get_worker_health()
             if api:
@@ -605,7 +633,29 @@ class OnlinePortalRequestHandler(BaseHTTPRequestHandler):
                 "rejected", "invalid_action",
             )
             raise RequestRejected(HTTPStatus.BAD_REQUEST, "action_rejected") from error
-        approval = self.server.action_approvals.issue(bound)
+        occurred_at = utc_now()
+        self.server.store.create_action_job(
+            request_id=intent.request_id,
+            intent_sha256=intent.intent_sha256,
+            engagement_id=intent.engagement_id,
+            action=intent.action,
+            occurred_at=occurred_at,
+        )
+        try:
+            approval = self.server.action_approvals.issue(bound)
+        except Exception:
+            try:
+                self.server.store.transition_action_job(
+                    request_id=intent.request_id,
+                    intent_sha256=intent.intent_sha256,
+                    status="failed",
+                    progress=0,
+                    detail="approval issuance failed",
+                    occurred_at=occurred_at,
+                )
+            except OnlineStoreError:
+                pass
+            raise
         self.server.store.audit(
             utc_now(), "online_action_approve", identity.username, proxy.source_address,
             "success", f"{intent.request_id}:{intent.intent_sha256}:{approval.reference}",
@@ -641,6 +691,36 @@ class OnlinePortalRequestHandler(BaseHTTPRequestHandler):
                 "rejected", "invalid_action",
             )
             raise RequestRejected(HTTPStatus.BAD_REQUEST, "action_rejected") from error
+        job = self.server.store.action_job(intent.request_id)
+        execution_started = False
+        journal_progress = 0
+
+        def on_start():
+            nonlocal execution_started, journal_progress
+            if job is None:
+                return
+            if job["status"] != "approved":
+                raise OnlineStoreError("action job is not approved for execution")
+            self.server.store.transition_action_job(
+                request_id=intent.request_id,
+                intent_sha256=intent.intent_sha256,
+                status="dispatching",
+                progress=5,
+                detail="dispatch approved",
+                occurred_at=utc_now(),
+            )
+            journal_progress = 5
+            self.server.store.transition_action_job(
+                request_id=intent.request_id,
+                intent_sha256=intent.intent_sha256,
+                status="running",
+                progress=10,
+                detail="execution started",
+                occurred_at=utc_now(),
+            )
+            journal_progress = 10
+            execution_started = True
+
         dispatcher = OnlineActionDispatcher(
             self.server.action_approvals,
             self.server.action_executors,
@@ -657,13 +737,44 @@ class OnlinePortalRequestHandler(BaseHTTPRequestHandler):
             )
         try:
             result = dispatcher.dispatch(
-                bound, self.headers.get("X-Action-Approval"), cancel_event=cancel_event,
+                bound,
+                self.headers.get("X-Action-Approval"),
+                cancel_event=cancel_event,
+                on_start=on_start,
             )
         finally:
             with self.server._action_cancellation_lock:
                 registered = self.server._action_cancellations.get(intent.request_id)
                 if registered is not None and registered[1] is cancel_event:
                     self.server._action_cancellations.pop(intent.request_id, None)
+        if job is not None and (
+            execution_started or (result.status == "cancelled" and job["status"] == "approved")
+        ):
+            if result.status == "succeeded":
+                terminal_status = "succeeded"
+                terminal_progress = 100
+                output_sha256 = result.output_sha256
+                output_bytes = len(result.output)
+            elif result.status == "cancelled":
+                terminal_status = "cancelled"
+                terminal_progress = 100
+                output_sha256 = None
+                output_bytes = None
+            else:
+                terminal_status = "failed"
+                terminal_progress = journal_progress
+                output_sha256 = None
+                output_bytes = None
+            self.server.store.transition_action_job(
+                request_id=intent.request_id,
+                intent_sha256=intent.intent_sha256,
+                status=terminal_status,
+                progress=terminal_progress,
+                detail=f"execution {terminal_status}",
+                occurred_at=utc_now(),
+                output_sha256=output_sha256,
+                output_bytes=output_bytes,
+            )
         body, content_type = _json({
             "status": result.status,
             "request_id": result.request_id,
@@ -704,6 +815,21 @@ class OnlinePortalRequestHandler(BaseHTTPRequestHandler):
             if registered is not None and registered[0] == intent.intent_sha256:
                 registered[1].set()
                 execution_cancelled = True
+        if approval_revoked and not execution_cancelled:
+            job = self.server.store.action_job(intent.request_id)
+            if (
+                job is not None
+                and job["intent_sha256"] == intent.intent_sha256
+                and job["status"] == "approved"
+            ):
+                self.server.store.transition_action_job(
+                    request_id=intent.request_id,
+                    intent_sha256=intent.intent_sha256,
+                    status="cancelled",
+                    progress=100,
+                    detail="approval revoked before execution",
+                    occurred_at=utc_now(),
+                )
         status = "cancelled" if execution_cancelled or approval_revoked else "cancellation_unknown"
         self.server.store.audit(
             utc_now(), "online_action_cancel", identity.username, proxy.source_address,

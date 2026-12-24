@@ -78,7 +78,9 @@ def test_version_one_database_gains_worker_credentials_without_losing_sessions(t
     store.create_session("session-hash", "operator", 100, 200)
     with sqlite3.connect(path) as connection:
         connection.execute("DROP TABLE worker_credentials")
-        connection.execute("DELETE FROM schema_migrations WHERE version = 2")
+        connection.execute("DROP TABLE action_job_events")
+        connection.execute("DROP TABLE action_jobs")
+        connection.execute("DELETE FROM schema_migrations WHERE version >= 2")
         connection.execute("PRAGMA user_version = 1")
 
     reopened = open_store(path)
@@ -87,3 +89,29 @@ def test_version_one_database_gains_worker_credentials_without_losing_sessions(t
     assert reopened.valid_session("session-hash", 101, idle_seconds=60) == "operator"
     reopened.enroll_worker("kali-lab", "worker-token-hash", 102)
     assert reopened.authenticate_worker("worker-token-hash", 103) == "kali-lab"
+
+
+
+def test_version_two_database_gains_durable_action_jobs_without_losing_workers(tmp_path):
+    os.chmod(tmp_path, 0o700)
+    path = tmp_path / "version-two.sqlite3"
+    store = open_store(path)
+    store.enroll_worker("kali-lab", "worker-token-hash", 100)
+    with sqlite3.connect(path) as connection:
+        connection.execute("DROP TABLE action_job_events")
+        connection.execute("DROP TABLE action_jobs")
+        connection.execute("DELETE FROM schema_migrations WHERE version = 3")
+        connection.execute("PRAGMA user_version = 2")
+
+    reopened = open_store(path)
+
+    assert database_version(path) == SCHEMA_VERSION
+    assert reopened.authenticate_worker("worker-token-hash", 101) == "kali-lab"
+    with sqlite3.connect(path) as connection:
+        tables = {
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'action_job%'"
+            )
+        }
+    assert tables == {"action_jobs", "action_job_events"}
