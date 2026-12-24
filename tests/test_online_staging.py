@@ -9,6 +9,7 @@ import json
 import os
 import re
 import socket
+import sqlite3
 import ssl
 import threading
 from urllib.parse import urlencode
@@ -16,6 +17,7 @@ from urllib.parse import urlencode
 from recon_cockpit.portal.online_server import LOGIN_COOKIE, SESSION_COOKIE
 
 from recon_cockpit.portal.online_actions import SUPPORTED_ACTIONS, encode_action_intent
+from recon_cockpit.portal.online_store import OnlineStore
 from recon_cockpit.portal.service import PortalService
 from recon_cockpit.portal.store import PortalReadStore, load_fixture_document
 from recon_cockpit.secure_agent.configurable_scope import encode as encode_scope
@@ -595,3 +597,117 @@ def test_clean_https_staging_restart_interrupts_without_approval_replay(tmp_path
             assert json.loads(response_body)["status"] == "approval_unknown_or_replayed"
             assert calls == []
             assert store.action_job(request_id) == interrupted
+
+
+def test_clean_https_staging_backup_restore_preserves_state_without_replay(tmp_path):
+    calls = []
+
+    def synthetic_executor(bound, *, cancel_event=None):
+        calls.append(bound.intent.request_id)
+        return b"must-not-execute"
+
+    source_path = tmp_path / "online.sqlite3"
+    backup_path = tmp_path / "backup.sqlite3"
+    restored_path = tmp_path / "restored.sqlite3"
+    store = make_store(tmp_path)
+    executors = {action: synthetic_executor for action in SUPPORTED_ACTIONS}
+    authorized_scope = encode_scope({
+        "schema_version": "1",
+        "scope_id": "synthetic-http-staging-backup-lab",
+        "http": {"target": "10.255.255.10", "port": 18080, "path": "/health"},
+        "ssh": {"target": "10.255.255.11", "port": 22222},
+    }).decode("ascii")
+    request_id = "00000000-0000-4000-8000-000000000003"
+    body = encode_action_intent(
+        request_id=request_id,
+        engagement_id="eng-web-demo",
+        action="http_headers",
+    )
+    document = load_fixture_document()
+    document["engagements"][0]["status"] = "active"
+    document["engagements"][0]["authorized_scope"] = authorized_scope
+    with running_worker(authorized_scope, executors) as client:
+        with running_server(store, action_executors=client.executors()) as backend, running_tls_proxy(
+            tmp_path, backend.server_port
+        ) as port:
+            backend.service = PortalService(PortalReadStore(document))
+            session_cookie = login(port)
+            headers = {
+                "Cookie": session_cookie,
+                "Origin": f"https://{PUBLIC_HOST}",
+                "Content-Type": "application/json",
+                "X-CSRF-Token": session_csrf(port, session_cookie),
+            }
+            response, response_body = request(
+                port, "POST", "/api/v1/actions/approve", headers=headers, body=body
+            )
+            assert response.status == 200
+            approval = json.loads(response_body)["approval_reference"]
+
+        for database_path in (backup_path, restored_path):
+            descriptor = os.open(database_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            os.close(descriptor)
+        with sqlite3.connect(source_path) as source, sqlite3.connect(backup_path) as backup:
+            source.backup(backup)
+        with sqlite3.connect(backup_path) as backup, sqlite3.connect(restored_path) as restored:
+            backup.backup(restored)
+        assert backup_path.stat().st_mode & 0o777 == 0o600
+        assert restored_path.stat().st_mode & 0o777 == 0o600
+
+        restored_store = OnlineStore(
+            restored_path, load_fixture_document(), created_at="2026-01-01T00:00:00Z"
+        )
+        with running_server(
+            restored_store, action_executors=client.executors()
+        ) as backend, running_tls_proxy(tmp_path, backend.server_port) as port:
+            backend.service = PortalService(PortalReadStore(document))
+            response, response_body = request(
+                port,
+                "GET",
+                f"/api/v1/action-jobs/{request_id}",
+                headers={"Cookie": session_cookie},
+            )
+            assert response.status == 200
+            assert json.loads(response_body)["status"] == "interrupted"
+            response, response_body = request(
+                port,
+                "GET",
+                f"/api/v1/action-jobs/{request_id}/events",
+                headers={"Cookie": session_cookie},
+            )
+            assert response.status == 200
+            assert [event["status"] for event in json.loads(response_body)] == [
+                "approved", "interrupted",
+            ]
+
+            headers = {
+                "Cookie": session_cookie,
+                "Origin": f"https://{PUBLIC_HOST}",
+                "Content-Type": "application/json",
+                "X-CSRF-Token": session_csrf(port, session_cookie),
+                "X-Action-Approval": approval,
+            }
+            response, response_body = request(
+                port, "POST", "/api/v1/actions/execute", headers=headers, body=body
+            )
+            assert response.status == 200
+            assert json.loads(response_body)["status"] == "approval_unknown_or_replayed"
+            assert calls == []
+
+            response, report_body = request(
+                port,
+                "GET",
+                "/api/v1/reports/report-web-demo/export",
+                headers={"Cookie": session_cookie},
+            )
+            assert response.status == 200
+            assert report_body == document["engagements"][0]["reports"][0]["content"].encode()
+            response, evidence_body = request(
+                port,
+                "GET",
+                "/api/v1/evidence/evidence-headers-demo/export",
+                headers={"Cookie": session_cookie},
+            )
+            assert response.status == 200
+            evidence = document["engagements"][0]["findings"][0]["evidence"][0]
+            assert evidence_body == base64.b64decode(evidence["content_base64"], validate=True)
