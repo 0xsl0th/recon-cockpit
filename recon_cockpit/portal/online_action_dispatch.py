@@ -65,6 +65,7 @@ class OnlineActionDispatcher:
         approval_reference: str | None,
         *,
         cancel_event=None,
+        on_start: Callable[[], None] | None = None,
     ) -> OnlineActionResult:
         if type(bound) is not ScopedReconAction:
             raise TypeError("scoped action is invalid")
@@ -72,6 +73,8 @@ class OnlineActionDispatcher:
             getattr(cancel_event, "is_set", None)
         ):
             raise TypeError("dispatch cancellation is invalid")
+        if on_start is not None and not callable(on_start):
+            raise TypeError("dispatch start callback is invalid")
         intent = bound.intent
 
         def result(status: str, output: bytes = b"") -> OnlineActionResult:
@@ -106,6 +109,8 @@ class OnlineActionDispatcher:
         if cancel_event is not None and cancel_event.is_set():
             return result("cancelled")
         try:
+            if on_start is not None:
+                on_start()
             if cancel_event is None:
                 output = self._executors[intent.action](bound)
             else:

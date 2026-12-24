@@ -124,6 +124,35 @@ def test_missing_or_unknown_approval_never_calls_an_executor(reference):
     assert calls == []
 
 
+def test_start_callback_is_approval_gated_and_fail_closed():
+    approvals = OnlineActionApprovalStore()
+    bound = scoped_action()
+    calls = []
+    starts = []
+    service = dispatcher(approvals, lambda scoped: calls.append(scoped))
+
+    missing = service.dispatch(
+        bound, None, on_start=lambda: starts.append("missing")
+    )
+
+    assert missing.status.startswith("approval_")
+    assert starts == []
+    assert calls == []
+
+    grant = approvals.issue(bound)
+
+    def fail_start():
+        starts.append("approved")
+        raise RuntimeError("sensitive start detail")
+
+    failed = service.dispatch(bound, grant.reference, on_start=fail_start)
+
+    assert failed.status == "execution_failed"
+    assert failed.output == b""
+    assert starts == ["approved"]
+    assert calls == []
+
+
 def test_revoked_approval_and_invalid_executor_result_fail_closed():
     approvals = OnlineActionApprovalStore()
     bound = scoped_action()

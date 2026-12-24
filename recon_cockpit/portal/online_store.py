@@ -93,8 +93,46 @@ CREATE TABLE IF NOT EXISTS worker_credentials (
     revoked_at INTEGER
 );
 """
-MIGRATIONS = ((1, SCHEMA), (2, WORKER_SCHEMA))
+ACTION_JOB_SCHEMA = """
+CREATE TABLE IF NOT EXISTS action_jobs (
+    request_id TEXT PRIMARY KEY,
+    intent_sha256 TEXT NOT NULL UNIQUE,
+    engagement_id TEXT NOT NULL,
+    action TEXT NOT NULL,
+    worker_id TEXT,
+    status TEXT NOT NULL CHECK (status IN (
+        'approved', 'dispatching', 'running', 'succeeded', 'failed',
+        'cancelled', 'cancellation_unknown', 'interrupted'
+    )),
+    progress INTEGER NOT NULL CHECK (progress BETWEEN 0 AND 100),
+    detail TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    output_sha256 TEXT,
+    output_bytes INTEGER CHECK (output_bytes >= 0)
+);
+CREATE TABLE IF NOT EXISTS action_job_events (
+    request_id TEXT NOT NULL REFERENCES action_jobs(request_id),
+    sequence INTEGER NOT NULL CHECK (sequence > 0),
+    status TEXT NOT NULL,
+    progress INTEGER NOT NULL CHECK (progress BETWEEN 0 AND 100),
+    detail TEXT NOT NULL,
+    occurred_at TEXT NOT NULL,
+    PRIMARY KEY (request_id, sequence)
+);
+CREATE INDEX IF NOT EXISTS action_jobs_updated_at ON action_jobs(updated_at);
+"""
+MIGRATIONS = ((1, SCHEMA), (2, WORKER_SCHEMA), (3, ACTION_JOB_SCHEMA))
 SCHEMA_VERSION = len(MIGRATIONS)
+
+ACTIVE_ACTION_STATUSES = frozenset({"approved", "dispatching", "running", "cancellation_unknown"})
+TERMINAL_ACTION_STATUSES = frozenset({"succeeded", "failed", "cancelled", "interrupted"})
+ACTION_STATUS_TRANSITIONS = {
+    "approved": frozenset({"dispatching", "running", "succeeded", "failed", "cancelled"}),
+    "dispatching": frozenset({"running", "succeeded", "failed", "cancelled", "cancellation_unknown"}),
+    "running": frozenset({"succeeded", "failed", "cancelled", "cancellation_unknown"}),
+    "cancellation_unknown": frozenset({"failed", "cancelled"}),
+}
 
 
 class OnlineStoreError(RuntimeError):
@@ -416,6 +454,205 @@ class OnlineStore:
             connection.commit()
         retry = max(1, started + window - now)
         return count <= limit, retry
+
+    @staticmethod
+    def _job_text(value: str, field: str, *, maximum: int = 200) -> str:
+        if (
+            not isinstance(value, str)
+            or not value
+            or len(value) > maximum
+            or any(ord(character) < 32 or ord(character) == 127 for character in value)
+        ):
+            raise ValueError(f"invalid action job {field}")
+        return value
+
+    @classmethod
+    def _job_digest(cls, value: str, field: str) -> str:
+        cls._job_text(value, field, maximum=64)
+        if len(value) != 64 or any(character not in "0123456789abcdef" for character in value):
+            raise ValueError(f"invalid action job {field}")
+        return value
+
+    def create_action_job(
+        self,
+        *,
+        request_id: str,
+        intent_sha256: str,
+        engagement_id: str,
+        action: str,
+        occurred_at: str,
+    ) -> dict[str, Any]:
+        request_id = self._job_text(request_id, "request_id")
+        intent_sha256 = self._job_digest(intent_sha256, "intent_sha256")
+        engagement_id = self._job_text(engagement_id, "engagement_id")
+        action = self._job_text(action, "action")
+        occurred_at = self._job_text(occurred_at, "occurred_at", maximum=64)
+        detail = "approval recorded"
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute(
+                "INSERT INTO action_jobs(request_id, intent_sha256, engagement_id, action, status, "
+                "progress, detail, created_at, updated_at) VALUES (?, ?, ?, ?, 'approved', 0, ?, ?, ?)",
+                (
+                    request_id,
+                    intent_sha256,
+                    engagement_id,
+                    action,
+                    detail,
+                    occurred_at,
+                    occurred_at,
+                ),
+            )
+            connection.execute(
+                "INSERT INTO action_job_events(request_id, sequence, status, progress, detail, occurred_at) "
+                "VALUES (?, 1, 'approved', 0, ?, ?)",
+                (request_id, detail, occurred_at),
+            )
+            row = connection.execute(
+                "SELECT * FROM action_jobs WHERE request_id = ?", (request_id,)
+            ).fetchone()
+        return dict(row)
+
+    def action_job(self, request_id: str) -> dict[str, Any] | None:
+        self._job_text(request_id, "request_id")
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM action_jobs WHERE request_id = ?", (request_id,)
+            ).fetchone()
+        return dict(row) if row is not None else None
+
+    def action_jobs(self, *, limit: int = 100) -> list[dict[str, Any]]:
+        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 500:
+            raise ValueError("invalid action job limit")
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT * FROM action_jobs ORDER BY created_at DESC, request_id LIMIT ?", (limit,)
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def action_job_events(self, request_id: str) -> list[dict[str, Any]]:
+        self._job_text(request_id, "request_id")
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT * FROM action_job_events WHERE request_id = ? ORDER BY sequence", (request_id,)
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def transition_action_job(
+        self,
+        *,
+        request_id: str,
+        intent_sha256: str,
+        status: str,
+        progress: int,
+        detail: str,
+        occurred_at: str,
+        worker_id: str | None = None,
+        output_sha256: str | None = None,
+        output_bytes: int | None = None,
+    ) -> dict[str, Any]:
+        self._job_text(request_id, "request_id")
+        self._job_digest(intent_sha256, "intent_sha256")
+        self._job_text(status, "status", maximum=32)
+        self._job_text(detail, "detail")
+        self._job_text(occurred_at, "occurred_at", maximum=64)
+        if not isinstance(progress, int) or isinstance(progress, bool) or not 0 <= progress <= 100:
+            raise ValueError("invalid action job progress")
+        if worker_id is not None:
+            self._job_text(worker_id, "worker_id")
+        if output_sha256 is not None:
+            self._job_digest(output_sha256, "output_sha256")
+        if (
+            output_bytes is not None
+            and (not isinstance(output_bytes, int) or isinstance(output_bytes, bool) or output_bytes < 0)
+        ):
+            raise ValueError("invalid action job output_bytes")
+        if (output_sha256 is None) != (output_bytes is None):
+            raise ValueError("action job output metadata must be complete")
+
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT * FROM action_jobs WHERE request_id = ?", (request_id,)
+            ).fetchone()
+            if row is None:
+                raise OnlineStoreError("action job not found")
+            if not hmac.compare_digest(row["intent_sha256"], intent_sha256):
+                raise OnlineStoreError("action job intent mismatch")
+            current_status = row["status"]
+            if current_status in TERMINAL_ACTION_STATUSES:
+                raise OnlineStoreError("action job is terminal")
+            if status != current_status and status not in ACTION_STATUS_TRANSITIONS[current_status]:
+                raise OnlineStoreError("invalid action job status transition")
+            if progress < row["progress"]:
+                raise OnlineStoreError("action job progress cannot regress")
+            if occurred_at < row["updated_at"]:
+                raise OnlineStoreError("action job timestamp cannot regress")
+            if status in {"succeeded", "cancelled"} and progress != 100:
+                raise OnlineStoreError("completed action job progress must be 100")
+            if output_sha256 is not None and status not in TERMINAL_ACTION_STATUSES:
+                raise OnlineStoreError("action job output metadata requires a terminal status")
+            if worker_id is not None and row["worker_id"] is not None and row["worker_id"] != worker_id:
+                raise OnlineStoreError("action job worker mismatch")
+
+            next_sequence = connection.execute(
+                "SELECT COALESCE(MAX(sequence), 0) + 1 FROM action_job_events WHERE request_id = ?",
+                (request_id,),
+            ).fetchone()[0]
+            connection.execute(
+                "UPDATE action_jobs SET status = ?, progress = ?, detail = ?, updated_at = ?, "
+                "worker_id = COALESCE(?, worker_id), output_sha256 = COALESCE(?, output_sha256), "
+                "output_bytes = COALESCE(?, output_bytes) WHERE request_id = ?",
+                (
+                    status,
+                    progress,
+                    detail,
+                    occurred_at,
+                    worker_id,
+                    output_sha256,
+                    output_bytes,
+                    request_id,
+                ),
+            )
+            connection.execute(
+                "INSERT INTO action_job_events(request_id, sequence, status, progress, detail, occurred_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (request_id, next_sequence, status, progress, detail, occurred_at),
+            )
+            updated = connection.execute(
+                "SELECT * FROM action_jobs WHERE request_id = ?", (request_id,)
+            ).fetchone()
+        return dict(updated)
+
+    def recover_action_jobs(self, *, occurred_at: str) -> list[str]:
+        self._job_text(occurred_at, "occurred_at", maximum=64)
+        detail = "interrupted by portal restart; approval and execution must not be replayed"
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            rows = connection.execute(
+                "SELECT * FROM action_jobs WHERE status IN ('approved', 'dispatching', 'running', "
+                "'cancellation_unknown') ORDER BY request_id"
+            ).fetchall()
+            recovered_ids = []
+            for row in rows:
+                if occurred_at < row["updated_at"]:
+                    raise OnlineStoreError("action job recovery timestamp cannot regress")
+                next_sequence = connection.execute(
+                    "SELECT COALESCE(MAX(sequence), 0) + 1 FROM action_job_events WHERE request_id = ?",
+                    (row["request_id"],),
+                ).fetchone()[0]
+                connection.execute(
+                    "UPDATE action_jobs SET status = 'interrupted', detail = ?, updated_at = ? "
+                    "WHERE request_id = ?",
+                    (detail, occurred_at, row["request_id"]),
+                )
+                connection.execute(
+                    "INSERT INTO action_job_events(request_id, sequence, status, progress, detail, occurred_at) "
+                    "VALUES (?, ?, 'interrupted', ?, ?, ?)",
+                    (row["request_id"], next_sequence, row["progress"], detail, occurred_at),
+                )
+                recovered_ids.append(row["request_id"])
+        return recovered_ids
 
     def audit(
         self, occurred_at: str, event_type: str, actor: str, source_address: str, outcome: str, detail: str
