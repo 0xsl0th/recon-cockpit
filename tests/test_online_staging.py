@@ -1,0 +1,198 @@
+"""Clean loopback staging validation with a real TLS reverse proxy."""
+
+from contextlib import contextmanager
+from http.client import HTTPSConnection, HTTPConnection
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+import re
+import socket
+import ssl
+import threading
+from urllib.parse import urlencode
+
+from recon_cockpit.portal.online_server import LOGIN_COOKIE, SESSION_COOKIE
+
+from test_online_api import PASSWORD, PUBLIC_HOST, SOURCE, make_store, running_server
+
+
+CERTIFICATE = """-----BEGIN CERTIFICATE-----
+MIIDPTCCAiWgAwIBAgIUU1RzUhUY7KDUf+RPRsahFb4f5fkwDQYJKoZIhvcNAQEL
+BQAwHjEcMBoGA1UEAwwTcG9ydGFsLmV4YW1wbGUudGVzdDAeFw0yNjEyMjQxOTU2
+NDRaFw0zNjEyMjExOTU2NDRaMB4xHDAaBgNVBAMME3BvcnRhbC5leGFtcGxlLnRl
+c3QwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQCx84WDlhSrO00qwwX8
+ReMdf26pd8pNPD3SAtcgo8i/KpEQvkGaQtX2PKoaMIp1ODksT+vTOpntzfhdm800
+vcWkubLdhzj0UrLYVZdgTheHCIKXOr0OQ9yswxw+A9pI6SobIFhVuAQyRaONZI/v
+PwXh4pzCZ65FimkaC871AFxl8rxbnAiuBUyC2io1awDTg8Enqbh92s7CLzPk8RBt
+ts/LKUJibaErjSTDgUJu+3QuAYd1XhbMUdLjfx/04BoDEjsUphv3+bxdPZdGLg6f
+aesD3WwY91OFHZtqx33KjeOhELKMHIVEdYXil25TUnGWGugDqRzavN0pAZmR2iGO
+VSlPAgMBAAGjczBxMB0GA1UdDgQWBBR03XUrbWlL5bXbLxt/DOEUVpO84TAfBgNV
+HSMEGDAWgBR03XUrbWlL5bXbLxt/DOEUVpO84TAPBgNVHRMBAf8EBTADAQH/MB4G
+A1UdEQQXMBWCE3BvcnRhbC5leGFtcGxlLnRlc3QwDQYJKoZIhvcNAQELBQADggEB
+ACG80yU7dcytVZoDRLIl/Dj9rr2BDTkCvPzdpBRFxbGe6EIQR6wkdbXMQpIs1Pr7
+S8fqbFAfXZTkd/lJi7vtUqS3csW3W1H8eyUPCkdvOSEIGa1IK2ButnB/UtAcmAD/
+wXrUrpXK2Z5rDEFquYynDF5ywMcrNMaY2rEjHdvPXkEgIrQloivuCvaB4YXyFY3Z
+Jm/ImtEI2np1KDchjxohFzwYjAlQsmQ8yQdGqP9bE933WGnp9Wn/Kv6G7JlS/F1t
+Ro1sx75PasLsS/5m9IswLl4T751Vu1+awBEMQ+o/TEj6tyc8KtoFx94n+MA1xfvL
+KN/PsalSUuFt9RbCX8zvt9w=
+-----END CERTIFICATE-----
+"""
+
+PRIVATE_KEY = """-----BEGIN PRIVATE KEY-----
+MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQCx84WDlhSrO00q
+wwX8ReMdf26pd8pNPD3SAtcgo8i/KpEQvkGaQtX2PKoaMIp1ODksT+vTOpntzfhd
+m800vcWkubLdhzj0UrLYVZdgTheHCIKXOr0OQ9yswxw+A9pI6SobIFhVuAQyRaON
+ZI/vPwXh4pzCZ65FimkaC871AFxl8rxbnAiuBUyC2io1awDTg8Enqbh92s7CLzPk
+8RBtts/LKUJibaErjSTDgUJu+3QuAYd1XhbMUdLjfx/04BoDEjsUphv3+bxdPZdG
+Lg6faesD3WwY91OFHZtqx33KjeOhELKMHIVEdYXil25TUnGWGugDqRzavN0pAZmR
+2iGOVSlPAgMBAAECggEATbW+QvHp0cMCVl+3P+0XGr0ZCtmclzDtAEasQn0zv8Or
+eOfUxzRTsoXYdLpo5HqqgP7fya0IJnCxetN8gAE1i9NqWFJiXVO19UIfand/z8C4
+IqmMgOvCtRE5Rp2xF/D2qcTsvnYvIvMFUswtDPn1LCklcsILOSQR9MVeWeCP+RaW
+aeUysGwaZXEPnYyRn1XaG2B1NXWul0BM+GuNg17X7Ik91Cz6nh9yjR383n0FnUDz
+Edk4QgWd696arhp9zi77Xf2TP4GKP6QoVGl1T+IAKSmh7CjKwCIJzonJViTqvuFz
+pt8DI+sLMxctaj/NSWDfw64LVM/Z/ZnUCjSDOX3o8QKBgQDfyheXZkz9AvYyJzLv
+asEE48MKir/l7QDDaroeQXIkmNnP3COHwS5Gd9mNoP+uU0PR15q8fu5q8gkeUnlP
+sSkAcjxhIdJma8YvijRl7we6p1DVPhR/lw/6LVxVKTB2hcZPHyEhGRE4uOTAkLt3
+KygOXjUPpW75mPMYI3Sc5jWyvwKBgQDLkHFl39AUMtkYiujz7pc9uTRf40YGEeVu
+5GU8mHjcIYYOt7GycwPqHsO3rj5JXp2qbY08HrAWTYI8+AaI1j6aibdtkb/BYSCI
+OMJZrf82cCrUQ5NpMeg0Z/EqBHWVQNuL9z9Bq2EEf1Q+DUBWS1FexN/J+GajCxCU
+Xg280CZ9cQKBgFQEzrijytHO89m+h8wFW3RXgpmJoCRVx8yWXEwRrCX7UQNOFfTY
+3WPNiVs4D+ZGEpdNCCYuzZpPRocg1bTKwacOPIcHKLQVUHH2xFdk15UHTjzRMub4
+MyJtN1Ytwakt7lc0S77eZ23RVOjLLea+yCokym0WYkTJXLM6VIS3lX+HAoGBALlY
+02eG2dcKVVFbabBxVZQFxgJo1aFBOj42B1edHK6Sd5V+/HUW9EF/sYTVSjFTzQsY
+pLhQ2NP1ztfknU6KhIYBTtqdEpPo884UoCE3pGDU0KpkvRvTLTJKUfOIC+fSHhTb
+EuWgPb3ykanONv5bpcM8Tud/HTTnJjlxSeDZRbKBAoGAZ2XDfTEvbBlI5xJQ8C59
+wpUvO0ibZ19Rj+SDCmnaUGNl2f0UrRq23Z1IzCqk8VmS03rmLPvGmDJvPg9KVXsM
+PgktDtWUry98N5YWxY0R0m9x6Tk16brrZoKDVZrkhk2I1NoceHhhenPKhDiUbI10
+RYONDn51hlNsaNoK/Do8yTw=
+-----END PRIVATE KEY-----
+"""
+
+
+class StagingHTTPSConnection(HTTPSConnection):
+    def connect(self):
+        raw_socket = socket.create_connection(
+            ("127.0.0.1", self.port), self.timeout, self.source_address
+        )
+        self.sock = self._context.wrap_socket(raw_socket, server_hostname=PUBLIC_HOST)
+
+
+def request(port, method, path, *, headers=None, body=None):
+    merged_headers = {"Host": PUBLIC_HOST}
+    if headers:
+        merged_headers.update(headers)
+    if isinstance(body, dict):
+        body = urlencode(body)
+        merged_headers.setdefault("Content-Type", "application/x-www-form-urlencoded")
+    connection = StagingHTTPSConnection(
+        PUBLIC_HOST,
+        port,
+        timeout=5,
+        context=ssl.create_default_context(cadata=CERTIFICATE),
+    )
+    try:
+        connection.request(method, path, body=body, headers=merged_headers)
+        response = connection.getresponse()
+        payload = response.read()
+        return response, payload
+    finally:
+        connection.close()
+
+
+class ProxyHandler(BaseHTTPRequestHandler):
+    def forward(self):
+        length = int(self.headers.get("Content-Length", "0"))
+        body = self.rfile.read(length) if length else None
+        headers = {
+            "Host": PUBLIC_HOST,
+            "X-Forwarded-Proto": "https",
+            "X-Forwarded-For": SOURCE,
+        }
+        for name in ("Content-Type", "Cookie", "Origin", "X-CSRF-Token", "X-Action-Approval"):
+            value = self.headers.get(name)
+            if value is not None:
+                headers[name] = value
+        connection = HTTPConnection("127.0.0.1", self.server.backend_port, timeout=5)
+        try:
+            connection.request(self.command, self.path, body=body, headers=headers)
+            response = connection.getresponse()
+            payload = response.read()
+            self.send_response(response.status)
+            for name, value in response.getheaders():
+                if name.lower() not in {"connection", "content-length", "transfer-encoding"}:
+                    self.send_header(name, value)
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(payload)
+        finally:
+            connection.close()
+
+    do_GET = forward
+    do_HEAD = forward
+    do_POST = forward
+    do_PUT = forward
+    do_DELETE = forward
+
+    def log_message(self, format, *args):
+        pass
+
+
+@contextmanager
+def running_tls_proxy(tmp_path, backend_port):
+    certificate_path = tmp_path / "staging.crt"
+    key_path = tmp_path / "staging.key"
+    certificate_path.write_text(CERTIFICATE, encoding="ascii")
+    key_path.write_text(PRIVATE_KEY, encoding="ascii")
+    os.chmod(certificate_path, 0o600)
+    os.chmod(key_path, 0o600)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), ProxyHandler)
+    server.daemon_threads = True
+    server.backend_port = backend_port
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.load_cert_chain(certificate_path, key_path)
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield server.server_port
+    finally:
+        server.shutdown()
+        thread.join(timeout=5)
+        server.server_close()
+
+
+def test_clean_https_staging_denies_anonymous_access_and_logs_in(tmp_path):
+    store = make_store(tmp_path)
+    with running_server(store) as backend, running_tls_proxy(
+        tmp_path, backend.server_port
+    ) as port:
+        response, _ = request(port, "GET", "/api/v1/engagements")
+        assert response.status == 401
+        assert response.getheader("Strict-Transport-Security")
+
+        response, body = request(port, "GET", "/login")
+        assert response.status == 200
+        login_cookie = response.getheader("Set-Cookie").split(";", 1)[0]
+        assert login_cookie.startswith(f"{LOGIN_COOKIE}=")
+        csrf_token = re.search(rb'name="csrf_token" value="([a-f0-9]+)"', body).group(1).decode()
+        response, _ = request(
+            port,
+            "POST",
+            "/login",
+            headers={"Cookie": login_cookie, "Origin": f"https://{PUBLIC_HOST}"},
+            body={"username": "operator", "password": PASSWORD, "csrf_token": csrf_token},
+        )
+        assert response.status == 303
+        session_cookie = next(
+            value.split(";", 1)[0]
+            for value in response.msg.get_all("Set-Cookie")
+            if value.startswith(f"{SESSION_COOKIE}=")
+        )
+
+        response, body = request(
+            port, "GET", "/api/v1/engagements", headers={"Cookie": session_cookie}
+        )
+        assert response.status == 200
+        assert json.loads(body)[0]["id"] == "eng-web-demo"

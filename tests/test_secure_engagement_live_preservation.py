@@ -2201,6 +2201,7 @@ def test_exact_accepted_source_and_change_allowlist():
         "tests/test_online_deployment.py": "26eb828fc65da4c1a7f7cfe5a9827b72a44fef395102b06723af6f72dba5c29e",
         "tests/test_online_jobs.py": "f884b7f261e015b8cff4c213bd779b8c508a58318a218d91ccfebf3f518e9468",
         "tests/test_online_migrations.py": "ddbd1473159c137511c2a463745e9a303da832bd2740c3d8cd7e6b1fe0db9c8c",
+        "tests/test_online_staging.py": "02733cd116cec6a9c25cd60ac158676e1df03440dad6d50eeea7e0b97d5f26a1",
         "tests/test_online_sync.py": "399be01893f042e7f5a11e4661c8248bf6fd73b1b2676b72621d5ddd3869de6d",
         "tests/test_online_sync_client.py": "6361acf9f8a49090f193cc98b5f1ca0ba04277ba4261bf05d47d1710fe58f694",
         "tests/test_portal_api.py": "40ecdd56a228cf663ce45ab570e9d1b5b78c4f58116e3de12456cda5381d7639",
