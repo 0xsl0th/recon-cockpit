@@ -480,3 +480,80 @@ def test_clean_https_staging_cancels_execution_and_revokes_pending_approval(tmp_
         assert [event["status"] for event in store.action_job_events(pending_job["request_id"])] == [
             "approved", "cancelled",
         ]
+
+
+def test_clean_https_staging_restart_interrupts_without_approval_replay(tmp_path):
+    calls = []
+
+    def synthetic_executor(bound, *, cancel_event=None):
+        calls.append(bound.intent.request_id)
+        return b"must-not-execute"
+
+    store = make_store(tmp_path)
+    executors = {action: synthetic_executor for action in SUPPORTED_ACTIONS}
+    authorized_scope = encode_scope({
+        "schema_version": "1",
+        "scope_id": "synthetic-http-staging-restart-lab",
+        "http": {"target": "10.255.255.10", "port": 18080, "path": "/health"},
+        "ssh": {"target": "10.255.255.11", "port": 22222},
+    }).decode("ascii")
+    request_id = "00000000-0000-4000-8000-000000000001"
+    body = encode_action_intent(
+        request_id=request_id,
+        engagement_id="eng-web-demo",
+        action="http_headers",
+    )
+    document = load_fixture_document()
+    document["engagements"][0]["status"] = "active"
+    document["engagements"][0]["authorized_scope"] = authorized_scope
+    with running_worker(authorized_scope, executors) as client:
+        with running_server(store, action_executors=client.executors()) as backend, running_tls_proxy(
+            tmp_path, backend.server_port
+        ) as port:
+            backend.service = PortalService(PortalReadStore(document))
+            session_cookie = login(port)
+            headers = {
+                "Cookie": session_cookie,
+                "Origin": f"https://{PUBLIC_HOST}",
+                "Content-Type": "application/json",
+                "X-CSRF-Token": session_csrf(port, session_cookie),
+            }
+            response, response_body = request(
+                port, "POST", "/api/v1/actions/approve", headers=headers, body=body
+            )
+            assert response.status == 200
+            approval = json.loads(response_body)["approval_reference"]
+        assert calls == []
+
+        with running_server(store, action_executors=client.executors()) as backend, running_tls_proxy(
+            tmp_path, backend.server_port
+        ) as port:
+            backend.service = PortalService(PortalReadStore(document))
+            interrupted = store.action_job(request_id)
+            assert interrupted["status"] == "interrupted"
+            assert interrupted["progress"] == 0
+            assert [event["status"] for event in store.action_job_events(request_id)] == [
+                "approved", "interrupted",
+            ]
+            recovery_audits = [
+                event for event in store.audit_events()
+                if event["event_type"] == "action_job_recovery"
+            ]
+            assert len(recovery_audits) == 1
+            assert recovery_audits[0]["detail"] == "interrupted_jobs=1;approvals_not_restored"
+
+            session_cookie = login(port)
+            headers = {
+                "Cookie": session_cookie,
+                "Origin": f"https://{PUBLIC_HOST}",
+                "Content-Type": "application/json",
+                "X-CSRF-Token": session_csrf(port, session_cookie),
+                "X-Action-Approval": approval,
+            }
+            response, response_body = request(
+                port, "POST", "/api/v1/actions/execute", headers=headers, body=body
+            )
+            assert response.status == 200
+            assert json.loads(response_body)["status"] == "approval_unknown_or_replayed"
+            assert calls == []
+            assert store.action_job(request_id) == interrupted
