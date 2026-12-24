@@ -27,6 +27,7 @@ from recon_cockpit.portal.online_actions import SUPPORTED_ACTIONS, decode_action
 from recon_cockpit.portal.online_store import OnlineStore, OnlineStoreError
 from recon_cockpit.portal.online_sync import SYNC_PROTOCOL, canonical_snapshot_json
 from recon_cockpit.portal.online_sync_client import OnlineSyncClient
+from recon_cockpit.portal.online_worker_channel import OnlineWorkerClient, OnlineWorkerHTTPServer
 from recon_cockpit.portal.store import load_fixture_document
 from recon_cockpit.portal.service import PortalService
 from recon_cockpit.portal.store import PortalReadStore
@@ -67,6 +68,37 @@ def running_server(store, clock=lambda: 1_000, action_executors=None):
         server.shutdown()
         thread.join(timeout=5)
         server.server_close()
+
+
+@contextmanager
+def running_worker(authorized_scope, action_executors):
+    worker = OnlineWorkerHTTPServer(
+        "127.0.0.1",
+        0,
+        worker_id="kali-lab",
+        worker_token="rcw1_synthetic-worker-credential",
+        authorized_scopes={"eng-web-demo": authorized_scope},
+        action_executors=action_executors,
+    )
+    thread = threading.Thread(target=worker.serve_forever, daemon=True)
+    thread.start()
+
+    class LocalConnection(HTTPConnection):
+        def __init__(self, host, port, *, timeout, context):
+            super().__init__("127.0.0.1", worker.server_port, timeout=timeout)
+
+    client = OnlineWorkerClient(
+        "https://worker.synthetic",
+        worker_id="kali-lab",
+        worker_token="rcw1_synthetic-worker-credential",
+        connection_factory=LocalConnection,
+    )
+    try:
+        yield client
+    finally:
+        worker.shutdown()
+        thread.join(timeout=5)
+        worker.server_close()
 
 
 def request(server, method, path, *, headers=None, body=None):
@@ -700,15 +732,18 @@ def test_authenticated_action_execution_requires_fresh_approval_and_never_replay
 
     store = make_store(tmp_path)
     executors = {action: synthetic_executor for action in SUPPORTED_ACTIONS}
-    with running_server(store, action_executors=executors) as server:
+    authorized_scope = encode_scope({
+        "schema_version": "1",
+        "scope_id": "synthetic-http-lab",
+        "http": {"target": "10.255.255.10", "port": 18080, "path": "/health"},
+        "ssh": {"target": "10.255.255.11", "port": 22222},
+    }).decode("ascii")
+    with running_worker(authorized_scope, executors) as client, running_server(
+        store, action_executors=client.executors()
+    ) as server:
         document = load_fixture_document()
         document["engagements"][0]["status"] = "active"
-        document["engagements"][0]["authorized_scope"] = encode_scope({
-            "schema_version": "1",
-            "scope_id": "synthetic-http-lab",
-            "http": {"target": "10.255.255.10", "port": 18080, "path": "/health"},
-            "ssh": {"target": "10.255.255.11", "port": 22222},
-        }).decode("ascii")
+        document["engagements"][0]["authorized_scope"] = authorized_scope
         server.service = PortalService(PortalReadStore(document))
         body = encode_action_intent(
             request_id="5b0c206d-45a4-4f62-9db3-98c97f1a42eb",
