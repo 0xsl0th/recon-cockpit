@@ -13,7 +13,7 @@ from urllib.parse import urlencode
 
 from recon_cockpit.portal.online_server import LOGIN_COOKIE, SESSION_COOKIE
 
-from test_online_api import PASSWORD, PUBLIC_HOST, SOURCE, make_store, running_server
+from test_online_api import PASSWORD, PUBLIC_HOST, SOURCE, make_store, running_server, sync_body
 
 
 CERTIFICATE = """-----BEGIN CERTIFICATE-----
@@ -108,7 +108,14 @@ class ProxyHandler(BaseHTTPRequestHandler):
             "X-Forwarded-Proto": "https",
             "X-Forwarded-For": SOURCE,
         }
-        for name in ("Content-Type", "Cookie", "Origin", "X-CSRF-Token", "X-Action-Approval"):
+        for name in (
+            "Authorization",
+            "Content-Type",
+            "Cookie",
+            "Origin",
+            "X-CSRF-Token",
+            "X-Action-Approval",
+        ):
             value = self.headers.get(name)
             if value is not None:
                 headers[name] = value
@@ -163,6 +170,33 @@ def running_tls_proxy(tmp_path, backend_port):
         server.server_close()
 
 
+def login(port):
+    response, body = request(port, "GET", "/login")
+    assert response.status == 200
+    login_cookie = response.getheader("Set-Cookie").split(";", 1)[0]
+    assert login_cookie.startswith(f"{LOGIN_COOKIE}=")
+    csrf_token = re.search(rb'name="csrf_token" value="([a-f0-9]+)"', body).group(1).decode()
+    response, _ = request(
+        port,
+        "POST",
+        "/login",
+        headers={"Cookie": login_cookie, "Origin": f"https://{PUBLIC_HOST}"},
+        body={"username": "operator", "password": PASSWORD, "csrf_token": csrf_token},
+    )
+    assert response.status == 303
+    return next(
+        value.split(";", 1)[0]
+        for value in response.msg.get_all("Set-Cookie")
+        if value.startswith(f"{SESSION_COOKIE}=")
+    )
+
+
+def session_csrf(port, session_cookie):
+    response, body = request(port, "GET", "/engagements", headers={"Cookie": session_cookie})
+    assert response.status == 200
+    return re.search(rb'name="csrf_token" value="([a-f0-9]+)"', body).group(1).decode()
+
+
 def test_clean_https_staging_denies_anonymous_access_and_logs_in(tmp_path):
     store = make_store(tmp_path)
     with running_server(store) as backend, running_tls_proxy(
@@ -172,27 +206,58 @@ def test_clean_https_staging_denies_anonymous_access_and_logs_in(tmp_path):
         assert response.status == 401
         assert response.getheader("Strict-Transport-Security")
 
-        response, body = request(port, "GET", "/login")
-        assert response.status == 200
-        login_cookie = response.getheader("Set-Cookie").split(";", 1)[0]
-        assert login_cookie.startswith(f"{LOGIN_COOKIE}=")
-        csrf_token = re.search(rb'name="csrf_token" value="([a-f0-9]+)"', body).group(1).decode()
-        response, _ = request(
-            port,
-            "POST",
-            "/login",
-            headers={"Cookie": login_cookie, "Origin": f"https://{PUBLIC_HOST}"},
-            body={"username": "operator", "password": PASSWORD, "csrf_token": csrf_token},
-        )
-        assert response.status == 303
-        session_cookie = next(
-            value.split(";", 1)[0]
-            for value in response.msg.get_all("Set-Cookie")
-            if value.startswith(f"{SESSION_COOKIE}=")
-        )
+        session_cookie = login(port)
 
         response, body = request(
             port, "GET", "/api/v1/engagements", headers={"Cookie": session_cookie}
         )
         assert response.status == 200
         assert json.loads(body)[0]["id"] == "eng-web-demo"
+
+
+def test_clean_https_staging_enrolls_worker_and_synchronizes(tmp_path):
+    store = make_store(tmp_path)
+    with running_server(store) as backend, running_tls_proxy(
+        tmp_path, backend.server_port
+    ) as port:
+        session_cookie = login(port)
+        csrf_token = session_csrf(port, session_cookie)
+        response, body = request(
+            port,
+            "POST",
+            "/api/v1/workers/enroll",
+            headers={
+                "Cookie": session_cookie,
+                "Origin": f"https://{PUBLIC_HOST}",
+                "Content-Type": "application/json",
+                "X-CSRF-Token": csrf_token,
+            },
+            body=json.dumps({"worker_id": "kali-lab"}).encode(),
+        )
+        assert response.status == 200
+        worker_token = json.loads(body)["worker_token"]
+        assert worker_token.startswith("rcw1_")
+        assert worker_token.encode() not in store.path.read_bytes()
+
+        response, body = request(
+            port,
+            "POST",
+            "/api/v1/sync",
+            headers={
+                "Authorization": f"Bearer {worker_token}",
+                "Content-Type": "application/json",
+            },
+            body=sync_body(),
+        )
+        assert response.status == 200
+        assert json.loads(body)["status"] == "applied"
+
+        response, body = request(
+            port, "GET", "/api/v1/worker-health", headers={"Cookie": session_cookie}
+        )
+        assert response.status == 200
+        assert json.loads(body)["detail"] == "synchronized synthetic snapshot"
+        assert any(
+            event["event_type"] == "worker_sync" and event["actor"] == "worker:kali-lab"
+            for event in store.audit_events()
+        )
