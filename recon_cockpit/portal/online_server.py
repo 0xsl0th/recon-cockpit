@@ -133,6 +133,8 @@ class OnlinePortalHTTPServer(ThreadingHTTPServer):
         self.authenticator = Authenticator(store)
         self.action_approvals = OnlineActionApprovalStore()
         self.action_executors = None if action_executors is None else MappingProxyType(dict(action_executors))
+        self._action_cancellation_lock = threading.Lock()
+        self._action_cancellations: dict[str, tuple[str, threading.Event]] = {}
         if self.action_executors is not None:
             OnlineActionDispatcher(self.action_approvals, self.action_executors)
         self.public_host = validate_public_host(public_host)
@@ -231,6 +233,9 @@ class OnlinePortalRequestHandler(BaseHTTPRequestHandler):
         if path == "/api/v1/actions/execute":
             self._require_methods("POST")
             return self._execute_action(proxy)
+        if path == "/api/v1/actions/cancel":
+            self._require_methods("POST")
+            return self._cancel_action(proxy)
         if path == "/":
             self._require_methods("GET", "HEAD")
             self._require_no_body()
@@ -564,7 +569,22 @@ class OnlinePortalRequestHandler(BaseHTTPRequestHandler):
                 self.server.store, actor=identity.username, source_address=proxy.source_address
             ),
         )
-        result = dispatcher.dispatch(bound, self.headers.get("X-Action-Approval"))
+        cancel_event = threading.Event()
+        with self.server._action_cancellation_lock:
+            if intent.request_id in self.server._action_cancellations:
+                raise RequestRejected(HTTPStatus.CONFLICT, "action_conflict")
+            self.server._action_cancellations[intent.request_id] = (
+                intent.intent_sha256, cancel_event,
+            )
+        try:
+            result = dispatcher.dispatch(
+                bound, self.headers.get("X-Action-Approval"), cancel_event=cancel_event,
+            )
+        finally:
+            with self.server._action_cancellation_lock:
+                registered = self.server._action_cancellations.get(intent.request_id)
+                if registered is not None and registered[1] is cancel_event:
+                    self.server._action_cancellations.pop(intent.request_id, None)
         body, content_type = _json({
             "status": result.status,
             "request_id": result.request_id,
@@ -573,6 +593,49 @@ class OnlinePortalRequestHandler(BaseHTTPRequestHandler):
             "output_sha256": result.output_sha256,
             "output_bytes": len(result.output),
             "output_base64": base64.b64encode(result.output).decode("ascii"),
+        })
+        return Response(200, body, content_type)
+
+    def _cancel_action(self, proxy: ProxyIdentity) -> Response:
+        identity = self._session()
+        if identity is None:
+            raise RequestRejected(HTTPStatus.UNAUTHORIZED, "authentication_required")
+        self._require_origin()
+        expected = self.server.authenticator.session_csrf(identity)
+        if not self.server.authenticator.csrf_matches(expected, self.headers.get("X-CSRF-Token", "")):
+            raise RequestRejected(HTTPStatus.FORBIDDEN, "csrf_rejected")
+        try:
+            intent = decode_action_intent(self._action_body())
+            try:
+                engagement = self.server.service.get_engagement(intent.engagement_id)
+                bind_action_scope(intent=intent, engagement=engagement)
+            except NotFoundError as error:
+                raise OnlineActionError("action engagement is unavailable") from error
+        except OnlineActionError as error:
+            self.server.store.audit(
+                utc_now(), "online_action_cancel", identity.username, proxy.source_address,
+                "rejected", "invalid_action",
+            )
+            raise RequestRejected(HTTPStatus.BAD_REQUEST, "action_rejected") from error
+        reference = self.headers.get("X-Action-Approval")
+        approval_revoked = self.server.action_approvals.revoke(reference)
+        execution_cancelled = False
+        with self.server._action_cancellation_lock:
+            registered = self.server._action_cancellations.get(intent.request_id)
+            if registered is not None and registered[0] == intent.intent_sha256:
+                registered[1].set()
+                execution_cancelled = True
+        status = "cancelled" if execution_cancelled or approval_revoked else "cancellation_unknown"
+        self.server.store.audit(
+            utc_now(), "online_action_cancel", identity.username, proxy.source_address,
+            status, f"{intent.request_id}:{intent.intent_sha256}",
+        )
+        body, content_type = _json({
+            "status": status,
+            "request_id": intent.request_id,
+            "intent_sha256": intent.intent_sha256,
+            "execution_cancelled": execution_cancelled,
+            "approval_revoked": approval_revoked,
         })
         return Response(200, body, content_type)
 
