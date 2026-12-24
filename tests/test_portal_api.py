@@ -63,7 +63,7 @@ def test_finding_evidence_metadata_and_report_content(portal_server):
 
     status, _, finding = json_request(port, "/api/v1/findings/finding-headers-demo")
     assert status == 200
-    assert finding["evidence"][0]["sha256"] == "a" * 64
+    assert finding["evidence"][0]["sha256"] == "29f0088dcdb273dce864b160fb91868bbefe33908565224d89f38ac3f4dc612b"
     assert finding["evidence"][0]["name"] == "synthetic-response-headers.txt"
     assert "content" not in finding["evidence"][0]
 

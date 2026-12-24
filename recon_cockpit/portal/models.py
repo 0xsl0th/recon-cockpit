@@ -24,6 +24,7 @@ class EvidenceMetadata:
     sha256: str
     captured_at: str
     description: str
+    content: bytes
 
 
 @dataclass(frozen=True, slots=True)

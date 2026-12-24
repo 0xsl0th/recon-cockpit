@@ -28,7 +28,7 @@ from recon_cockpit.portal.online_store import OnlineStore, OnlineStoreError
 from recon_cockpit.portal.online_sync import SYNC_PROTOCOL, canonical_snapshot_json
 from recon_cockpit.portal.online_sync_client import OnlineSyncClient
 from recon_cockpit.portal.online_worker_channel import OnlineWorkerClient, OnlineWorkerHTTPServer
-from recon_cockpit.portal.store import load_fixture_document
+from recon_cockpit.portal.store import FixtureError, load_fixture_document
 from recon_cockpit.portal.service import PortalService
 from recon_cockpit.portal.store import PortalReadStore
 from recon_cockpit.secure_agent.configurable_scope import encode as encode_scope
@@ -395,6 +395,61 @@ def test_report_export_is_authenticated_bounded_and_read_only(tmp_path):
         and event["detail"] == "report.export"
         for event in store.audit_events()
     )
+
+
+def test_evidence_export_is_authenticated_verified_and_read_only(tmp_path):
+    store = make_store(tmp_path)
+    document = load_fixture_document()
+    metadata = document["engagements"][0]["findings"][0]["evidence"][0]
+    expected = base64.b64decode(metadata["content_base64"])
+    path = "/api/v1/evidence/evidence-headers-demo/export"
+    with running_server(store) as server:
+        response, body = request(server, "GET", path)
+        assert response.status == 401
+        assert json.loads(body) == {"error": "authentication_required"}
+
+        session = login(server)
+        response, body = request(server, "GET", path, headers={"Cookie": session})
+        assert response.status == 200
+        assert body == expected
+        assert hashlib.sha256(body).hexdigest() == metadata["sha256"]
+        assert response.getheader("Content-Type") == "text/plain"
+        assert response.getheader("Content-Disposition") == 'attachment; filename="evidence-headers-demo"'
+        assert_security_headers(response)
+
+        response, body = request(server, "HEAD", path, headers={"Cookie": session})
+        assert response.status == 200
+        assert body == b""
+        assert response.getheader("Content-Length") == str(len(expected))
+        response, _ = request(server, "POST", path, headers={"Cookie": session}, body="")
+        assert response.status == 405
+        assert response.getheader("Allow") == "GET, HEAD"
+        response, _ = request(
+            server, "GET", "/api/v1/evidence/evidence-missing/export", headers={"Cookie": session}
+        )
+        assert response.status == 404
+
+    assert any(
+        event["event_type"] == "portal_read"
+        and event["detail"] == "evidence.export"
+        for event in store.audit_events()
+    )
+
+
+@pytest.mark.parametrize(
+    "field,value,error",
+    [
+        ("content_base64", "not base64!", "encoding"),
+        ("size_bytes", 58, "size mismatch"),
+        ("sha256", "0" * 64, "digest mismatch"),
+    ],
+)
+def test_evidence_content_validation(field, value, error):
+    document = load_fixture_document()
+    evidence = document["engagements"][0]["findings"][0]["evidence"][0]
+    evidence[field] = value
+    with pytest.raises(FixtureError, match=error):
+        PortalReadStore(document)
 
 
 def test_job_views_escape_metadata_and_omit_execution_details(tmp_path):
