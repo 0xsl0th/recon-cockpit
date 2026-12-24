@@ -18,6 +18,7 @@ from recon_cockpit.portal.online_actions import (
 )
 from recon_cockpit.portal.online_worker_channel import (
     EXECUTE_PATH,
+    MAX_WORKER_REVOCATIONS,
     OnlineWorkerClient,
     OnlineWorkerHTTPServer,
     encode_worker_action,
@@ -28,7 +29,7 @@ from recon_cockpit.secure_agent.configurable_scope import encode, load_scope
 REQUEST_ID = "5b0c206d-45a4-4f62-9db3-98c97f1a42eb"
 
 
-def scoped_action(action="http_headers"):
+def scoped_action(action="http_headers", *, request_id=REQUEST_ID):
     scope = {
         "schema_version": "1",
         "scope_id": "synthetic-lab",
@@ -37,7 +38,7 @@ def scoped_action(action="http_headers"):
     }
     intent = decode_action_intent(
         encode_action_intent(
-            request_id=REQUEST_ID, engagement_id="eng-web-demo", action=action
+            request_id=request_id, engagement_id="eng-web-demo", action=action
         )
     )
     engagement = Engagement(
@@ -256,7 +257,7 @@ def test_executes_through_authenticated_network_worker_after_portal_approval():
     grant = approvals.issue(bound)
     calls = []
 
-    def execute(scoped):
+    def execute(scoped, *, cancel_event):
         calls.append(scoped)
         return b"synthetic network headers"
 
@@ -293,6 +294,109 @@ def test_executes_through_authenticated_network_worker_after_portal_approval():
     assert result.status == "succeeded"
     assert result.output == b"synthetic network headers"
     assert calls == [bound]
+
+
+def test_network_worker_cancellation_revokes_in_flight_action_and_replay():
+    approvals = OnlineActionApprovalStore()
+    bound = scoped_action()
+    grant = approvals.issue(bound)
+    cancel_event = threading.Event()
+    started = threading.Event()
+    cancellation_observed = threading.Event()
+    calls = []
+
+    def execute(scoped, *, cancel_event):
+        calls.append(scoped)
+        started.set()
+        if not cancel_event.wait(2):
+            raise RuntimeError("worker cancellation was not delivered")
+        cancellation_observed.set()
+        return b"late output must not escape"
+
+    worker = OnlineWorkerHTTPServer(
+        "127.0.0.1",
+        0,
+        worker_id="kali-lab",
+        worker_token="rcw1_synthetic-worker-credential",
+        authorized_scopes={bound.intent.engagement_id: bound.authorized_scope},
+        action_executors={"http_headers": execute, "http_identify": lambda scoped: b"id"},
+    )
+    thread = threading.Thread(target=worker.serve_forever, daemon=True)
+    thread.start()
+
+    class LocalConnection(HTTPConnection):
+        def __init__(self, host, port, *, timeout, context):
+            super().__init__("127.0.0.1", worker.server_port, timeout=timeout)
+
+    def cancel_after_start():
+        assert started.wait(1)
+        cancel_event.set()
+
+    canceller = threading.Thread(target=cancel_after_start)
+    canceller.start()
+    try:
+        client = OnlineWorkerClient(
+            "https://worker.synthetic",
+            worker_id="kali-lab",
+            worker_token="rcw1_synthetic-worker-credential",
+            connection_factory=LocalConnection,
+        )
+        service = OnlineActionDispatcher(approvals, client.executors())
+        result = service.dispatch(bound, grant.reference, cancel_event=cancel_event)
+        replay_grant = approvals.issue(bound)
+        replay = service.dispatch(bound, replay_grant.reference)
+    finally:
+        cancel_event.set()
+        canceller.join(timeout=2)
+        worker.shutdown()
+        worker.server_close()
+        thread.join(timeout=2)
+
+    assert result.status == "cancelled"
+    assert result.output == b""
+    assert cancellation_observed.is_set()
+    assert replay.status == "execution_failed"
+    assert replay.output == b""
+    assert calls == [bound]
+
+
+def test_worker_revocation_pruning_terminates_when_all_actions_are_active():
+    bound = scoped_action()
+    worker = OnlineWorkerHTTPServer(
+        "127.0.0.1",
+        0,
+        worker_id="kali-lab",
+        worker_token="rcw1_synthetic-worker-credential",
+        authorized_scopes={bound.intent.engagement_id: bound.authorized_scope},
+        action_executors={
+            "http_headers": lambda scoped: b"headers",
+            "http_identify": lambda scoped: b"identify",
+        },
+    )
+    try:
+        actions = [
+            scoped_action(
+                request_id=f"00000000-0000-4000-8000-{index:012x}"
+            )
+            for index in range(MAX_WORKER_REVOCATIONS + 1)
+        ]
+        cancel_events = [worker.start_action(action) for action in actions]
+        for action in actions:
+            worker.revoke_action(action)
+
+        assert len(worker._revocations) == MAX_WORKER_REVOCATIONS + 1
+        assert all(event.is_set() for event in cancel_events)
+
+        worker.finish_action(actions[0])
+        extra = scoped_action(request_id="00000000-0000-4000-8000-000000000401")
+        worker.start_action(extra)
+        worker.revoke_action(extra)
+
+        assert len(worker._revocations) == MAX_WORKER_REVOCATIONS + 1
+        assert actions[0].intent.request_id not in worker._revocations
+        assert extra.intent.request_id in worker._revocations
+    finally:
+        worker.server_close()
 
 
 def test_network_worker_rejects_invalid_bearer_without_execution():
