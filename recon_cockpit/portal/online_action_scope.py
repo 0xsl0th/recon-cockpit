@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ..secure_agent import configurable_contract
-from ..secure_agent.configurable_scope import load_scope, scope_digest
+from ..secure_agent.configurable_scope import encode, load_scope, scope_digest
 from ..secure_agent.engagement_live_contract import SLOTS
 from ..secure_agent.models import Action, Policy, parse_action
 from .models import Engagement
@@ -20,6 +20,7 @@ class ScopedReconAction:
     target: str
     port: int
     path: str
+    authorized_scope: str
     runtime_action: Action
     policy: Policy
 
@@ -51,6 +52,7 @@ def bind_action_scope(
         target=endpoint["target"],
         port=endpoint["port"],
         path=endpoint["path"],
+        authorized_scope=encode(scope).decode("ascii"),
         runtime_action=runtime_action,
         policy=policy,
     )
