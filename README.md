@@ -9,6 +9,7 @@ The project now also explores a harder problem: **how can an agent help with sec
 | Work through one lab target by hand | [Interactive cockpit](#interactive-cockpit) |
 | See how an agent action is checked before execution | [Secure Agent Mode](#secure-agent-mode) |
 | Review scope and saved evidence in a local window | [Offline desktop](#offline-desktop) |
+| Operate the private single-user online portal | [Online portal](docs/portal.md) |
 
 ## Install
 

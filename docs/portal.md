@@ -1,9 +1,9 @@
 # Private online portal
 
-The online portal is a private, single-operator, read-only modular monolith. It
-serves the bundled synthetic engagements, assets, findings, evidence metadata,
-reports, and worker-health snapshot through HTML and JSON. It does not import
-private cases or expose execution.
+The online portal is a private, single-operator modular monolith. It serves
+engagements, assets, findings, evidence metadata, reports, jobs, and worker
+health through HTML and JSON. An explicit opt-in adds one bounded typed native
+reconnaissance workflow; the portal never exposes arbitrary shell commands.
 
 ## Bootstrap and run
 
@@ -66,12 +66,28 @@ real private name. Login establishes a server-side session with a `Secure`,
 expiry and a 12-hour absolute expiry. Logout requires POST and a session-bound
 CSRF token; login uses a separate pre-authentication CSRF flow.
 
+## Worker synchronization
+
+Synchronization is worker-initiated and read-only. Use
+`OnlineSyncClient.authenticate()` with the root HTTPS portal URL, then call
+`push()` for each fresh worker snapshot. The client performs the login and
+session CSRF flows, validates TLS with the system trust store, bounds response
+sizes, and requires a receipt matching the submitted worker and sequence.
+
+The authenticated `POST /api/v1/sync` endpoint also requires the exact HTTPS
+Origin and session CSRF token. A push replaces the online read snapshot; it
+does not import legacy cases or credentials and grants no execution authority.
+No background scheduler is installed, so the worker supervisor must invoke
+`push()` whenever a fresh snapshot is ready. Worker health is synchronized
+status data, not a worker control channel.
+
 ## Read surface
 
 Authenticated HTML collections and detail pages are available at
-`/engagements`, `/assets`, `/findings`, `/reports`, and `/worker-health`.
-Equivalent versioned JSON routes are rooted at `/api/v1/`, with detail routes
-such as `/api/v1/engagements/{id}` and `/api/v1/findings/{id}`.
+`/engagements`, `/assets`, `/findings`, `/evidence`, `/reports`, `/jobs`, and
+`/worker-health`. Equivalent versioned JSON routes are rooted at `/api/v1/`,
+with detail routes such as `/api/v1/engagements/{id}` and
+`/api/v1/findings/{id}`.
 
 SQLite persists the operator password hash, sessions, CSRF secret, rate-limit
 buckets, audit records, and the synthetic read snapshot. Passwords use scrypt;
@@ -79,14 +95,44 @@ request and login throttles, generic credential failures, security headers,
 strict proxy validation, and audit logging are enabled in the application.
 Evidence responses contain metadata, not evidence content.
 
+## Supervised native actions
+
+Native actions are disabled by default. Enabling them requires a pre-provisioned
+native engagement store, a native audit path, and an explicit terminal or
+graphical review mode:
+
+```bash
+python -m recon_cockpit.portal.online serve \
+  --public-host portal.example.test \
+  --enable-native-actions \
+  --native-store /var/lib/recon-cockpit/native-store \
+  --native-audit /var/lib/recon-cockpit/native-audit.jsonl \
+  --native-review-mode terminal
+```
+
+The typed API sequence is `POST /api/v1/actions/validate`, `approve`, then
+`execute`; `POST /api/v1/actions/cancel` requests cancellation. Every request
+requires the authenticated session, exact HTTPS Origin, and session CSRF token.
+Validation binds the request to the stored active scope. Approval issues a
+fresh one-shot grant. Execution consumes that grant, performs the configured
+native review, and runs only the registered typed action in isolation with
+bounded time and output. Cancellation signals the exact running request and
+can revoke its pending approval.
+
+Replayed, stale, malformed, or out-of-scope requests fail closed. Responses and
+audit records contain sanitized metadata rather than credentials or arbitrary
+evidence content. These endpoints do not accept shell commands or arbitrary
+tool arguments.
+
 ## Limits and checks
 
-This slice has no private-data importer, multi-user accounts, password reset or
-recovery flow, remote execution, target contact, live-model integration,
-evidence-content downloads, or legacy credential synchronization. Worker
-health is synthetic status data, not a live worker control channel. The online
-read store is separate from authority, approval, execution, and legacy case
-stores. The unauthenticated legacy loopback portal remains separate.
+This release has no private-case importer, multi-user accounts, password reset
+or recovery flow, autonomous target contact, live-model integration,
+evidence-content downloads, legacy credential synchronization, or general
+post-access workflow. The online read store remains separate from legacy case
+stores. Authority, approval, execution, and audit state are composed only when
+native actions are explicitly enabled. The unauthenticated legacy loopback
+portal remains separate.
 
 Run the focused checks with:
 
@@ -96,5 +142,5 @@ python -m pytest tests/test_portal_service.py tests/test_portal_api.py tests/tes
 ```
 
 Passing focused tests does not constitute a native deployment review, a full
-portable suite, or execution acceptance. S4.3 and live-model work remain
+portable suite, or authorization to contact a target. Live-model work remains
 paused.

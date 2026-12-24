@@ -13,7 +13,7 @@ GATES = json.loads((ROOT / 'docs/stage4-engagement-live-gates.json').read_text()
 
 _ACCEPTED_MANIFEST_SHA256 = '3a2ae8d0150fbf6f44ca2630508fc7f4199844df9805ffba39a39b62df637e54'
 _MAIN_SYNC_PATH = 'docs/stage4-engagement-live-main-sync-20261116.json'
-_MAIN_SYNC_SHA256 = '7d9c537c03b4624c8a77ee50ec1e0922a128fe973deaccc56632257c880bc446'
+_MAIN_SYNC_SHA256 = '8ae8deee970684b96b3b2c2d9fa1441487c2da7bfb197726fec15bd14019e9dd'
 _LOCK_PROBE_AMENDMENT = {'path': 'tests/test_secure_engagement_dispatch_store.py',
  'mode': '100644',
  'scope_sha256': 'e32c67303a824c21236145bff3ea8fa0a97509f6328274e602af16198fc525cc',
@@ -272,8 +272,8 @@ _DISPATCH_TIMEOUT_AMENDMENT = {
                'sha256': '9e14da57d239000188f14cbf0809e71d513d6d5a3068ed4998636f714726b7cc',
                'git_blob': '4635309c47e2975f923498bf73c9ee1a29ed7c13'},
     'after': {'bytes': 16673,
-              'sha256': '547ea74ee2e13d8f1d95f7456e6efb644f48f33a9fdcca704b03692d7cddec6f',
-              'git_blob': '9cb21649895e9abc5df598bd291189fd7ccaecce'},
+              'sha256': '265e8c185b11acfb2f6c75290701401c06b20c39282a02680ca73a8b15bbf095',
+              'git_blob': '81612e9c52237f502febbebb8fcc3cafbac4707d'},
     'replacements': [
         {'before_text': '    refreshed = {\n',
          'after_text': '    refreshed = {\n'
@@ -281,6 +281,10 @@ _DISPATCH_TIMEOUT_AMENDMENT = {
                        '"369225163acdb8dedec09ba27211a9ff03821ddd8004fc5943b24fe208b0bf9f",\n'},
         {'before_text': '    assert len(fixed) == 1079\n',
          'after_text': '    assert len(fixed) == 1078\n'},
+        {'before_text': '        "README.md": '
+                       '"67f8ecabfab120d4dbe94fe0859f43d21947daf2eee2ee97cf1ba5e30d42b6a1",\n',
+         'after_text': '        "README.md": '
+                       '"742b5d497c9337244766da9c8354d98262f55d15fdccf182b976e5394e60c6dc",\n'},
     ],
 }
 _APPROVED_SOURCE_CHANGES = {'pyproject.toml': {'after_bytes': 745,
@@ -2159,7 +2163,7 @@ def test_exact_accepted_source_and_change_allowlist():
         "MANIFEST.in": "16431fb9346f6d71a80408ca3929feb1b91e206c82b550514054596fa0090adc",
         "deploy/online-portal/nginx.conf": "d38b1131f57fce9e84285bdabf4e22912cdf4661a18136d800a7566f4c64c4f9",
         "deploy/online-portal/recon-online-portal.service": "fe45df6b80c6f5e7aa03281107d8dd7c51e239dcf572b2b8da12267df5c874c2",
-        "docs/portal.md": "315584d3cf0a4a24a4872a4e01b0568d1665c50c7321cdfca04b60e01f62d31f",
+        "docs/portal.md": "4e0aeade2fd4049d5ab0a90b33963205e5376eb7c0c8fb6810e300baf4361034",
         "recon_cockpit/portal/__init__.py": "440e2a19a7eb5532046de63bcce4f4cfb14cd630a0cc751c98fb4dfbac5f1a24",
         "recon_cockpit/portal/__main__.py": "b306847f286a48905fb1a559c5e81b1efe61f23947e2f4c5879a7f09311c436c",
         "recon_cockpit/portal/auth.py": "2e01b6143fd5482cbdd837ca7e0a8e160daa635f4a4eea4f875fe44c01637b16",
