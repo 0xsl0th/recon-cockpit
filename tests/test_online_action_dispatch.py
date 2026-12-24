@@ -1,6 +1,8 @@
 """Focused checks for typed, approval-gated online action dispatch."""
 
 import hashlib
+from http.client import HTTPConnection
+import json
 import threading
 import time
 
@@ -14,7 +16,13 @@ from recon_cockpit.portal.online_actions import (
     decode_action_intent,
     encode_action_intent,
 )
-from recon_cockpit.secure_agent.configurable_scope import encode
+from recon_cockpit.portal.online_worker_channel import (
+    EXECUTE_PATH,
+    OnlineWorkerClient,
+    OnlineWorkerHTTPServer,
+    encode_worker_action,
+)
+from recon_cockpit.secure_agent.configurable_scope import encode, load_scope
 
 
 REQUEST_ID = "5b0c206d-45a4-4f62-9db3-98c97f1a42eb"
@@ -239,3 +247,136 @@ def test_audit_failure_suppresses_output_and_executor_details():
 
     assert result.status == "audit_failed"
     assert result.output == b""
+
+
+
+def test_executes_through_authenticated_network_worker_after_portal_approval():
+    approvals = OnlineActionApprovalStore()
+    bound = scoped_action()
+    grant = approvals.issue(bound)
+    calls = []
+
+    def execute(scoped):
+        calls.append(scoped)
+        return b"synthetic network headers"
+
+    worker = OnlineWorkerHTTPServer(
+        "127.0.0.1",
+        0,
+        worker_id="kali-lab",
+        worker_token="rcw1_synthetic-worker-credential",
+        authorized_scopes={bound.intent.engagement_id: bound.authorized_scope},
+        action_executors={"http_headers": execute, "http_identify": lambda scoped: b"id"},
+    )
+    thread = threading.Thread(target=worker.serve_forever, daemon=True)
+    thread.start()
+
+    class LocalConnection(HTTPConnection):
+        def __init__(self, host, port, *, timeout, context):
+            super().__init__("127.0.0.1", worker.server_port, timeout=timeout)
+
+    try:
+        client = OnlineWorkerClient(
+            "https://worker.synthetic",
+            worker_id="kali-lab",
+            worker_token="rcw1_synthetic-worker-credential",
+            connection_factory=LocalConnection,
+        )
+        result = OnlineActionDispatcher(approvals, client.executors()).dispatch(
+            bound, grant.reference
+        )
+    finally:
+        worker.shutdown()
+        worker.server_close()
+        thread.join(timeout=2)
+
+    assert result.status == "succeeded"
+    assert result.output == b"synthetic network headers"
+    assert calls == [bound]
+
+
+def test_network_worker_rejects_invalid_bearer_without_execution():
+    approvals = OnlineActionApprovalStore()
+    bound = scoped_action()
+    grant = approvals.issue(bound)
+    calls = []
+    worker = OnlineWorkerHTTPServer(
+        "127.0.0.1",
+        0,
+        worker_id="kali-lab",
+        worker_token="rcw1_synthetic-worker-credential",
+        authorized_scopes={bound.intent.engagement_id: bound.authorized_scope},
+        action_executors={
+            "http_headers": lambda scoped: calls.append(scoped),
+            "http_identify": lambda scoped: b"id",
+        },
+    )
+    thread = threading.Thread(target=worker.serve_forever, daemon=True)
+    thread.start()
+
+    class LocalConnection(HTTPConnection):
+        def __init__(self, host, port, *, timeout, context):
+            super().__init__("127.0.0.1", worker.server_port, timeout=timeout)
+
+    try:
+        client = OnlineWorkerClient(
+            "https://worker.synthetic",
+            worker_id="kali-lab",
+            worker_token="rcw1_invalid-worker-credential",
+            connection_factory=LocalConnection,
+        )
+        result = OnlineActionDispatcher(approvals, client.executors()).dispatch(
+            bound, grant.reference
+        )
+    finally:
+        worker.shutdown()
+        worker.server_close()
+        thread.join(timeout=2)
+
+    assert result.status == "execution_failed"
+    assert result.output == b""
+    assert calls == []
+
+
+def test_network_worker_rejects_scope_tampering_without_execution():
+    bound = scoped_action()
+    calls = []
+    worker = OnlineWorkerHTTPServer(
+        "127.0.0.1",
+        0,
+        worker_id="kali-lab",
+        worker_token="rcw1_synthetic-worker-credential",
+        authorized_scopes={bound.intent.engagement_id: bound.authorized_scope},
+        action_executors={
+            "http_headers": lambda scoped: calls.append(scoped),
+            "http_identify": lambda scoped: b"id",
+        },
+    )
+    thread = threading.Thread(target=worker.serve_forever, daemon=True)
+    thread.start()
+    payload = json.loads(encode_worker_action(bound, "kali-lab"))
+    tampered_scope = load_scope(bound.authorized_scope)
+    tampered_scope["http"]["target"] = "10.255.255.99"
+    payload["authorized_scope"] = encode(tampered_scope).decode("ascii")
+    body = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+    connection = HTTPConnection("127.0.0.1", worker.server_port, timeout=2)
+    try:
+        connection.request(
+            "POST",
+            EXECUTE_PATH,
+            body=body,
+            headers={
+                "Authorization": "Bearer rcw1_synthetic-worker-credential",
+                "Content-Type": "application/json",
+            },
+        )
+        response = connection.getresponse()
+        response.read()
+    finally:
+        connection.close()
+        worker.shutdown()
+        worker.server_close()
+        thread.join(timeout=2)
+
+    assert response.status == 422
+    assert calls == []
