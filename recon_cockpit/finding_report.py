@@ -22,6 +22,14 @@ class ReportError(ValueError):
 
 
 @dataclass
+class _ReviewPresentation:
+    kind: str
+    record: dict
+    sources: tuple
+    records: tuple
+
+
+@dataclass
 class _Group:
     report: dict
     canonical: bytes
@@ -31,6 +39,8 @@ class _Group:
     remediation_plans: set = field(default_factory=set)
     severities: set = field(default_factory=set)
     retests: dict = field(default_factory=dict)
+    source_paths: list = field(default_factory=list)
+    review_presentations: list = field(default_factory=list)
 
     @property
     def desktop(self):
@@ -124,17 +134,24 @@ def _collect(assessments, dispositions, remediation_plans, retests, severities, 
             raise ReportError("conflicting_assessment_reports")
         else:
             group.copies += 1
+        group.source_paths.append(path)
         sources[key] = stamp, group
 
     for selected, record_path in inputs(dispositions):
         group, record = _matched_record(sources, selected, record_path, inspect_disposition, "disposition")
         group.decisions.add(record["analyst_disposition"])
+        group.review_presentations.append(_ReviewPresentation(
+            "disposition", record, (Path(selected),), (Path(record_path),)))
     for selected, record_path in inputs(remediation_plans):
         group, record = _matched_record(sources, selected, record_path, inspect_remediation_plan, "remediation_plan")
         group.remediation_plans.add(record["remediation_plan"])
+        group.review_presentations.append(_ReviewPresentation(
+            "remediation_plan", record, (Path(selected),), (Path(record_path),)))
     for selected, record_path in inputs(severities):
         group, record = _matched_record(sources, selected, record_path, inspect_severity, "severity")
         group.severities.add(record["analyst_severity"])
+        group.review_presentations.append(_ReviewPresentation(
+            "severity", record, (Path(selected),), (Path(record_path),)))
     for baseline, follow_up, designation, completion in inputs(retests):
         original = _selected_source(sources, baseline, "retest")
         later = _selected_source(sources, follow_up, "retest")
@@ -144,6 +161,9 @@ def _collect(assessments, dispositions, remediation_plans, retests, severities, 
         links = original[2].retests
         if links.setdefault(record["designation_sha256"], record) != record:
             raise ReportError("conflicting_retest_completions")
+        original[2].review_presentations.append(_ReviewPresentation(
+            "retest", record, (Path(baseline), Path(follow_up)),
+            (Path(designation), Path(completion))))
     return [groups[key] for key in sorted(groups)]
 
 

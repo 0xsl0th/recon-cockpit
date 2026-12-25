@@ -6,6 +6,13 @@ from .models import Asset, Engagement, EvidenceMetadata, Finding, Job, Report, W
 from .store import PortalReadStore
 
 
+REPORT_EXPORT_FORMATS = {
+    "json": ("application/json; charset=utf-8", "json"),
+    "markdown": ("text/markdown; charset=utf-8", "md"),
+    "text": ("text/plain; charset=utf-8", "txt"),
+}
+
+
 class NotFoundError(LookupError):
     """A requested portal read model does not exist."""
 

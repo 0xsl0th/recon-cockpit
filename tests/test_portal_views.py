@@ -25,7 +25,10 @@ def test_pages_link_engagements_findings_and_reports():
     assert 'href="/reports/report-web-demo"' in detail
     assert 'href="/engagements/eng-web-demo"' in finding
     assert 'href="/engagements/eng-web-demo"' in report
-    assert "Evidence content is intentionally not exposed" in finding
+    assert ("Selected saved evidence bytes are available through exact-byte export to authorized local operators "
+            "on loopback and to authenticated operators ONLINE.") in finding
+    assert 'href="/api/v1/evidence/evidence-headers-demo/export"' in finding
+    assert "intentionally not exposed" not in finding
 
 
 def test_engagement_pages_escape_model_text():

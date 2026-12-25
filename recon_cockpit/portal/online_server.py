@@ -42,7 +42,7 @@ from .online_views import (
     render_reports,
     render_worker_health,
 )
-from .service import NotFoundError, PortalService
+from .service import NotFoundError, PortalService, REPORT_EXPORT_FORMATS
 from .store import PortalReadStore
 from .views import (
     asset_json,
@@ -66,11 +66,6 @@ SESSION_COOKIE = "__Host-recon_session"
 COOKIE_NAME = re.compile(r"[A-Za-z0-9!#$%&'*+\-.^_`|~]+\Z")
 PUBLIC_HOST = re.compile(r"[a-z0-9.-]+(?::[0-9]{1,5})?\Z")
 FORM_CONTENT_TYPE = "application/x-www-form-urlencoded"
-REPORT_EXPORT_FORMATS = {
-    "json": ("application/json; charset=utf-8", "json"),
-    "markdown": ("text/markdown; charset=utf-8", "md"),
-    "text": ("text/plain; charset=utf-8", "txt"),
-}
 
 
 @dataclass(frozen=True, slots=True)

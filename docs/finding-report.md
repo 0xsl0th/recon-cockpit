@@ -258,3 +258,37 @@ The default `findings` view lists the complete selected evidence. Each read
 checks the archive against the retained digest and reconstructs all recorded
 views. A request for an unavailable view fails. Earlier version 1 archives
 support the findings view. You can also [open the archive on the desktop](desktop-gui.md).
+
+### Project a verified archive for portal reads
+
+After recipient review, an archive with an engagement export and a bound handoff
+can produce a sanitized portal snapshot and a worker sync envelope. Use the
+original archive or the fresh root produced by `restore`; no original assessment
+or review paths are needed after restoration.
+
+```sh
+mkdir -m 700 "$PROJECTION_PARENT"
+python -m recon_cockpit.saved_case_projection project "$RECOVERED" \
+  --sha256 "$PIN" --output-parent "$PROJECTION_PARENT" \
+  --worker-id saved-case-projection --sequence 7 \
+  --observed-at 2026-12-25T01:02:03Z
+```
+
+Every canonical assessment in the archive must have at least one explicit
+`included` declaration and no `excluded` declaration. Unknown, excluded, or
+disputed membership stops projection before output creation. Conflicting
+analyst dispositions, fixture severities, and remediation plans are retained as
+separate digest-bound records rather than resolved by the importer.
+
+The fresh receipt names a mode-0700 child containing mode-0600
+`portal-snapshot.json` and `online-sync.json` files. The three portal reports
+contain the exact UTF-8 bytes of the `findings`, `engagement`, and `handoff`
+views from the offline report service. Evidence comes only from the verified
+result artifacts, with exact names, byte counts, and SHA-256 digests. Source
+paths, raw engagement exports, archive manifests, authority/credential state,
+and unselected files are not projected. The selected reports and evidence still
+require recipient authorization and content review before synchronization.
+
+See [Private online portal](portal.md#offline-saved-case-projection) for the
+sync workflow, replacement/recovery behavior, exact limits, and unsupported
+migration cases.

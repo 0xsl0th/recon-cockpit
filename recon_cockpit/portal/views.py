@@ -2,21 +2,28 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from html import escape
 from typing import Any
 
 from .models import Asset, Engagement, EvidenceMetadata, Finding, Job, Report, WorkerHealth
 
 
+def _attributed(result: dict[str, Any], item: Any) -> dict[str, Any]:
+    if item.source_attribution is not None:
+        result["source_attribution"] = asdict(item.source_attribution)
+    return result
+
+
 def asset_json(asset: Asset) -> dict[str, Any]:
-    return {
+    return _attributed({
         "id": asset.id,
         "engagement_id": asset.engagement_id,
         "hostname": asset.hostname,
         "address": asset.address,
         "kind": asset.kind,
         "notes": asset.notes,
-    }
+    }, asset)
 
 
 def worker_health_json(worker: WorkerHealth) -> dict[str, Any]:
@@ -42,7 +49,7 @@ def job_json(job: Job) -> dict[str, Any]:
 
 
 def evidence_json(evidence: EvidenceMetadata) -> dict[str, Any]:
-    return {
+    return _attributed({
         "id": evidence.id,
         "name": evidence.name,
         "media_type": evidence.media_type,
@@ -50,7 +57,7 @@ def evidence_json(evidence: EvidenceMetadata) -> dict[str, Any]:
         "sha256": evidence.sha256,
         "captured_at": evidence.captured_at,
         "description": evidence.description,
-    }
+    }, evidence)
 
 
 def finding_json(finding: Finding, *, include_evidence: bool = True) -> dict[str, Any]:
@@ -65,11 +72,11 @@ def finding_json(finding: Finding, *, include_evidence: bool = True) -> dict[str
     }
     if include_evidence:
         result["evidence"] = [evidence_json(item) for item in finding.evidence]
-    return result
+    return _attributed(result, finding)
 
 
 def report_metadata_json(report: Report) -> dict[str, Any]:
-    return {
+    return _attributed({
         "id": report.id,
         "engagement_id": report.engagement_id,
         "title": report.title,
@@ -77,7 +84,7 @@ def report_metadata_json(report: Report) -> dict[str, Any]:
         "summary": report.summary,
         "format": report.format,
         "finding_ids": list(report.finding_ids),
-    }
+    }, report)
 
 
 def report_json(report: Report) -> dict[str, Any]:
@@ -85,7 +92,7 @@ def report_json(report: Report) -> dict[str, Any]:
 
 
 def engagement_summary_json(engagement: Engagement) -> dict[str, Any]:
-    return {
+    return _attributed({
         "id": engagement.id,
         "name": engagement.name,
         "status": engagement.status,
@@ -95,7 +102,7 @@ def engagement_summary_json(engagement: Engagement) -> dict[str, Any]:
         "asset_count": len(engagement.assets),
         "finding_count": len(engagement.findings),
         "report_count": len(engagement.reports),
-    }
+    }, engagement)
 
 
 def engagement_detail_json(engagement: Engagement) -> dict[str, Any]:
@@ -105,6 +112,111 @@ def engagement_detail_json(engagement: Engagement) -> dict[str, Any]:
         "findings": [finding_json(item, include_evidence=False) for item in engagement.findings],
         "reports": [report_metadata_json(item) for item in engagement.reports],
     }
+
+
+def _definitions(rows) -> str:
+    return "<dl>" + "".join(
+        f"<dt>{escape(str(label))}</dt><dd><code>{escape(str(value))}</code></dd>"
+        for label, value in rows
+    ) + "</dl>"
+
+
+def _record_table(records) -> str:
+    rows = "".join(
+        f"<tr><td>{escape(record.value)}</td><td><code>{escape(record.sha256)}</code></td>"
+        f"<td>{escape(', '.join(map(str, record.source_copy_indices)))}</td><td>{record.presentations}</td></tr>"
+        for record in records
+    )
+    return ("<table><thead><tr><th>Value</th><th>Source record SHA-256</th>"
+            "<th>Source copies</th><th>Presentations</th></tr></thead><tbody>"
+            + rows + "</tbody></table>")
+
+
+def engagement_source_html(source) -> str:
+    if source is None:
+        return ""
+    return "<h2>Saved engagement attribution</h2>" + _definitions((
+        ("Source engagement", source.source_engagement_id),
+        ("Schema", source.schema_version),
+        ("Revision", source.revision),
+        ("Generation", source.generation),
+        ("Export SHA-256", source.export_sha256),
+        ("Archive manifest SHA-256", source.archive_manifest_sha256),
+    ))
+
+
+def asset_source_html(source) -> str:
+    if source is None:
+        return ""
+    return "<h2>Saved asset attribution</h2>" + _definitions((
+        ("Assessment", source.assessment_id),
+        ("Canonical report SHA-256", source.canonical_report_sha256),
+    ))
+
+
+def assessment_source_html(source) -> str:
+    if source is None:
+        return ""
+    body = ["<h2>Saved assessment attribution</h2>", _definitions((
+        ("Assessment", source.assessment_id),
+        ("Session", source.session_id),
+        ("Canonical report SHA-256", source.canonical_report_sha256),
+        ("Source copy count", source.source_copy_count),
+        ("Source copy indices", ", ".join(map(str, source.source_copy_indices))),
+        ("Source validation", source.source_validation_status),
+        ("Source review", source.source_review_status),
+        ("Suggested remediation", source.suggested_remediation),
+    ))]
+    for heading, records in (
+        ("Membership declarations", source.membership_declarations),
+        ("Analyst dispositions", source.dispositions),
+        ("Analyst remediation plans", source.remediation_plans),
+        ("Analyst severities", source.severities),
+    ):
+        body.append(f"<h3>{heading}</h3>")
+        body.append(_record_table(records) if records else "<p>None supplied.</p>")
+    for retest in source.retests:
+        body.extend(["<h3>Designated retest</h3>", _definitions((
+            ("Subject", retest.subject_id),
+            ("Baseline assessment", retest.baseline_assessment_id),
+            ("Baseline session", retest.baseline_session_id),
+            ("Follow-up assessment", retest.follow_up_assessment_id),
+            ("Follow-up session", retest.follow_up_session_id),
+            ("Follow-up outcome", retest.follow_up_outcome),
+            ("Follow-up reason", retest.follow_up_reason),
+            ("Designation SHA-256", retest.designation_sha256),
+        )), _record_table(retest.completion_records)])
+    return "".join(body)
+
+
+def evidence_source_html(evidence) -> str:
+    link = (f'<p><a href="/api/v1/evidence/{escape(evidence.id, quote=True)}/export">'
+            'Export exact evidence bytes</a></p>')
+    source = evidence.source_attribution
+    if source is None:
+        return link
+    return (link + "<h3>Evidence source attribution</h3>" + _definitions((
+        ("Assessment", source.assessment_id),
+        ("Session", source.session_id),
+        ("Canonical report SHA-256", source.canonical_report_sha256),
+        ("Execution", source.execution_id),
+        ("Observation", source.observation_id),
+        ("Artifact name", evidence.name),
+        ("Artifact bytes", evidence.size_bytes),
+        ("Artifact SHA-256", evidence.sha256),
+    )))
+
+
+def report_source_html(source) -> str:
+    if source is None:
+        return ""
+    return "<h2>Offline report attribution</h2>" + _definitions((
+        ("Archive view", source.view),
+        ("Archive manifest SHA-256", source.archive_manifest_sha256),
+        ("Engagement export SHA-256", source.engagement_export_sha256),
+        ("Content bytes", source.content_bytes),
+        ("Content SHA-256", source.content_sha256),
+    ))
 
 
 def _page(title: str, body: str) -> str:
@@ -174,7 +286,7 @@ def render_engagement(engagement: Engagement) -> str:
 <tbody>{assets}</tbody></table>
 <h2>Findings</h2><table><thead><tr><th>Title</th><th>Severity</th><th>Status</th><th>Summary</th></tr></thead>
 <tbody>{findings}</tbody></table>
-<h2>Reports</h2><ul>{reports}</ul>"""
+<h2>Reports</h2><ul>{reports}</ul>{engagement_source_html(engagement.source_attribution)}"""
     return _page(engagement.name, body)
 
 
@@ -190,10 +302,11 @@ def render_finding(finding: Finding) -> str:
 <p><strong>Severity:</strong> {escape(finding.severity)} · <strong>Status:</strong> {escape(finding.status)}</p>
 <p>{escape(finding.summary)}</p>
 <p><strong>Assets:</strong> {escape(', '.join(finding.asset_ids))}</p>
+{assessment_source_html(finding.source_attribution)}
 <h2>Evidence metadata</h2>
-<p class="muted">Evidence content is intentionally not exposed by this slice.</p>
+<p class="muted">Selected saved evidence bytes are available through exact-byte export to authorized local operators on loopback and to authenticated operators ONLINE.</p>
 <table><thead><tr><th>Name</th><th>Type</th><th>Bytes</th><th>SHA-256</th><th>Captured</th><th>Description</th></tr></thead>
-<tbody>{evidence}</tbody></table>"""
+<tbody>{evidence}</tbody></table>{''.join(evidence_source_html(item) for item in finding.evidence)}"""
     return _page(finding.title, body)
 
 
@@ -202,7 +315,8 @@ def render_report(report: Report) -> str:
 <h1>{escape(report.title)}</h1>
 <p class="muted">Generated {escape(report.generated_at)} · {escape(report.format)}</p>
 <p>{escape(report.summary)}</p>
-<pre>{escape(report.content)}</pre>"""
+<p><a href="/api/v1/reports/{escape(report.id, quote=True)}/export">Export exact report bytes</a></p>
+<pre>{escape(report.content)}</pre>{report_source_html(report.source_attribution)}"""
     return _page(report.title, body)
 
 

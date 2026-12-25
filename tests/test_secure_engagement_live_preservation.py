@@ -14,6 +14,13 @@ GATES = json.loads((ROOT / 'docs/stage4-engagement-live-gates.json').read_text()
 _ACCEPTED_MANIFEST_SHA256 = '3a2ae8d0150fbf6f44ca2630508fc7f4199844df9805ffba39a39b62df637e54'
 _MAIN_SYNC_PATH = 'docs/stage4-engagement-live-main-sync-20261116.json'
 _MAIN_SYNC_SHA256 = '8ae8deee970684b96b3b2c2d9fa1441487c2da7bfb197726fec15bd14019e9dd'
+_CASE_PROJECTION_GUIDE = (
+    (14389, '0e0882da54ab62c59b65cb708799286d129b0cbcb3dbf9896fd521b008169d77',
+     'b41a98f49afef20879c65b48884675f13ec0c06d'),
+    (15075, '03cac012aa0ba5fc3ad8c5eb5a30f6d18016c1b88c216898d573f63bdec5f743',
+     '2f845bf2353a83adca512534027e41c0865d9081'),
+    ((162, 174, '\n## Browse the tool catalog\n'),),
+)
 _LOCK_PROBE_AMENDMENT = {'path': 'tests/test_secure_engagement_dispatch_store.py',
  'mode': '100644',
  'scope_sha256': 'e32c67303a824c21236145bff3ea8fa0a97509f6328274e602af16198fc525cc',
@@ -689,11 +696,14 @@ def test_exact_accepted_source_and_change_allowlist():
                 raw = _restore_fixture_change(raw, row['mode'], change)
             if row['path'] == _DISPATCH_TIMEOUT_AMENDMENT['path']:
                 raw = _restore_fixture_change(raw, row['mode'], _DISPATCH_TIMEOUT_AMENDMENT)
+            if row["path"] == "docs/desktop-gui.md":
+                raw = restore(raw, _CASE_PROJECTION_GUIDE)
             if row["path"] in desktop_restorations:
                 recipe = desktop_restorations[row["path"]]
                 raw = restore(raw, recipe)
                 staged = subprocess.check_output(["git", "ls-files", "--stage", "-z", "--", row["path"]], cwd=ROOT)
-                staged_blob = (_DISPATCH_TIMEOUT_AMENDMENT['after']['git_blob']
+                staged_blob = (_CASE_PROJECTION_GUIDE[1][2] if row['path'] == "docs/desktop-gui.md"
+                               else _DISPATCH_TIMEOUT_AMENDMENT['after']['git_blob']
                                if row['path'] == dispatch_change['path'] else recipe[1][2])
                 assert staged == f"100644 {staged_blob} 0\t{row['path']}\0".encode()
             if row["path"] in ARCHIVE_GUI_RECIPES:
@@ -2153,22 +2163,22 @@ def test_exact_accepted_source_and_change_allowlist():
         "tests/test_engagement_report.py": "6b81572ceb04008658c14450406da5c3c08799c39397866efd349320f008de73",
         "recon_cockpit/finding_retest.py": "10ace436169d6cb75e9630037f4a5558a2b4fbaff022e96399c5382be20a0992",
         "tests/test_finding_retest.py": "b187ca43117ba7f75e8657d93a0e03f2d990138c8e95eb269a1bf68123ea78f9",
-        "recon_cockpit/finding_report.py": "4eab333d33c68c98a69a475bc72ebb0d56ff075fb2de8d19eb80fe0417fbece2",
+        "recon_cockpit/finding_report.py": "ed8a682857240e01ec9f319c5299664bfe927b2f80e889cc87c3d07d016306e9",
         "tests/test_finding_report.py": "b77a6c622f1f29de02be9958164d4d8c6b36984f7f5b916e29b6d3910db5668d",
-        "recon_cockpit/finding_archive.py": "d0a550734adcad0c2b3714b95fedd19248a75fea4accdb7e5ff6cf07b0425beb",
+        "recon_cockpit/finding_archive.py": "ab9a2557f38a3c0583b1693843bbbaa59b837d37f3a3d50cda290f0206eab1fe",
         "tests/test_finding_archive.py": "eb30077da7e772e617fb4e942a40bfc7dbe278d26bae706c903d40bde1f01f88",
-        "docs/finding-report.md": "49c6f86241456514586020eb1be286207a07da6b6334cdaf11a10c1982860a99",
+        "docs/finding-report.md": "9609e1cc432bd152eab5dd554b49866ab8e27b91b05961c882ab4b1c7a59eff2",
     }
     portal_files = {
         "MANIFEST.in": "16431fb9346f6d71a80408ca3929feb1b91e206c82b550514054596fa0090adc",
         "deploy/online-portal/nginx.conf": "d38b1131f57fce9e84285bdabf4e22912cdf4661a18136d800a7566f4c64c4f9",
         "deploy/online-portal/recon-online-portal.service": "fe45df6b80c6f5e7aa03281107d8dd7c51e239dcf572b2b8da12267df5c874c2",
-        "docs/portal.md": "6e319228639dfddd26c008bc5651f00397154ce3b011d362e1d0082d519a0715",
+        "docs/portal.md": "e2e68b4fffae9255841f47a800b387c3e4f771b198b320e31f80421d1415abda",
         "recon_cockpit/portal/__init__.py": "440e2a19a7eb5532046de63bcce4f4cfb14cd630a0cc751c98fb4dfbac5f1a24",
         "recon_cockpit/portal/__main__.py": "b306847f286a48905fb1a559c5e81b1efe61f23947e2f4c5879a7f09311c436c",
         "recon_cockpit/portal/auth.py": "2e01b6143fd5482cbdd837ca7e0a8e160daa635f4a4eea4f875fe44c01637b16",
         "recon_cockpit/portal/fixtures/demo.json": "e5b026946d596274ef95544d6040c3eb4f808136e173e6973caab2c692cfa881",
-        "recon_cockpit/portal/models.py": "c52725cd58e1b698f5c1b3b38e2c3eeb0607b74e8487eb77c47a0daeb2f80339",
+        "recon_cockpit/portal/models.py": "dcb44174a6c04ae1f35df1151bcf4eb4f3a2c7bd43eadf3e16e5a27b88b14fcc",
         "recon_cockpit/portal/online.py": "8ae9b8169195d85826e94799477adc14734ae1866e0de090374625acbb1277e6",
         "recon_cockpit/portal/online_actions.py": "5e233988531b1527019febb72902cf4bf6bb98f53808d70f9c2e227cf72f7811",
         "recon_cockpit/portal/online_action_audit.py": "7e85e16694def1fd29335045b928694efb4e067a21272cdd5cc581e7633c53ec",
@@ -2177,18 +2187,18 @@ def test_exact_accepted_source_and_change_allowlist():
         "recon_cockpit/portal/online_action_isolation.py": "0685fde15a62e2a294794b20953493c16ccc9c83b5e721bf5c8ac5faaec26858",
         "recon_cockpit/portal/online_action_runtime.py": "15fb98b697f3860bde0c3d3a7e798f37767859614975ea5002fb2a0049bb4ee2",
         "recon_cockpit/portal/online_action_scope.py": "056f28b944467b420dab56b4ecc2b3408110a7e242560ffcf4dcd0d98ddce3c4",
-        "recon_cockpit/portal/online_server.py": "4abb323e2020777c852217cb1d61013a895f437e817c5f8e524dbae69e328f59",
+        "recon_cockpit/portal/online_server.py": "696bd9197db23ee18b64b813f90f45e1a3bdbfffd55d6bf3c642e7d0362965b8",
         "recon_cockpit/portal/online_store.py": "5d54a2071e3682a31a46218aa758ec7b34d5758e87f266f42f48cec7d3b3eef8",
         "recon_cockpit/portal/online_sync.py": "1c8e478b51f70527f04857e668cd524bc7b88247e332fbc1164816914a0ef5c3",
         "recon_cockpit/portal/online_sync_client.py": "dca3f40ca720460b6d6d6cb9d6a050396fe9f2db251d56f84932941c4171b6b6",
-        "recon_cockpit/portal/online_views.py": "543ac42744e62e1c222008764928ebb8421986dea93348f7a926d294185dd49a",
+        "recon_cockpit/portal/online_views.py": "bfd917e082d7e852d292089d2484e839c9f4bd09b3e893d938b37588c20208e2",
         "recon_cockpit/portal/online_worker.py": "df8b5bad7b7805695c7cb30adab346f967c96d138acff06439d8325d8f7eeca2",
         "recon_cockpit/portal/online_worker_channel.py": "cb7b6e978a952ab2132894f29ed8b69f6caf849989fb2403452dcbdb4dec7735",
         "recon_cockpit/portal/portal.css": "edd1873f46084a4dae8fd97c109c4efc735d223228a730bdceed82f233f3ce7e",
-        "recon_cockpit/portal/server.py": "06c692de8a2e4b34649bd9655ceba5e3f391c37d9427967fc5047fffa37c80cc",
-        "recon_cockpit/portal/service.py": "c8fc71060b10f60b4a3b1801c1ac5bdf8a070ae817f00c673bd8fc6d897d06a4",
-        "recon_cockpit/portal/store.py": "21a53f0ec8e3848a6f6f99b19419b1d11c59537eb87007f2ec6b9bb8f37abab0",
-        "recon_cockpit/portal/views.py": "dae776c7f31d1c105ebf81a086ffaa9b37b72c6fe5a338e60ca80337b0dafafb",
+        "recon_cockpit/portal/server.py": "9d5b4811c20d497cac8278259e5481f8eaf397fe171e5f4fe8141a5f388ea8b7",
+        "recon_cockpit/portal/service.py": "f612df2321ca79c8bb334da4ed56d0f6c654c01bd66f508c0470273a3537eea8",
+        "recon_cockpit/portal/store.py": "e02e625799262792ed560f9d7b8665ee76c3ca8a27aabcc4c65ca138e82c6ac1",
+        "recon_cockpit/portal/views.py": "c40a011565d3c27b01de4d5b12ea609abddee1821740b6c6602ac3ed56cd766f",
         "tests/test_online_actions.py": "3e513b9194ef476bcefee8e5d10de70343c3570101ad07fb8dfa4c217aa171f5",
         "tests/test_online_action_audit.py": "239651c6a2b023fedd188566f990937c1f9a205eac86c8b285e2bd0b2bcaf47f",
         "tests/test_online_action_dispatch.py": "ae864ee5df01d5bccd29f793c78caf4ef56ca5ce6623ef0b04203f764c5a83b6",
@@ -2207,9 +2217,15 @@ def test_exact_accepted_source_and_change_allowlist():
         "tests/test_online_sync_client.py": "6361acf9f8a49090f193cc98b5f1ca0ba04277ba4261bf05d47d1710fe58f694",
         "tests/test_portal_api.py": "724ec054bcb720c70d5869f1bfe157ed4ed2be749460a2c09a8189eb333fb043",
         "tests/test_portal_service.py": "f65823d458f2a5d99fe8a89c7b1c603e931e3762c6389c1015bbb219f44cdfaa",
-        "tests/test_portal_views.py": "4aef8604fd2f140481a01d85490cf7a93c3af70061751a26361c5a4b021aafa3",
+        "tests/test_portal_views.py": "1676d40cfe885d0fd415355d60e18eb9ce17549b36c920f17a9d15ea20d928a0",
     }
-    for name, digest in (*desktop_files.items(), *disposition_files.items(), *finding_report_files.items(), *portal_files.items()):
+    case_projection_files = {
+        "docs/desktop-gui.md": "03cac012aa0ba5fc3ad8c5eb5a30f6d18016c1b88c216898d573f63bdec5f743",
+        "recon_cockpit/saved_case_projection.py": "a6883b01509b481b59c1a97cd80af377bff5586b3b431e06a9479267a747e6f9",
+        "tests/test_saved_case_projection.py": "19184227be272ec26455d762399d2b7e98c591c3549b4123cc565d37641bcf52",
+    }
+    for name, digest in (*desktop_files.items(), *disposition_files.items(), *finding_report_files.items(),
+                         *portal_files.items(), *case_projection_files.items()):
         path = ROOT / name
         assert stat.S_ISREG(path.lstat().st_mode) and not path.stat().st_mode & 0o111
         raw = path.read_bytes()
@@ -2217,7 +2233,7 @@ def test_exact_accepted_source_and_change_allowlist():
         blob = hashlib.sha1(b"blob " + str(len(raw)).encode("ascii") + b"\0" + raw).hexdigest()
         assert subprocess.check_output(["git", "ls-files", "--stage", "-z", "--", name], cwd=ROOT) == (
             f"100644 {blob} 0\t{name}\0".encode())
-    assert tracked <= {row['path'] for row in baseline} | _new_paths() | sync_additions | reviewed_documents.keys() | s43_codec_files.keys() | s43_authority_files.keys() | s43_k07_files.keys() | s43_archive_files.keys() | public_copy_files.keys() | integrated_files.keys() | monitor_files.keys() | bootstrap_files.keys() | response_files.keys() | fixture_files.keys() | desktop_files.keys() | disposition_files.keys() | finding_report_files.keys() | portal_files.keys()
+    assert tracked <= {row['path'] for row in baseline} | _new_paths() | sync_additions | reviewed_documents.keys() | s43_codec_files.keys() | s43_authority_files.keys() | s43_k07_files.keys() | s43_archive_files.keys() | public_copy_files.keys() | integrated_files.keys() | monitor_files.keys() | bootstrap_files.keys() | response_files.keys() | fixture_files.keys() | desktop_files.keys() | disposition_files.keys() | finding_report_files.keys() | portal_files.keys() | case_projection_files.keys()
     assert all((ROOT / name).is_file() for name in _new_paths())
 
 

@@ -77,9 +77,10 @@ def _export_limit(version):
     return engagement_report.READERS[version].MAX_EXPORT_BYTES
 
 
-def _replay(snapshot, sources, options, engagement, include_handoff, on_progress=None):
+def _replay(snapshot, sources, options, engagement, include_handoff, on_progress=None, *,
+            include_details=False):
     if engagement is None:
-        if include_handoff or options["membership"]:
+        if include_handoff or options["membership"] or include_details:
             raise ArchiveError("engagement_export_required")
         return {"findings": _render(sources, options, on_progress=on_progress)}
 
@@ -99,6 +100,10 @@ def _replay(snapshot, sources, options, engagement, include_handoff, on_progress
         reports["handoff"] = engagement_report._handoff(
             snapshot, inspected, selected, declarations, reviews, groups=groups
         )
+    if include_details:
+        return reports, {
+            "engagement": inspected, "groups": groups, "declarations": declarations, "options": options,
+        }
     return reports
 
 
@@ -232,7 +237,7 @@ def _layout(root, manifest):
     return sources, options, sidecars
 
 
-def _read_image(snapshot, root, raw, *, sealed, on_progress=None):
+def _read_image(snapshot, root, raw, *, sealed, on_progress=None, include_details=False):
     manifest = _parse_manifest(raw)
     sources, options, sidecars = _layout(root, manifest)
     detail = manifest.get("engagement")
@@ -294,14 +299,21 @@ def _read_image(snapshot, root, raw, *, sealed, on_progress=None):
         version = detail["version"]
         export = read(root / EXPORT, detail["export"])
         engagement = (version, root / EXPORT)
-    reports = _replay(snapshot, sources, options, engagement, "handoff" in expected_digests,
-                      replay_progress if on_progress else None)
+    replayed = _replay(snapshot, sources, options, engagement, "handoff" in expected_digests,
+                       replay_progress if on_progress else None, include_details=include_details)
+    if include_details:
+        reports, details = replayed
+    else:
+        reports = replayed
     if _digests(reports) != expected_digests:
         raise ArchiveError("archive_report_mismatch")
     if on_progress:
         on_progress(total, total)
     snapshot.check()
-    return _Image(data, attachments, expected_digests, version, export), reports
+    image = _Image(data, attachments, expected_digests, version, export)
+    if include_details:
+        return image, reports, details
+    return image, reports
 
 
 def _write(fd, name, raw):
@@ -362,13 +374,14 @@ def _publish(image, parent, excluded, originals):
         return {"directory": name, "manifest_sha256": _digest(manifest)}
 
 
-def _open(snapshot, root, digest, on_progress=None):
+def _open(snapshot, root, digest, on_progress=None, *, include_details=False):
     if type(digest) is not str or not HASH.fullmatch(digest):
         raise ArchiveError("invalid_archive_digest")
     raw = snapshot.read(root / MANIFEST, MANIFEST_LIMIT)
     if _digest(raw) != digest:
         raise ArchiveError("archive_manifest_mismatch")
-    return _read_image(snapshot, root, raw, sealed=True, on_progress=on_progress)
+    return _read_image(snapshot, root, raw, sealed=True, on_progress=on_progress,
+                       include_details=include_details)
 
 
 def archive_report(path, digest, *, view="findings", on_progress=None):

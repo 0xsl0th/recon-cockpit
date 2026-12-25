@@ -6,6 +6,78 @@ from dataclasses import dataclass
 
 
 @dataclass(frozen=True, slots=True)
+class RecordAttribution:
+    value: str
+    sha256: str
+    source_copy_indices: tuple[int, ...]
+    presentations: int
+
+
+@dataclass(frozen=True, slots=True)
+class RetestAttribution:
+    subject_id: str
+    baseline_assessment_id: str
+    baseline_session_id: str
+    follow_up_assessment_id: str
+    follow_up_session_id: str
+    follow_up_outcome: str
+    follow_up_reason: str
+    designation_sha256: str
+    completion_records: tuple[RecordAttribution, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class AssessmentAttribution:
+    assessment_id: str
+    session_id: str
+    canonical_report_sha256: str
+    source_copy_count: int
+    source_copy_indices: tuple[int, ...]
+    source_validation_status: str | None
+    source_review_status: str | None
+    suggested_remediation: str | None
+    membership_declarations: tuple[RecordAttribution, ...]
+    dispositions: tuple[RecordAttribution, ...]
+    remediation_plans: tuple[RecordAttribution, ...]
+    severities: tuple[RecordAttribution, ...]
+    retests: tuple[RetestAttribution, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class AssetAttribution:
+    assessment_id: str
+    canonical_report_sha256: str
+
+
+@dataclass(frozen=True, slots=True)
+class EvidenceAttribution:
+    assessment_id: str
+    session_id: str
+    canonical_report_sha256: str
+    execution_id: str
+    observation_id: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class ReportAttribution:
+    view: str
+    archive_manifest_sha256: str
+    engagement_export_sha256: str
+    content_bytes: int
+    content_sha256: str
+
+
+@dataclass(frozen=True, slots=True)
+class EngagementAttribution:
+    source_engagement_id: str
+    schema_version: str
+    revision: int
+    generation: int
+    export_sha256: str
+    archive_manifest_sha256: str
+
+
+@dataclass(frozen=True, slots=True)
 class Asset:
     id: str
     engagement_id: str
@@ -13,6 +85,7 @@ class Asset:
     address: str
     kind: str
     notes: str
+    source_attribution: AssetAttribution | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,6 +98,7 @@ class EvidenceMetadata:
     captured_at: str
     description: str
     content: bytes
+    source_attribution: EvidenceAttribution | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,6 +111,7 @@ class Finding:
     summary: str
     asset_ids: tuple[str, ...]
     evidence: tuple[EvidenceMetadata, ...]
+    source_attribution: AssessmentAttribution | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,6 +124,7 @@ class Report:
     format: str
     finding_ids: tuple[str, ...]
     content: str
+    source_attribution: ReportAttribution | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,6 +150,7 @@ class Engagement:
     findings: tuple[Finding, ...]
     reports: tuple[Report, ...]
     jobs: tuple[Job, ...] = ()
+    source_attribution: EngagementAttribution | None = None
 
 
 @dataclass(frozen=True, slots=True)

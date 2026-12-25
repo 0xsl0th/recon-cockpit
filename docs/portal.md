@@ -88,6 +88,105 @@ No background scheduler is installed, so the worker supervisor must invoke
 `push()` whenever a fresh snapshot is ready. Worker health is synchronized
 status data, not a worker control channel.
 
+## Offline saved-case projection
+
+A verified private finding archive can be projected offline into the existing
+portal fixture schema and sync protocol. Create the archive with an engagement
+export, membership declarations, and `--include-handoff` as described in
+[Recover an engagement and its reports](finding-report.md#recover-an-engagement-and-its-reports).
+Then run, using either that archive or a restored archive root:
+
+```bash
+umask 077
+mkdir -m 700 "$PROJECTION_PARENT"
+python -m recon_cockpit.saved_case_projection project "$ARCHIVE_OR_RESTORED_ROOT" \
+  --sha256 "$ARCHIVE_MANIFEST_SHA256" --output-parent "$PROJECTION_PARENT" \
+  --worker-id saved-case-projection --sequence 7 \
+  --observed-at 2026-12-25T01:02:03Z
+```
+
+Projection replays every archived source and review through the existing full
+inspectors, validates the complete archive and all three report digests, and
+requires every canonical assessment to have explicit, undisputed `included`
+membership. An unknown, excluded, or included-plus-excluded assessment refuses
+the entire projection. Conflicting analyst review choices remain separate
+records with their source SHA-256 values.
+
+The receipt identifies a fresh mode-0700 child. It contains only these two
+mode-0600 files:
+
+- `portal-snapshot.json`: canonical JSON accepted by `PortalReadStore`.
+- `online-sync.json`: the digest-checked `recon-cockpit.read-snapshot.v1`
+  envelope accepted by `decode_sync_envelope` and `OnlineStore.apply_sync_envelope`.
+
+Review the recipient-facing content before release. The snapshot includes the
+selected assessment/session identifiers, configured fixture endpoints, exact
+Markdown reports, verified result-artifact bytes, membership declarations,
+analyst choices, and retest links. Private paths, raw archive/source files,
+legacy case stores, credentials, authority/grant state, and unselected records
+are excluded. Evidence exports contain the selected saved artifact bytes, so
+archive inclusion is also a decision to release those bytes to the authenticated
+portal operator.
+
+The three reports are the exact UTF-8 bytes produced by the existing offline
+`findings`, `engagement`, and `handoff` report service. Report attribution binds
+each view to its byte count, SHA-256, archive manifest, and engagement export.
+Each evidence attribution binds its assessment/session, canonical report,
+execution and observation identifier when the source format records one, and
+artifact name/size/SHA-256. A configurable desktop artifact has no observation
+ID in the source format, so its attribution uses JSON `null`.
+
+To synchronize, submit `online-sync.json` as the body of the existing
+authenticated `POST /api/v1/sync` route. Its worker ID must match the enrolled
+worker credential, or use the existing operator session and CSRF flow. An
+operator-supervised `OnlineSyncClient` can instead load the snapshot JSON and
+call `push()` with the same worker ID, sequence, and observation time. The
+sequence must be newer than the sequence already bound to that worker. Sync
+replaces the whole online read snapshot atomically after real fixture-schema
+validation; retain a backup if the previous snapshot is still needed. There is
+no background import or bidirectional synchronization.
+
+For a loopback development read, load `portal-snapshot.json` with
+`PortalReadStore` and pass it to `PortalService`. The loopback and authenticated
+online report/evidence export routes return the same bound bytes. The loopback
+server remains unauthenticated and is limited to `127.0.0.1`; use the ONLINE
+route for authenticated access.
+
+### Projection identity and limits
+
+Portal IDs are deterministic SHA-256-derived identifiers over canonical source
+bindings. Exact source copies use the existing canonical-assessment grouping
+and retain all archive source indices and the copy count. Assessments with the
+same title or endpoint remain separate unless their canonical assessment
+identity is the same. A valid designation SHA-256 groups repeated presentations
+of the same baseline/follow-up retest history; every completion-record digest
+and source association remains present. Evidence keeps its contributing
+assessment link. There is no title, endpoint, text-similarity, or other semantic
+merge.
+
+The exact limits are:
+
+- Existing archive bounds: 32 selected source directories and 32 combined
+  membership/review files, with two files per retest.
+- At most 128 evidence artifacts and 32,768 bytes per artifact.
+- At most 393,216 decoded evidence bytes across all projected assessments.
+- At most 131,072 UTF-8 bytes per report and 393,216 bytes across all three
+  reports.
+- At most 786,432 bytes of canonical snapshot JSON; the existing sync decoder
+  additionally limits the complete envelope to 1,048,576 bytes.
+
+A limit or validation failure before publication creates no output child. The
+programming API accepts the archive reader's progress callback; cancellation
+before publication likewise leaves no output. A filesystem interruption during
+the short final write can leave a partial fresh child without a success
+receipt. Preserve it for diagnosis and retry into a different fresh child;
+projection never overwrites the archive, sources, or an earlier output.
+
+General legacy-case migration, semantic deduplication, live case unification,
+grant restoration, execution resume, and ONLINE-to-desktop write-back remain
+unsupported. This is a one-way, saved, read-only projection increment and does
+not establish full desktop/ONLINE parity.
+
 ## Read surface
 
 Authenticated HTML collections and detail pages are available at
@@ -137,10 +236,13 @@ tool arguments.
 
 Native-enabled serving requires the stored native HTTP scope to declare `/`.
 Its binder uses the accepted `engagement-http-prefix-v1` policy, limited to the
-HTTP target/port and the identify/headers tools. It does not rewrite a synthetic
-`/health` path or substitute the broader `configurable-owned-v1` policy. The
-default binder used by synthetic executor and enrolled-worker fixtures remains
-unchanged and continues to accept their validated `/health` scope.
+HTTP target/port and the identify/headers tools. It permits one target and GET
+requests, with a 5-second timeout, 8,192 output bytes, and a 60-second approval
+TTL. It does not rewrite a synthetic `/health` path or substitute the broader
+`configurable-owned-v1` policy. The default binder used by synthetic executor
+and enrolled-worker fixtures remains unchanged and continues to accept their
+validated `/health` scope. These native policy limits are separate from the
+saved-projection artifact, report, and snapshot limits above.
 
 Synthetic HTTPS staging tests prove the approval, dispatch, cancellation,
 replay, and durable-job controls with synthetic executors; they are not native
@@ -217,7 +319,7 @@ interrupted job and repeat validation and fresh approval before retrying it.
 
 ## Limits and checks
 
-This release has no private-case importer, multi-user accounts, password reset
+This release has no general private-case importer, multi-user accounts, password reset
 or recovery flow, autonomous target contact, live-model integration,
 legacy credential synchronization, or general
 post-access workflow. The online read store remains separate from legacy case
