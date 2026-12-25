@@ -71,7 +71,8 @@ def _serve(args: argparse.Namespace) -> int:
             session_factory, timeout_seconds=timeout
         )
     server = create_online_server(
-        args.port, store, public_host, action_executors=action_executors
+        args.port, store, public_host, action_executors=action_executors,
+        native_actions=args.enable_native_actions,
     )
     host, port = server.server_address
     print(f"Authenticated loopback backend: http://{host}:{port} (not directly accessible)")

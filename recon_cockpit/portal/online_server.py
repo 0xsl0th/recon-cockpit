@@ -22,7 +22,7 @@ from .auth import Authenticator, AuthenticationError, LoginThrottledError, Sessi
 from .online_action_approval import OnlineActionApprovalStore
 from .online_action_audit import OnlineActionAuditSink
 from .online_action_dispatch import ActionExecutor, OnlineActionDispatcher
-from .online_action_scope import bind_action_scope
+from .online_action_scope import bind_action_scope, bind_native_action_scope
 from .online_actions import MAX_ACTION_BODY_BYTES, OnlineActionError, decode_action_intent
 from .online_store import OnlineStore, OnlineStoreError
 from .online_sync import MAX_SYNC_BODY_BYTES, OnlineSyncError, decode_sync_envelope
@@ -131,7 +131,11 @@ class OnlinePortalHTTPServer(ThreadingHTTPServer):
         *,
         clock: Callable[[], float] = time.time,
         action_executors: Mapping[str, ActionExecutor] | None = None,
+        native_actions: bool = False,
     ) -> None:
+        if type(native_actions) is not bool or (native_actions and action_executors is None):
+            raise ValueError("native actions require typed executors")
+        self.bind_action_scope = bind_native_action_scope if native_actions else bind_action_scope
         if not store.operator_exists():
             raise OnlineStoreError("bootstrap the single operator before starting the portal")
         self.store = store
@@ -612,7 +616,7 @@ class OnlinePortalRequestHandler(BaseHTTPRequestHandler):
             intent = decode_action_intent(self._action_body())
             try:
                 engagement = self.server.service.get_engagement(intent.engagement_id)
-                bind_action_scope(intent=intent, engagement=engagement)
+                self.server.bind_action_scope(intent=intent, engagement=engagement)
             except NotFoundError as error:
                 raise OnlineActionError("action engagement is unavailable") from error
         except OnlineActionError as error:
@@ -646,7 +650,7 @@ class OnlinePortalRequestHandler(BaseHTTPRequestHandler):
             intent = decode_action_intent(self._action_body())
             try:
                 engagement = self.server.service.get_engagement(intent.engagement_id)
-                bound = bind_action_scope(intent=intent, engagement=engagement)
+                bound = self.server.bind_action_scope(intent=intent, engagement=engagement)
             except NotFoundError as error:
                 raise OnlineActionError("action engagement is unavailable") from error
         except OnlineActionError as error:
@@ -704,7 +708,7 @@ class OnlinePortalRequestHandler(BaseHTTPRequestHandler):
             intent = decode_action_intent(self._action_body())
             try:
                 engagement = self.server.service.get_engagement(intent.engagement_id)
-                bound = bind_action_scope(intent=intent, engagement=engagement)
+                bound = self.server.bind_action_scope(intent=intent, engagement=engagement)
             except NotFoundError as error:
                 raise OnlineActionError("action engagement is unavailable") from error
         except OnlineActionError as error:
@@ -820,7 +824,7 @@ class OnlinePortalRequestHandler(BaseHTTPRequestHandler):
             intent = decode_action_intent(self._action_body())
             try:
                 engagement = self.server.service.get_engagement(intent.engagement_id)
-                bind_action_scope(intent=intent, engagement=engagement)
+                self.server.bind_action_scope(intent=intent, engagement=engagement)
             except NotFoundError as error:
                 raise OnlineActionError("action engagement is unavailable") from error
         except OnlineActionError as error:
@@ -1072,11 +1076,13 @@ def create_online_server(
     *,
     clock: Callable[[], float] = time.time,
     action_executors: Mapping[str, ActionExecutor] | None = None,
+    native_actions: bool = False,
 ) -> OnlinePortalHTTPServer:
     if not 0 <= port <= 65535:
         raise ValueError("port must be between 0 and 65535")
     return OnlinePortalHTTPServer(
-        port, store, public_host, clock=clock, action_executors=action_executors
+        port, store, public_host, clock=clock, action_executors=action_executors,
+        native_actions=native_actions,
     )
 
 

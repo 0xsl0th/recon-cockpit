@@ -56,9 +56,10 @@ def make_store(tmp_path):
 
 
 @contextmanager
-def running_server(store, clock=lambda: 1_000, action_executors=None):
+def running_server(store, clock=lambda: 1_000, action_executors=None, native_actions=False):
     server = create_online_server(
-        0, store, PUBLIC_HOST, clock=clock, action_executors=action_executors
+        0, store, PUBLIC_HOST, clock=clock, action_executors=action_executors,
+        native_actions=native_actions,
     )
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -101,8 +102,8 @@ def running_worker(authorized_scope, action_executors):
         worker.server_close()
 
 
-def request(server, method, path, *, headers=None, body=None):
-    connection = HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+def request(server, method, path, *, headers=None, body=None, timeout=5):
+    connection = HTTPConnection("127.0.0.1", server.server_port, timeout=timeout)
     merged_headers = dict(BASE_HEADERS)
     if headers:
         merged_headers.update(headers)
