@@ -14,12 +14,14 @@ GATES = json.loads((ROOT / 'docs/stage4-engagement-live-gates.json').read_text()
 _ACCEPTED_MANIFEST_SHA256 = '3a2ae8d0150fbf6f44ca2630508fc7f4199844df9805ffba39a39b62df637e54'
 _MAIN_SYNC_PATH = 'docs/stage4-engagement-live-main-sync-20261116.json'
 _MAIN_SYNC_SHA256 = '8ae8deee970684b96b3b2c2d9fa1441487c2da7bfb197726fec15bd14019e9dd'
-_CASE_PROJECTION_GUIDE = (
-    (14389, '0e0882da54ab62c59b65cb708799286d129b0cbcb3dbf9896fd521b008169d77',
-     'b41a98f49afef20879c65b48884675f13ec0c06d'),
-    (15075, '03cac012aa0ba5fc3ad8c5eb5a30f6d18016c1b88c216898d573f63bdec5f743',
-     '2f845bf2353a83adca512534027e41c0865d9081'),
-    ((162, 174, '\n## Browse the tool catalog\n'),),
+_PROJECTION_DISPATCH_GUARD_AMENDMENT = (
+    (16673, '265e8c185b11acfb2f6c75290701401c06b20c39282a02680ca73a8b15bbf095',
+     '81612e9c52237f502febbebb8fcc3cafbac4707d'),
+    (16673, 'ad5b06a62af8bbf66b2fc2504c557ba6c7e9222669dd1eb08466fc2125331aaf',
+     '46f2e2b2acf41d915484463669a6ce838baec323'),
+    ((32, 33,
+      '    assert hashlib.sha256(fixture.read_bytes()).hexdigest() == '
+      '"a67f03f78bca6932bd8474f105c9e0075bcf20547cfcdb011e2d67e7c8ea78f7"\n'),),
 )
 _LOCK_PROBE_AMENDMENT = {'path': 'tests/test_secure_engagement_dispatch_store.py',
  'mode': '100644',
@@ -491,7 +493,7 @@ def test_exact_accepted_source_and_change_allowlist():
     lock_fixture_checked = set()
     fixture = ROOT / "tests/desktop_engagement_preservation.py"
     assert fixture.is_file() and not fixture.is_symlink() and not fixture.stat().st_mode & 0o111
-    assert hashlib.sha256(fixture.read_bytes()).hexdigest() == "a67f03f78bca6932bd8474f105c9e0075bcf20547cfcdb011e2d67e7c8ea78f7"
+    assert hashlib.sha256(fixture.read_bytes()).hexdigest() == "188e99eb9e60ef4ba8412ea7429156ff32a2dadf857e4fbf142073d66e845cea"
     from importlib.util import find_spec
     assert Path(find_spec("desktop_engagement_preservation").origin).resolve() == fixture
     from desktop_engagement_preservation import (
@@ -694,16 +696,15 @@ def test_exact_accepted_source_and_change_allowlist():
                 assert change['before']['sha256'] == row['sha256']
                 assert change['before']['git_blob'] == row['git_blob']
                 raw = _restore_fixture_change(raw, row['mode'], change)
+            if row['path'] == dispatch_change['path']:
+                raw = restore(raw, _PROJECTION_DISPATCH_GUARD_AMENDMENT)
             if row['path'] == _DISPATCH_TIMEOUT_AMENDMENT['path']:
                 raw = _restore_fixture_change(raw, row['mode'], _DISPATCH_TIMEOUT_AMENDMENT)
-            if row["path"] == "docs/desktop-gui.md":
-                raw = restore(raw, _CASE_PROJECTION_GUIDE)
             if row["path"] in desktop_restorations:
                 recipe = desktop_restorations[row["path"]]
                 raw = restore(raw, recipe)
                 staged = subprocess.check_output(["git", "ls-files", "--stage", "-z", "--", row["path"]], cwd=ROOT)
-                staged_blob = (_CASE_PROJECTION_GUIDE[1][2] if row['path'] == "docs/desktop-gui.md"
-                               else _DISPATCH_TIMEOUT_AMENDMENT['after']['git_blob']
+                staged_blob = (_PROJECTION_DISPATCH_GUARD_AMENDMENT[1][2]
                                if row['path'] == dispatch_change['path'] else recipe[1][2])
                 assert staged == f"100644 {staged_blob} 0\t{row['path']}\0".encode()
             if row["path"] in ARCHIVE_GUI_RECIPES:
@@ -2147,7 +2148,7 @@ def test_exact_accepted_source_and_change_allowlist():
         assert imports == fixture_imports[name], name
     tracked = set(subprocess.check_output(['git', 'ls-files', '-z'], cwd=ROOT).decode().rstrip('\0').split('\0'))
     desktop_files = {
-        "tests/desktop_engagement_preservation.py": "a67f03f78bca6932bd8474f105c9e0075bcf20547cfcdb011e2d67e7c8ea78f7",
+        "tests/desktop_engagement_preservation.py": "188e99eb9e60ef4ba8412ea7429156ff32a2dadf857e4fbf142073d66e845cea",
         "tests/test_gui_saved_engagement.py": "2ff9526ecbc9190f98ad69beffab5343f4db7cdc172ff8847caf003124cd8006",
     }
     disposition_files = {
