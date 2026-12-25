@@ -135,6 +135,37 @@ audit records contain sanitized metadata rather than credentials or arbitrary
 evidence content. These endpoints do not accept shell commands or arbitrary
 tool arguments.
 
+Native-enabled serving requires the stored native HTTP scope to declare `/`.
+Its binder uses the accepted `engagement-http-prefix-v1` policy, limited to the
+HTTP target/port and the identify/headers tools. It does not rewrite a synthetic
+`/health` path or substitute the broader `configurable-owned-v1` policy. The
+default binder used by synthetic executor and enrolled-worker fixtures remains
+unchanged and continues to accept their validated `/health` scope.
+
+Synthetic HTTPS staging tests prove the approval, dispatch, cancellation,
+replay, and durable-job controls with synthetic executors; they are not native
+session evidence. The separate owned native integration check starts a real
+`EngagementSession` on the fixed disconnected fixture and drives terminal
+exact-action review through the ONLINE HTTP adapter:
+
+```bash
+RECON_LINUX_INTEGRATION=1 python -m pytest \
+  tests/test_online_native_actions.py -q
+```
+
+That check requires the accepted unprivileged Linux x86-64/Python 3.14 native
+runtime and its fixed local tools. It proves native identify session opening,
+preparation, review, execution, result/cleanup attribution, process cleanup,
+durable-job completion, and replay refusal. Its cancellation case is review-time
+cancellation at the terminal prompt with blank review denial; native tool
+execution never begins in that case, and cancellation after native tool
+execution starts is not covered. Native execution coverage currently covers
+`http_identify`; `http_headers` has real-contract binding coverage and retains
+its accepted useful-identify prerequisite, but is not covered by a native ONLINE
+execution claim. No end-to-end claim is made for the CLI-configured,
+spawn-isolated `NativeActionSessionFactory` path. These checks do not launch or
+claim S4.3, S4.4, or full v1 acceptance.
+
 ## Backup and restore
 
 Back up the stopped service so the SQLite file and any WAL cannot diverge.

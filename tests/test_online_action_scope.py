@@ -6,13 +6,20 @@ import pytest
 
 from recon_cockpit.portal.models import Engagement
 from recon_cockpit.portal.online_action_approval import OnlineActionApprovalStore
-from recon_cockpit.portal.online_action_scope import bind_action_scope
+from recon_cockpit.portal.online_action_scope import bind_action_scope, bind_native_action_scope
 from recon_cockpit.portal.online_actions import (
     OnlineActionError,
     decode_action_intent,
     encode_action_intent,
 )
 from recon_cockpit.secure_agent.configurable_scope import encode, scope_digest
+from recon_cockpit.secure_agent.engagement_dispatch_contract import policy_for_roe
+
+from test_secure_engagement_live_contract import (
+    opened as native_opened,
+    prepared as native_prepared,
+    roe as native_roe,
+)
 
 
 REQUEST_ID = "5b0c206d-45a4-4f62-9db3-98c97f1a42eb"
@@ -114,6 +121,46 @@ def test_scope_digest_changes_with_the_stored_endpoint():
     changed_binding = bind_action_scope(intent=intent(), engagement=engagement(scope=changed))
 
     assert original_binding.scope_sha256 != changed_binding.scope_sha256
+
+
+@pytest.mark.parametrize("action", ["http_identify", "http_headers"])
+def test_native_binding_uses_the_accepted_root_policy_and_action(action):
+    scope = synthetic_scope(
+        scope_id="owned-example",
+        http={"target": "10.77.0.10", "port": 8080, "path": "/"},
+        ssh={"target": "10.77.0.20", "port": 2222},
+    )
+    roe = native_roe()
+    roe["scope"] = scope
+
+    bound = bind_native_action_scope(
+        intent=intent(action=action), engagement=engagement(scope=scope)
+    )
+    accepted_opened = native_opened(roe_value=roe)
+    accepted_prepared = native_prepared(action, opened_value=accepted_opened)
+
+    assert bound.path == "/"
+    assert bound.policy.to_dict() == policy_for_roe(roe) == accepted_opened["policy"]
+    assert bound.runtime_action.to_dict() == accepted_prepared["action"]
+    assert bound.policy.policy_version == "engagement-http-prefix-v1"
+    assert bound.policy.allowed_targets == (scope["http"]["target"],)
+    assert bound.policy.allowed_ports == (scope["http"]["port"],)
+    assert set(bound.policy.allowed_tools) == {
+        "configurable_nmap_service_v1", "configurable_http_headers_v1"
+    }
+    if action == "http_headers":
+        assert bound.runtime_action.parameters.path == "/"
+        assert bound.runtime_action.parameters.method == "GET"
+
+
+def test_native_binding_rejects_health_without_changing_synthetic_binding():
+    with pytest.raises(OnlineActionError, match="HTTP root path"):
+        bind_native_action_scope(intent=intent(), engagement=engagement())
+
+    synthetic = bind_action_scope(intent=intent(), engagement=engagement())
+    assert synthetic.path == "/health"
+    assert synthetic.runtime_action.parameters.path == "/health"
+    assert synthetic.policy.policy_version == "configurable-owned-v1"
 
 
 def scoped_action(*, scope=None, request_id=REQUEST_ID, action="http_headers"):

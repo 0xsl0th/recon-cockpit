@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from ..secure_agent import configurable_contract
 from ..secure_agent.configurable_scope import encode, load_scope, scope_digest
 from ..secure_agent.engagement_live_contract import SLOTS
-from ..secure_agent.models import Action, Policy, parse_action
+from ..secure_agent.models import Action, Policy, parse_action, parse_policy
 from .models import Engagement
 from .online_actions import OnlineActionError, ReconActionIntent
 
@@ -56,3 +56,26 @@ def bind_action_scope(
         runtime_action=runtime_action,
         policy=policy,
     )
+
+
+def bind_native_action_scope(
+    *, intent: ReconActionIntent, engagement: Engagement | None
+) -> ScopedReconAction:
+    bound = bind_action_scope(intent=intent, engagement=engagement)
+    if bound.path != "/":
+        raise OnlineActionError("native action scope requires the HTTP root path")
+    endpoint = load_scope(bound.authorized_scope)["http"]
+    policy = parse_policy({
+        "schema_version": "1",
+        "policy_version": "engagement-http-prefix-v1",
+        "allowed_targets": [endpoint["target"]],
+        "allowed_tools": list(configurable_contract.TOOL_IDS[:2]),
+        "allowed_ports": [endpoint["port"]],
+        "allowed_methods": ["GET"],
+        "max_timeout_seconds": 5,
+        "max_output_bytes": 8192,
+        "max_targets": 1,
+        "require_approval": True,
+        "approval_ttl_seconds": 60,
+    })
+    return replace(bound, policy=policy)

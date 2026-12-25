@@ -99,9 +99,10 @@ def test_serve_uses_loopback_and_closes_cleanly(tmp_path, monkeypatch, capsys):
     fake = FakeServer()
     arguments = {}
 
-    def create(port, store, public_host, *, action_executors=None):
+    def create(port, store, public_host, *, action_executors=None, native_actions=False):
         arguments.update(
-            port=port, store=store, public_host=public_host, action_executors=action_executors
+            port=port, store=store, public_host=public_host, action_executors=action_executors,
+            native_actions=native_actions,
         )
         return fake
 
@@ -112,6 +113,7 @@ def test_serve_uses_loopback_and_closes_cleanly(tmp_path, monkeypatch, capsys):
     assert arguments["port"] == 8443
     assert arguments["public_host"] == "portal.example.test"
     assert arguments["action_executors"] is None
+    assert arguments["native_actions"] is False
     assert fake.closed
     output = capsys.readouterr().out
     assert "http://127.0.0.1:8443" in output
@@ -147,8 +149,10 @@ def test_serve_native_actions_require_explicit_opt_in_and_configuration(tmp_path
         registry_arguments.update(factory=factory, timeout_seconds=timeout_seconds)
         return registry
 
-    def create_server(port, store, public_host, *, action_executors=None):
-        server_arguments.update(action_executors=action_executors)
+    def create_server(port, store, public_host, *, action_executors=None, native_actions=False):
+        server_arguments.update(
+            action_executors=action_executors, native_actions=native_actions
+        )
         return FakeServer()
 
     monkeypatch.setattr(online, "NativeActionSessionFactory", session_factory)
@@ -166,10 +170,12 @@ def test_serve_native_actions_require_explicit_opt_in_and_configuration(tmp_path
     ]
     assert online.main([*base, *native]) == 0
     assert server_arguments["action_executors"] is None
+    assert server_arguments["native_actions"] is False
     assert not factory_arguments
 
     assert online.main([*base, *native, "--enable-native-actions"]) == 0
     assert server_arguments["action_executors"] is registry
+    assert server_arguments["native_actions"] is True
     assert registry_arguments == {
         "factory": "synthetic-session-factory", "timeout_seconds": 10.0
     }
