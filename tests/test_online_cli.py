@@ -1,6 +1,7 @@
 """Focused CLI tests for online portal bootstrap and serving."""
 
 import os
+import pickle
 import time
 
 import pytest
@@ -180,6 +181,7 @@ def test_serve_native_actions_require_explicit_opt_in_and_configuration(tmp_path
         "factory": "synthetic-session-factory", "timeout_seconds": 10.0
     }
     assert factory_arguments["review_mode"] == "terminal"
+    pickle.dumps(factory_arguments["control_factory"])
     before = time.monotonic()
     control = factory_arguments["control_factory"](object())
     after = time.monotonic()

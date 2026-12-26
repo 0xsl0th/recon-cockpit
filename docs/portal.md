@@ -252,21 +252,26 @@ exact-action review through the ONLINE HTTP adapter:
 
 ```bash
 RECON_LINUX_INTEGRATION=1 python -m pytest \
-  tests/test_online_native_actions.py -q
+  tests/test_online_native_actions.py \
+  tests/test_online_native_completion.py -q
 ```
 
-That check requires the accepted unprivileged Linux x86-64/Python 3.14 native
-runtime and its fixed local tools. It proves native identify session opening,
-preparation, review, execution, result/cleanup attribution, process cleanup,
-durable-job completion, and replay refusal. Its cancellation case is review-time
-cancellation at the terminal prompt with blank review denial; native tool
-execution never begins in that case, and cancellation after native tool
-execution starts is not covered. Native execution coverage currently covers
-`http_identify`; `http_headers` has real-contract binding coverage and retains
-its accepted useful-identify prerequisite, but is not covered by a native ONLINE
-execution claim. No end-to-end claim is made for the CLI-configured,
-spawn-isolated `NativeActionSessionFactory` path. These checks do not launch or
-claim S4.3, S4.4, or full v1 acceptance.
+These checks require the accepted unprivileged Linux x86-64/Python 3.14 native
+runtime and its fixed local tools. They prove native identify and headers session
+opening, preparation, review, execution, result/cleanup attribution, process
+cleanup, durable-job completion, and replay refusal. Native headers perform a
+fresh useful identify followed by headers in the same native session, with a
+separate exact-action review and one-use approval for each. A completed identify
+from a different native session is not reused as that prerequisite.
+
+The completion checks also exercise the CLI-configured, spawn-isolated
+`NativeActionSessionFactory` path with fresh controls and terminal review.
+Post-start cancellation is requested only after the hash-pinned Nmap executable
+is observed; the checks prove adapter/native descendant reaping, session cleanup,
+late-output suppression, a terminal cancelled durable job/events, and replay
+refusal. Review-time cancellation at the terminal prompt with blank review
+denial remains separate coverage. These checks do not launch or claim S4.3,
+S4.4, or full v1 acceptance.
 
 ## Backup and restore
 

@@ -120,7 +120,7 @@ class IsolatedActionExecutor:
         finally:
             if process.is_alive():
                 process.terminate()
-            process.join(1)
+            process.join(2)
             if process.is_alive():
                 process.kill()
                 process.join(1)
