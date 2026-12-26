@@ -762,7 +762,7 @@ CATALOG_RECIPES = {
 ARCHIVE_GUI_RECIPES = {
     'docs/desktop-gui.md': (
         (13235, '9dcb269587af2d5252f61d890c477f3b4e69b3f269bda3517e56700d98aa4d1c', '4deca3bf502003f94f072b0dd9fbb9596aa96cac'),
-        (14389, '0e0882da54ab62c59b65cb708799286d129b0cbcb3dbf9896fd521b008169d77', 'b41a98f49afef20879c65b48884675f13ec0c06d'),
+        (15075, '03cac012aa0ba5fc3ad8c5eb5a30f6d18016c1b88c216898d573f63bdec5f743', '2f845bf2353a83adca512534027e41c0865d9081'),
         (
             (110, 116,
              '\n'
@@ -770,6 +770,8 @@ ARCHIVE_GUI_RECIPES = {
             (146, 163,
              'accepts these files.\n'
              '\n'),
+            (162, 174,
+             '\n## Browse the tool catalog\n'),
         ),
     ),
     'recon_cockpit/gui/controller.py': (

@@ -5,6 +5,13 @@ from __future__ import annotations
 from html import escape
 
 from .models import Asset, Engagement, Finding, Job, Report, WorkerHealth
+from .views import (
+    assessment_source_html,
+    asset_source_html,
+    engagement_source_html,
+    evidence_source_html,
+    report_source_html,
+)
 
 
 def _url(kind: str, identifier: str) -> str:
@@ -82,7 +89,7 @@ def render_engagement(engagement: Engagement, username: str, csrf_token: str) ->
 <dt>Started</dt><dd>{escape(engagement.started_at)}</dd><dt>Updated</dt><dd>{escape(engagement.updated_at)}</dd></dl>
 <h2>Assets</h2><table><thead><tr><th>Host</th><th>Address</th><th>Kind</th></tr></thead><tbody>{assets}</tbody></table>
 <h2>Findings</h2><table><thead><tr><th>Title</th><th>Severity</th><th>Status</th></tr></thead><tbody>{findings}</tbody></table>
-<h2>Reports</h2><ul>{reports}</ul>"""
+<h2>Reports</h2><ul>{reports}</ul>{engagement_source_html(engagement.source_attribution)}"""
     return _page(engagement.name, body, username=username, csrf_token=csrf_token)
 
 
@@ -102,7 +109,7 @@ def render_assets(assets: tuple[Asset, ...], username: str, csrf_token: str) -> 
 def render_asset(asset: Asset, username: str, csrf_token: str) -> str:
     body = f"""<p><a href="{_url("engagements", asset.engagement_id)}">← Engagement</a></p><h1>{escape(asset.hostname)}</h1>
 <dl><dt>ID</dt><dd><code>{escape(asset.id)}</code></dd><dt>Address</dt><dd><code>{escape(asset.address)}</code></dd><dt>Kind</dt><dd>{escape(asset.kind)}</dd>
-<dt>Notes</dt><dd>{escape(asset.notes)}</dd></dl>"""
+<dt>Notes</dt><dd>{escape(asset.notes)}</dd></dl>{asset_source_html(asset.source_attribution)}"""
     return _page(asset.hostname, body, username=username, csrf_token=csrf_token)
 
 
@@ -132,10 +139,10 @@ def render_finding(finding: Finding, username: str, csrf_token: str) -> str:
     body = f"""<p><a href="{_url("engagements", finding.engagement_id)}">← Engagement</a></p>
 <h1>{escape(finding.title)}</h1><dl><dt>ID</dt><dd><code>{escape(finding.id)}</code></dd><dt>Severity</dt><dd>{escape(finding.severity)}</dd>
 <dt>Status</dt><dd>{escape(finding.status)}</dd><dt>Summary</dt><dd>{escape(finding.summary)}</dd>
-<dt>Assets</dt><dd>{assets}</dd></dl><h2>Evidence metadata</h2>
-<p>Evidence content and secret-bearing case files are not exposed.</p>
+<dt>Assets</dt><dd>{assets}</dd></dl>{assessment_source_html(finding.source_attribution)}<h2>Evidence metadata</h2>
+<p>Secret-bearing case files are not exposed. Selected evidence bytes use authenticated export.</p>
 <table><thead><tr><th>ID</th><th>Name</th><th>Type</th><th>Bytes</th><th>SHA-256</th><th>Captured</th><th>Description</th></tr></thead>
-<tbody>{evidence}</tbody></table>"""
+<tbody>{evidence}</tbody></table>{''.join(evidence_source_html(item) for item in finding.evidence)}"""
     return _page(finding.title, body, username=username, csrf_token=csrf_token)
 
 
@@ -156,7 +163,8 @@ def render_report(report: Report, username: str, csrf_token: str) -> str:
     body = f"""<p><a href="{_url("engagements", report.engagement_id)}">← Engagement</a></p>
 <h1>{escape(report.title)}</h1><dl><dt>ID</dt><dd><code>{escape(report.id)}</code></dd><dt>Generated</dt><dd>{escape(report.generated_at)}</dd>
 <dt>Format</dt><dd>{escape(report.format)}</dd><dt>Summary</dt><dd>{escape(report.summary)}</dd></dl>
-<pre>{escape(report.content)}</pre>"""
+<p><a href="/api/v1/reports/{escape(report.id, quote=True)}/export">Export exact report bytes</a></p>
+<pre>{escape(report.content)}</pre>{report_source_html(report.source_attribution)}"""
     return _page(report.title, body, username=username, csrf_token=csrf_token)
 
 

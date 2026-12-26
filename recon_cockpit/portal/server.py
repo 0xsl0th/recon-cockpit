@@ -8,7 +8,7 @@ import re
 from typing import Any
 from urllib.parse import urlsplit
 
-from .service import NotFoundError, PortalService
+from .service import NotFoundError, PortalService, REPORT_EXPORT_FORMATS
 from .views import (
     engagement_detail_json,
     engagement_summary_json,
@@ -26,6 +26,8 @@ IDENTIFIER = r"[a-z][a-z0-9-]{2,63}"
 ENGAGEMENT_API = re.compile(rf"/api/v1/engagements/({IDENTIFIER})\Z")
 FINDING_API = re.compile(rf"/api/v1/findings/({IDENTIFIER})\Z")
 REPORT_API = re.compile(rf"/api/v1/reports/({IDENTIFIER})\Z")
+REPORT_EXPORT_API = re.compile(rf"/api/v1/reports/({IDENTIFIER})/export\Z")
+EVIDENCE_EXPORT_API = re.compile(rf"/api/v1/evidence/({IDENTIFIER})/export\Z")
 ENGAGEMENT_PAGE = re.compile(rf"/engagements/({IDENTIFIER})\Z")
 FINDING_PAGE = re.compile(rf"/findings/({IDENTIFIER})\Z")
 REPORT_PAGE = re.compile(rf"/reports/({IDENTIFIER})\Z")
@@ -61,7 +63,7 @@ class PortalRequestHandler(BaseHTTPRequestHandler):
     def do_DELETE(self) -> None:
         self._method_not_allowed()
 
-    def _route(self, path: str) -> tuple[bytes, str]:
+    def _route(self, path: str) -> tuple[bytes, str] | tuple[bytes, str, dict[str, str]]:
         service = self.server.service
         if path == "/api/v1/engagements":
             return self._json([engagement_summary_json(item) for item in service.list_engagements()])
@@ -69,6 +71,16 @@ class PortalRequestHandler(BaseHTTPRequestHandler):
             return self._json(engagement_detail_json(service.get_engagement(match.group(1))))
         if match := FINDING_API.fullmatch(path):
             return self._json(finding_json(service.get_finding(match.group(1))))
+        if match := REPORT_EXPORT_API.fullmatch(path):
+            item = service.get_report(match.group(1))
+            content_type, extension = REPORT_EXPORT_FORMATS.get(
+                item.format, ("application/octet-stream", "bin"))
+            return item.content.encode("utf-8"), content_type, {
+                "Content-Disposition": f'attachment; filename="{item.id}.{extension}"'}
+        if match := EVIDENCE_EXPORT_API.fullmatch(path):
+            item = service.get_evidence(match.group(1))
+            return item.content, item.media_type, {
+                "Content-Disposition": f'attachment; filename="{item.id}"'}
         if match := REPORT_API.fullmatch(path):
             return self._json(report_json(service.get_report(match.group(1))))
         if path == "/":
@@ -83,8 +95,12 @@ class PortalRequestHandler(BaseHTTPRequestHandler):
 
     def _serve(self, *, send_body: bool) -> None:
         path = urlsplit(self.path).path
+        extra_headers = None
         try:
-            body, content_type = self._route(path)
+            routed = self._route(path)
+            body, content_type = routed[:2]
+            if len(routed) == 3:
+                extra_headers = routed[2]
             status = 200
         except NotFoundError:
             status = 404
@@ -92,7 +108,7 @@ class PortalRequestHandler(BaseHTTPRequestHandler):
                 body, content_type = self._json({"error": "not_found"})
             else:
                 body, content_type = self._html(render_not_found())
-        self._send(status, body, content_type, send_body=send_body)
+        self._send(status, body, content_type, send_body=send_body, extra_headers=extra_headers)
 
     def _method_not_allowed(self) -> None:
         if urlsplit(self.path).path.startswith("/api/"):

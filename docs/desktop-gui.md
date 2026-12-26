@@ -161,6 +161,16 @@ views. Use **Cancel read** to discard a pending result. You can return to your
 selected local directories, reviews and retests with **Generate report**.
 [Back up and recover a report](finding-report.md#back-up-and-reopen-a-selected-finding-report)
 
+After that verification, the separate `recon_cockpit.saved_case_projection` CLI
+can create a portal snapshot and sync envelope from the same archive. It uses
+the exact bytes of the offline findings, engagement and recipient-handoff
+reports shown by the desktop's archive service. Every assessment must have
+undisputed recipient inclusion. The projection carries structured source,
+review, evidence and retest attribution into the portal read models; it does not
+resume the saved desktop session or synchronize later GUI selections. Follow
+the [offline projection workflow and limits](portal.md#offline-saved-case-projection)
+before releasing selected report and evidence bytes ONLINE.
+
 ## Browse the tool catalog
 
 Open **Catalog** and type part of a tool ID, execution profile, program name or
