@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from functools import partial
 import getpass
 import os
 from pathlib import Path
@@ -18,6 +19,11 @@ from .store import load_fixture_document
 
 
 DEFAULT_DATABASE = "~/.local/share/recon-cockpit/online-portal.sqlite3"
+
+
+def _native_action_control(timeout, bound):
+    del bound
+    return ExecutionControl(time.monotonic() + timeout)
 
 
 def _store(path: str) -> OnlineStore:
@@ -65,7 +71,7 @@ def _serve(args: argparse.Namespace) -> int:
             store_directory=Path(args.native_store).expanduser(),
             audit_path=Path(args.native_audit).expanduser(),
             review_mode=args.native_review_mode,
-            control_factory=lambda bound: ExecutionControl(time.monotonic() + timeout),
+            control_factory=partial(_native_action_control, timeout),
         )
         action_executors = create_isolated_native_executors(
             session_factory, timeout_seconds=timeout
